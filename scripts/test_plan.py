@@ -65,6 +65,24 @@ class Planning(unittest.TestCase):
         self.plan("publish", "New", "BACKLOG.md", data="## R11 · New")
         self.assertNotIn("No approved work remains.", self.backlog.read_text())
 
+    def test_review_and_prune_all_lists(self):
+        self.plan("hold")
+        self.plan("publish", "Review", "TODO.md", data="- Listen\n- Check keyboard")
+        self.plan("publish", "Later", "FUTURE.md", data="- Replay\n- Analytics")
+        args = ("close", "R1", "--base", self.base)
+        preview = self.plan(*args)
+        for text in ("Remaining backlog: R10", "- Listen", "- Replay"):
+            self.assertIn(text, preview)
+        before = self.queue.read_text()
+        self.plan(*args, "--todo", "Listen", "--future", "Changed", "--apply", fails=True)
+        self.assertEqual(before, self.queue.read_text())
+        self.plan(*args, "--todo", "Listen", "--future", "Replay", "--apply")
+        self.plan("resume")
+        self.assertEqual((self.root / "TODO.md").read_text(), "# TODO.md\n\n- Check keyboard\n")
+        self.assertEqual((self.root / "FUTURE.md").read_text(), "# FUTURE.md\n\n- Analytics\n")
+        self.assertNotIn("## R1 ·", self.backlog.read_text())
+        self.assertEqual(self.git("rev-parse", "HEAD^"), self.base)
+
     def test_scope_change_stops_entire_batch(self):
         self.change_scope()
         current = self.published()
