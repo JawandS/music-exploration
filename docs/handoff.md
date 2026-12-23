@@ -13,3 +13,7 @@ Music Dev Agent verified [the live preview](https://radio-preview.up.railway.app
 ## R6 · Visible generation feedback
 
 [PR 6](https://github.com/JawandS/music-exploration/pull/6) shipped at caae879 on both domains. The earlier provider 400 lost its specific reason. The new UI acknowledges a paid action beside Generate, shows a bounded explanation and recovers through status checks. Mocked delayed rejection, draft preservation and interrupted polling passed. No automatic resubmission. Live paid success remains unverified.
+
+## R7 · Real audio
+
+[PR 7](https://github.com/JawandS/music-exploration/pull/7) deployed at 7b7ec10. The developer verified real local and live generation, recommendations, refinement, covers, audio decoding and playback progress. Both domains passed locked-screen checks. Provider billing lagged completion. No silent demo remains.

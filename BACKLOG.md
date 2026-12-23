@@ -1,7 +1,5 @@
 # Approved work
 
-## R7 · Real playback only · Music Dev Agent
+## R8 · Recover delayed per-song credits · Music Dev Agent
 
-Owner explicitly authorizes real API spending locally and on Railway. Remove silent demo, fake timers and dummy queue everywhere. Locked visitors get a polished unlock flow and actual public song links, never unauthenticated paid access. Make missing configuration obvious. Preserve queue, privacy and cross-tab lock. Update workflow docs.
-
-Use the actual local .env securely from the project root and a private test directory. Verify the whole path locally before release and on radio.jawand.dev after. Include real OpenAI recommendations, refinement, cover, ElevenLabs and actual browser audio decoding/progress. Use a short original instrumental request per environment. Leave the live test recording private for the owner. Diagnose real failures and correct them, no blind retries. Check request cost and provider responses. Never expose secrets, personal prompts or raw provider data. Use mocks for failure tests and CI. Review and deploy through preview PR. Report track title, credit usage, verification, blockers and current revision to orchestrator.
+R7 proved that both music calls omitted character-cost and the immediate usage delta was zero. Complete R4 per-song tracking by reconciling delayed usage for saved songs when attribution is reliable. Make pending, estimated and unavailable states honest. Do not attribute unrelated spend. Retain privacy and avoid repeated unbounded API calls. Verify the existing live recording with read-only billing requests, test ambiguous activity with fixtures, and avoid new paid generations for this accounting-only change. Preserve current layout pending separate design review.

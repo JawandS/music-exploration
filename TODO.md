@@ -1,3 +1,4 @@
-# Owner actions
+# Owner reviews
 
-- [Live phone listening test](https://radio.jawand.dev/) — try a starter prompt, choose duration and generate. Compare the song, artwork and refined brief with your idea. Rate it, then try **Suggest ideas**. Check timing and music cost on a second track. Generation and AI requests use credits. Sharing is optional.
+- Private Afterglow design preview in the orchestrator chat — compare Listen and Create with the same recording. Decide which first screen should appear before and during playback. No generation or sharing occurs there.
+- [Live radio](https://radio.jawand.dev/) — listen to the private test recording, then judge how well your own request matches the result. Generating more songs uses credits.

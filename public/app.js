@@ -627,7 +627,7 @@ function libraryEntry(song) {
   } else row.append(sleeve)
   const info = element('div',song.title)
   const cost = Number.isFinite(song.cost)
-    ? (song.estimated ? 'Estimated ' : '') + number.format(song.cost) + ' credits' : 'Cost unavailable'
+    ? (song.estimated ? 'Estimated ' : '') + number.format(song.cost) + ' credits' : song.costPending ? 'Cost pending' : 'Cost unavailable'
   info.append(element('small',[timeText(song.seconds),cost,song.public ? 'Public' : 'Private'].join(' · ')))
   const playNow = element('button','Play')
   playNow.setAttribute('aria-label','Play ' + song.title)
@@ -678,7 +678,7 @@ function applySong(song) {
     if (track?.id === song.id) Object.assign(track,song)
   }
   const old = document.getElementById('saved-' + song.id)
-  const version = JSON.stringify([song.cover,song.coverPending,song.public,song.rating,song.cost])
+  const version = JSON.stringify([song.cover,song.coverPending,song.public,song.rating,song.cost,song.estimated,song.costPending])
   if (old?.dataset.version === version) return
   const entry = libraryEntry(song)
   entry.dataset.version = version
@@ -703,7 +703,9 @@ async function refreshLibrary() {
     const {songs} = result
     for (const song of songs.reverse()) applySong(song)
     $('#libraryStatus').textContent = songs.length ? '' : 'Songs you generate will be saved here.'
-    if (songs.some(song => song.coverPending)) libraryTimer = setTimeout(refreshLibrary,5000)
+    const nextCheck = songs.reduce((delay,song)=>Math.min(delay,
+      song.coverPending ? 5000 : song.checkAfter ?? Infinity),Infinity)
+    if (Number.isFinite(nextCheck)) libraryTimer = setTimeout(refreshLibrary,nextCheck)
     if (active?.id) render()
   } catch {
     if (sessionId) $('#libraryStatus').textContent = 'Library unavailable. Try refreshing.'
