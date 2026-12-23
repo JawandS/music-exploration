@@ -1,3 +1,5 @@
+import { gallery } from './art.js'
+const art = gallery()
 const $ = selector => document.querySelector(selector)
 
 // Draw a print of the sunset in concentric grooves.
@@ -53,6 +55,7 @@ $('#theme').onclick = () => {
 }
 
 const queue = []
+const queueRows = new WeakMap()
 const timeText = value => Math.floor(value / 60) + ':' + String(Math.floor(value % 60)).padStart(2,'0')
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms))
 const number = new Intl.NumberFormat(undefined,{maximumFractionDigits:2})
@@ -82,65 +85,99 @@ function controls() {
   $('#skip').disabled = !active
   $('#play').setAttribute('aria-label', playing() ? 'Pause' : 'Play')
   $('#icon').setAttribute('d', playing() ? 'M4 2H8V18H4ZM12 2H16V18H12Z' : 'M4 2L18 10L4 18Z')
-  const status = !active ? 'Station idle' : !active.ready ? (active.pending ? 'Composing…' : 'Waiting') : playing() ? 'On air' : 'Ready to play'
-  if ($('#state').textContent !== status) $('#state').textContent = status
+  const status = !active ? (queue.length ? queueStatus(queue[0]) : 'Station idle')
+    : active.blocked ? 'Tap Play to listen' : playing() ? 'On air' : 'Ready to play'
+  const label = active?.refineFailed ? status + ' · Original used' : status
+  if ($('#state').textContent !== label) $('#state').textContent = label
+}
+
+function queueStatus(track) {
+  if (track.ready) return 'Ready'
+  if (track === pausedJob) return 'Check status'
+  if (track.reconnecting) return 'Reconnecting…'
+  return track.pending ? 'Composing…' : 'Waiting'
 }
 
 function render() {
   controls()
-  $('#title').textContent = active?.title || active?.prompt || 'Your airwaves.'
+  $('#title').textContent = active?.title || (queue.length ? 'Up next' : 'Your airwaves.')
   showVotes($('#vote'),active)
   sharing($('#visibility'),active)
-  $('#playerWarning').textContent = active?.refineFailed ? fallback : ''
-  const cover = $('#cover')
-  const art = active?.cover && '/songs/' + active.id + '/cover'
-  if (!art) {
-    cover.removeAttribute('src')
-    cover.hidden = true
-  } else if (cover.getAttribute('src') !== art) {
-    cover.hidden = true
-    cover.src = art
-  }
+  if (sessionId) art.update(active)
+  updateMedia()
+  const library = $('#library')
+  const top = library.getBoundingClientRect().top
   $('#count').textContent = queue.length
   $('#empty').hidden = !!queue.length
   $('#add').disabled = !sessionId || checking || Boolean(pausedJob) || queue.filter(item=>!item.ready).length >= 5
   const focus = document.activeElement
-  const selected = focus.closest('ol li')?.track
+  const list = $('ol')
+  const focusIndex = [...list.children].findIndex(row=>row.contains(focus))
   const rows = queue.map((track,index) => {
-    const li = document.createElement('li')
-    const text = document.createElement('div')
-    text.append(element('span',track.title || track.prompt))
-    const status = document.createElement('small')
-    status.textContent = track.ready ? 'Ready' : track.pending ? 'Composing…' : 'Waiting'
-    status.append(' · ' + timeText(track.seconds))
-    text.append(status)
-    li.track = track
-    const actions = element('div','','order')
-    const title = track.title || track.prompt
-    for (const [action,label,icon,offset] of [['up','Move up','↑',-1],['down','Move down','↓',1],['remove','Remove','×',0]]) {
-      const button = element('button',icon,action)
-      button.setAttribute('aria-label',label + ' ' + title + ', position ' + (index+1))
-      button.disabled = index+offset<0 || index+offset>=queue.length
-      button.onclick = () => {
-        const at = queue.indexOf(track)
-        if (at < 0) return
-        queue.splice(at,1)
-        if (offset) queue.splice(at+offset,0,track)
-        else dispose(track)
-        $('#queueStatus').textContent = offset ? 'Moved to position ' + (at+offset+1)
-          : track.pending ? 'Removed from playback. Generation continues and credits may apply.' : 'Removed from queue.'
-        render()
-        const target = $('ol').children[Math.min(at+offset,queue.length-1)]
-        const next = target?.querySelector('.'+action+':enabled') || target?.querySelector('button:enabled') || $('#add')
-        next.focus({preventScroll:true})
-      }
-      actions.append(button)
+    let li = queueRows.get(track)
+    if (!li) {
+      li = createQueueRow(track)
+      queueRows.set(track,li)
     }
-    li.append(text,actions)
+    const title = track.title || track.prompt
+    li.querySelector('span').textContent = title
+    li.querySelector('small').textContent = queueStatus(track) + ' · ' + timeText(track.seconds)
+    for (const button of li.querySelectorAll('button')) {
+      button.setAttribute('aria-label',button.dataset.label + ' ' + title + ', position ' + (index+1))
+      const target = index + Number(button.dataset.offset)
+      button.disabled = target < 0 || target >= queue.length
+    }
     return li
   })
-  $('ol').replaceChildren(...rows)
-  if (selected) rows.find(row=>row.track===selected)?.querySelector('.'+focus.className)?.focus({preventScroll:true})
+  const kept = new Set(rows)
+  for (const row of [...list.children]) if (!kept.has(row)) row.remove()
+  rows.forEach((row,index)=>{
+    if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null)
+  })
+  if (sessionId && top < innerHeight && $('#upnext').getBoundingClientRect().top < 0) {
+    window.scrollBy(0,library.getBoundingClientRect().top-top)
+  }
+  if (focusIndex >= 0 && (focus.disabled || document.activeElement !== focus)) {
+    const row = focus.closest('li')
+    const nearest = rows[Math.min(focusIndex,rows.length-1)]
+    const target = row?.isConnected ? (focus.disabled ? row.querySelector('.remove') : focus)
+      : nearest?.querySelector('.remove') || $('#play:enabled') || $('#prompt')
+    target.focus({preventScroll:true})
+  }
+}
+
+function createQueueRow(track) {
+  const li = element('li')
+  const text = element('div')
+  text.append(element('span'),element('small'))
+  const actions = element('div','','order')
+  for (const [action,label,icon,offset] of [['up','Move up','↑',-1],['down','Move down','↓',1],['remove','Remove','×',0]]) {
+    const button = element('button',icon,action)
+    button.dataset.label = label
+    button.dataset.offset = offset
+    button.onclick = () => {
+      const at = queue.indexOf(track)
+      if (at < 0) return
+      queue.splice(at,1)
+      if (offset) queue.splice(at+offset,0,track)
+      else dispose(track)
+      $('#queueStatus').textContent = offset ? 'Moved to position ' + (at+offset+1)
+        : track.pending ? 'Removed from playback. Generation continues and credits may apply.' : 'Removed from queue.'
+      playFrontOrRender()
+      const target = $('ol').children[Math.min(at+offset,queue.length-1)]
+      const next = target?.querySelector('.'+action+':enabled') || target?.querySelector('button:enabled') || $('#add')
+      next.focus({preventScroll:true})
+    }
+    actions.append(button)
+  }
+  li.append(text,actions)
+  return li
+}
+
+// Pending work remains in Up next. Only a playable front row can leave it.
+function playFrontOrRender() {
+  if (!active && queue[0]?.ready) advance()
+  else render()
 }
 
 function dispose(track) {
@@ -150,12 +187,18 @@ function dispose(track) {
 async function play() {
   const track = active
   if (!track?.ready) return
+  track.blocked = false
   try { await audio.play() }
-  catch { if (track === active) notice('Tap play to start audio. If playback fails, skip this track.') }
+  catch {
+    if (track === active) {
+      track.blocked = true
+      notice('Tap Play to listen, or skip this song.')
+    }
+  }
   controls()
 }
 
-function advance(next = queue.shift()) {
+function advance(next = queue[0]?.ready ? queue.shift() : undefined) {
   audio.pause()
   audio.removeAttribute('src')
   audio.load()
@@ -185,31 +228,17 @@ async function api(path, data, signal = AbortSignal.timeout(20000)) {
 
 let pausedJob, savedDraft, interruptedView
 const job = $('#job')
-const jump = $('#jobJump')
 function showJob(text, failed = false) {
   $('#jobStatus').textContent = text
   job.hidden = !text
   job.toggleAttribute('data-failed',failed)
-  jump.textContent = failed ? 'Request needs attention' : text
-  jobVisibility()
+  $('#creative').hidden = Boolean(text) || !openai
+  $('#add').textContent = failed ? (pausedJob ? 'Check status below' : 'Failed · Generate draft')
+    : !text || $('#prompt').value ? 'Generate & queue' : text.startsWith('Saved') ? 'Saved to library' : 'Generating…'
 }
 
-// Keep a route back to the result when the keyboard or scroll hides the form.
-function jobVisibility() {
-  const bounds = job.getBoundingClientRect()
-  const viewport = window.visualViewport
-  const top = viewport?.offsetTop || 0
-  const bottom = top + (viewport?.height || innerHeight)
-  jump.hidden = job.hidden || (bounds.top >= top && $('#jobStatus').getBoundingClientRect().bottom <= bottom)
-  jump.style.transform = 'translateY(' + Math.min(0,bottom-innerHeight) + 'px)'
-}
-new ResizeObserver(jobVisibility).observe(job)
-window.addEventListener('scroll',jobVisibility,{passive:true})
-window.visualViewport?.addEventListener('resize',jobVisibility)
-window.visualViewport?.addEventListener('scroll',jobVisibility)
-jump.onclick = () => {
-  job.scrollIntoView({block:'center'})
-  $('#jobStatus').focus({preventScroll:true})
+$('#prompt').oninput = () => {
+  if (!pausedJob) $('#add').textContent = 'Generate & queue'
 }
 
 function draft() {
@@ -227,13 +256,14 @@ function fillDraft(track) {
 $('#restoreRequest').onclick = () => {
   const current = draft()
   fillDraft(savedDraft)
+  $('#prompt').oninput()
   savedDraft = current
   $('#restoreRequest').textContent = 'Swap requests'
   $('#prompt').focus()
 }
 
 function pendingText(track, action) {
-  const count = [active,...queue].filter(item => item && !item.ready && item !== track).length
+  const count = queue.filter(item => !item.ready && item !== track).length
   return action + ' · ' + timeText(track.seconds) + (count ? ' · ' + count + ' queued' : '')
 }
 
@@ -254,6 +284,10 @@ async function jobResponse(track, session, checkOnly, epoch) {
       if (++interrupted > 2) throw new Error('Status unknown')
     }
     if (sessionId !== session || revision !== epoch) return
+    if (track.reconnecting !== Boolean(interrupted)) {
+      track.reconnecting = Boolean(interrupted)
+      render()
+    }
     // Only the first attempt may submit. A lost reply always recovers via GET.
     submit = false
     showJob(pendingText(track,interrupted ? 'Reconnecting…' : 'In progress…'))
@@ -263,11 +297,12 @@ async function jobResponse(track, session, checkOnly, epoch) {
 
 async function generate(checkOnly = false) {
   if (generating || !sessionId || (pausedJob && !checkOnly)) return
-  const track = pausedJob || [active,...queue].find(item => item && !item.ready)
+  const track = pausedJob || queue.find(item => !item.ready)
   if (!track) return
   const originalSession = sessionId, epoch = revision
   pausedJob = null
   $('#checkJob').hidden = true
+  track.reconnecting = false
   generating = track.pending = true
   if (!checkOnly) $('#fallback').textContent = ''
   showJob(pendingText(track,checkOnly ? 'Checking status…' : 'Submitting…'))
@@ -279,10 +314,6 @@ async function generate(checkOnly = false) {
     showJob('Saved to your library · ' + song.title)
     applySong(song)
     Object.assign(track,song,{ready:true})
-    if (track === active) {
-      audio.src = '/songs/' + song.id + '/audio'
-      play()
-    }
   } catch (error) {
     if (revision !== epoch || sessionId !== originalSession) return
     if (error.status === 401) {
@@ -304,19 +335,18 @@ async function generate(checkOnly = false) {
       $('#restoreRequest').textContent = 'Swap with failed request'
       $('#restoreRequest').hidden = false
     } else fillDraft(track)
-    if (track === active) advance()
-    else if (queue.includes(track)) queue.splice(queue.indexOf(track),1)
+    if (queue.includes(track)) queue.splice(queue.indexOf(track),1)
     // Do not submit more paid jobs after a failure without another owner action.
-    if ([active,...queue].some(item => item && !item.ready)) $('#resume').hidden = false
+    if (queue.some(item => !item.ready)) $('#resume').hidden = false
     return
   } finally {
     if (revision === epoch && sessionId === originalSession) {
       generating = false
+      track.pending = pausedJob === track
+      playFrontOrRender()
       refreshLibrary()
       refreshCredits()
     }
-    track.pending = pausedJob === track
-    render()
   }
   generate()
 }
@@ -340,8 +370,7 @@ $('#request').onsubmit = event => {
   notice('')
   queue.push({...request,ready:false,requestId:crypto.randomUUID()})
   $('#prompt').value = ''
-  if (!active) advance()
-  else render()
+  render()
   if (generating || !$('#resume').hidden) {
     showJob($('#resume').hidden ? 'Queued · Waiting for the current request.' : 'Queued · Resume generation when ready.')
   }
@@ -352,8 +381,6 @@ $('#play').onclick = () => {
   else audio.pause()
   controls()
 }
-$('#cover').onload = () => $('#cover').hidden = false
-$('#cover').onerror = () => $('#cover').hidden = true
 $('#duration').onchange = () => {
   $('#custom').hidden = $('#seconds').disabled = $('#duration').value !== 'custom'
   controls()
@@ -365,11 +392,47 @@ $('#seek').oninput = event => {
   controls()
 }
 $('#skip').onclick = audio.onended = () => advance()
-audio.onloadedmetadata = controls
+const media = navigator.mediaSession
+let metadataKey
+function updateMedia() {
+  if (!media) return
+  const song = sessionId && active?.ready ? active : null
+  const key = song ? song.id + song.cover : ''
+  if (key === metadataKey) return
+  metadataKey = key
+  if (window.MediaMetadata) media.metadata = song ? new MediaMetadata({
+    title:song.title,artist:'Afterglow',
+    artwork:song.cover ? [{src:location.origin+'/songs/'+song.id+'/cover',type:'image/jpeg'}] : []
+  }) : null
+  const seek = seconds => {
+    if (Number.isFinite(audio.duration) && Number.isFinite(seconds)) audio.currentTime = Math.max(0,Math.min(seconds,audio.duration))
+  }
+  const handlers = {
+    play:()=>play(),pause:()=>audio.pause(),nexttrack:()=>advance(),
+    seekto:event=>seek(event.seekTime),
+    seekbackward:event=>seek(audio.currentTime-(event.seekOffset || 10)),
+    seekforward:event=>seek(audio.currentTime+(event.seekOffset || 10))
+  }
+  for (const [action,handler] of Object.entries(handlers)) {
+    try { media.setActionHandler(action,song ? handler : null) } catch { /* Optional platform action. */ }
+  }
+  syncMedia()
+}
+function syncMedia() {
+  controls()
+  if (!media) return
+  media.playbackState = !sessionId || !active?.ready ? 'none' : playing() ? 'playing' : 'paused'
+  if (media.playbackState==='none') media.setPositionState?.()
+  else if (Number.isFinite(audio.duration) && audio.duration>0) {
+    media.setPositionState?.({duration:audio.duration,position:Math.min(audio.duration,audio.currentTime),playbackRate:1})
+  }
+}
+audio.onloadedmetadata = audio.onseeked = syncMedia
 audio.onerror = () => {
   if (active?.id) notice('Audio unavailable. Try replaying from your library or skip this song.')
 }
-audio.onpause = audio.onplaying = audio.ontimeupdate = controls
+audio.onpause = audio.onplaying = syncMedia
+audio.ontimeupdate = controls
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('radio') : null
 let revision = 0
 let loginRequest
@@ -428,6 +491,7 @@ function resetStation() {
   lastSubmission = null
   $('#fallback').textContent = $('#queueStatus').textContent = ''
   changing.clear()
+  art.clear()
   libraryVersion++
   creditsVersion++
   savedDraft = pausedJob = null
@@ -483,13 +547,15 @@ async function restore(initial) {
           if (pausedJob) {
             $('#checkJob').hidden = false
             showJob('Connection restored. Check the previous request before submitting again.',true)
-          } else if ([active,...queue].some(item=>item && !item.ready)) $('#resume').hidden = false
+          } else if (queue.some(item=>!item.ready)) $('#resume').hidden = false
           render()
         }
       }
       else if (sessionId !== session) {
         resetStation()
         setMode(session,openai)
+      } else if (sessionId && !document.hidden) {
+        recoverLibrary()
       }
       return
     } catch {
@@ -517,8 +583,17 @@ function revisit() {
   if (sessionId) restore(false)
   else if (!$('#retryAccess').hidden) $('#retryAccess').click()
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) revisit() })
-window.addEventListener('pageshow', event => { if (event.persisted) revisit() })
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    clearTimeout(libraryTimer)
+    art.suspend()
+  } else revisit()
+})
+window.addEventListener('pagehide',()=>{
+  resetStation()
+  waitForAccess()
+})
+window.addEventListener('pageshow', event => { if (event.persisted) restore(true) })
 window.addEventListener('online',revisit)
 
 $('#access').onclick = async () => {
@@ -594,6 +669,7 @@ $('#suggest').onclick = async () => {
     if (!idea) return
     if ($('#prompt').value !== before) return notice('Suggestion: ' + idea.prompt)
     $('#prompt').value = idea.prompt
+    $('#prompt').oninput()
     $('#prompt').focus()
   } catch (error) { notice(error.message) }
   finally {
@@ -660,10 +736,24 @@ async function updateSong(song,path,change) {
     render()
     refreshLibrary()
   } catch (error) {
-    if (active?.id===song.id) $('#playerAlert').textContent = error.message
-    notice(error.message)
+    const alert = $('#playerAlert')
+    const line = document.getElementById('saved-'+song.id)?.querySelector('.track small')
+    const message = path==='/share' ? 'Sharing failed' : 'Rating failed'
+    if (active?.id === song.id) alert.textContent = message
+    const prior = line?.textContent
+    if (line) {
+      line.textContent = message
+      line.setAttribute('role','alert')
+    }
+    setTimeout(()=>{
+      if (epoch !== revision) return
+      if (alert.textContent===message) alert.textContent=''
+      if (line?.textContent===message) {
+        line.textContent=prior
+        line.removeAttribute('role')
+      }
+    },5000)
     await refreshLibrary()
-    if (sessionId === owner && epoch === revision) $('#libraryStatus').textContent = error.message
   } finally { if (sessionId === owner && epoch === revision) changing.delete(song.id) }
 }
 
@@ -702,6 +792,7 @@ function sharing(container,song) {
         link.setAttribute('aria-label','Public song link')
         link.value = url
         copy.replaceWith(link)
+        link.focus({preventScroll:true})
         link.select()
       }
     }
@@ -710,19 +801,20 @@ function sharing(container,song) {
   if (focused) share.focus({preventScroll:true})
 }
 
-function libraryEntry(song) {
+function libraryEntry(song,previousImage) {
   const li = element('li')
   li.id = 'saved-' + song.id
+  li.toggleAttribute('data-pending',Boolean(song.coverPending))
   const row = element('div','','track')
   const sleeve = element('canvas')
   sleeve.width = sleeve.height = 104
   sleeve.getContext('2d').drawImage($('.record canvas'),0,0,104,104)
   if (song.cover) {
-    const image = element('img')
+    const image = previousImage || element('img')
     image.loading = 'lazy'
     image.alt = ''
-    image.onerror = () => image.replaceWith(sleeve)
-    image.src = '/songs/' + song.id + '/cover'
+    image.onerror = () => { li.dataset.broken = 'true'; image.replaceWith(sleeve) }
+    if (!previousImage) image.src = '/songs/' + song.id + '/cover'
     row.append(image)
   } else row.append(sleeve)
   const info = element('div',song.title)
@@ -732,10 +824,6 @@ function libraryEntry(song) {
   const playNow = element('button','Play')
   playNow.setAttribute('aria-label','Play ' + song.title)
   playNow.onclick = () => {
-    if (active && !active.ready) {
-      queue.unshift(active)
-      active = null
-    }
     advance({...song,ready:true})
     $('#player').scrollIntoView({block:'nearest'})
   }
@@ -744,13 +832,12 @@ function libraryEntry(song) {
   const add = element('button','Queue','enqueue')
   add.setAttribute('aria-label','Queue ' + song.title)
   add.onclick = () => {
+    const top = add.getBoundingClientRect().top
     const track = {...song,ready:true}
-    if (!active) advance(track)
-    else {
-      queue.push(track)
-      render()
-    }
+    queue.push(track)
+    playFrontOrRender()
     $('#libraryStatus').textContent = (track === active ? 'Now playing ' : 'Queued ') + song.title
+    window.scrollBy(0,add.getBoundingClientRect().top-top)
   }
   const visibility = element('div','','visibility')
   sharing(visibility,song)
@@ -761,8 +848,7 @@ function libraryEntry(song) {
   if (song.refinedPrompt) details.append(promptNote('Refined by OpenAI',song.refinedPrompt))
 
   if (song.coverPending) details.append(element('p','Creating cover art…'))
-  else if (!song.cover) details.append(element('p','No custom cover. Showing station artwork.'))
-  details.append(element('p','Public links share the recording, title and art. Prompts, votes and costs stay private.'))
+  else if (!song.cover) details.append(element('p','No cover available.'))
   li.append(row,details)
   return li
 }
@@ -774,9 +860,14 @@ function applySong(song) {
   const old = document.getElementById('saved-' + song.id)
   const version = JSON.stringify([song.cover,song.coverPending,song.public,song.rating,song.cost,song.estimated,song.costPending])
   if (old?.dataset.version === version) return
-  const entry = libraryEntry(song)
+  const entry = libraryEntry(song,old?.querySelector('.track img'))
   entry.dataset.version = version
-  if (!old) $('ul').prepend(entry)
+  if (!old) {
+    const first = $('ul').firstElementChild
+    const y = first?.getBoundingClientRect().top
+    $('ul').prepend(entry)
+    if (y < innerHeight && $('#library').getBoundingClientRect().top < 0) window.scrollBy(0,first.getBoundingClientRect().top-y)
+  }
   else {
     const focused = document.activeElement
     const shareFocused = focused.matches('.share,.copy') && old.contains(focused)
@@ -795,17 +886,28 @@ async function refreshLibrary() {
     const result = await ownerRequest('/library')
     if (!result || version !== libraryVersion) return
     const {songs} = result
-    for (const song of songs.reverse()) applySong(song)
-    $('#libraryStatus').textContent = songs.length ? '' : 'Songs you generate will be saved here.'
+    for (const song of [...songs].reverse()) applySong(song)
+    art.update(active,songs)
+    if (!songs.length || !$('#libraryStatus').textContent.startsWith('Queued ')) {
+      $('#libraryStatus').textContent = songs.length ? '' : 'No recordings yet.'
+    }
     const nextCheck = songs.reduce((delay,song)=>Math.min(delay,
       song.coverPending ? 5000 : song.checkAfter ?? Infinity),Infinity)
-    if (Number.isFinite(nextCheck)) libraryTimer = setTimeout(refreshLibrary,nextCheck)
+    if (!document.hidden && Number.isFinite(nextCheck)) libraryTimer = setTimeout(refreshLibrary,nextCheck)
     if (active?.id || queue.length) render()
   } catch {
-    if (sessionId) $('#libraryStatus').textContent = 'Library unavailable. Try refreshing.'
+    if (sessionId && version === libraryVersion) {
+      $('#libraryStatus').textContent = 'Library unavailable. Try refreshing.'
+      if (!document.hidden && $('#library [data-pending]')) libraryTimer = setTimeout(refreshLibrary,15000)
+    }
   }
 }
-$('#refresh').onclick = () => {
+function recoverLibrary() {
+  for (const row of document.querySelectorAll('ul li[data-broken]')) delete row.dataset.version
+  art.resume()
   refreshLibrary()
+}
+$('#refresh').onclick = () => {
+  recoverLibrary()
   refreshCredits()
 }
