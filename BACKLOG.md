@@ -30,7 +30,7 @@ Use three vertical dots (⋮) for Library song actions. Preserve the touch targe
 Pair with R39. Opening the vertical dots or title should show a compact action sheet, not an editing form.
 
 - Lead with cover, title, duration and one quiet metadata line of suggested genre and mood tags. Limit to one genre and up to two useful tags. Omit unknowns. No manual tag fields, tag buttons, suggested/manual choice, instructions or empty placeholders. Keep Add to queue prominent, grouped ratings, visibility and adjacent Copy link disabled when private.
-- Move date, cost, original request, refined brief and lyrics under one collapsed Details disclosure. Keep failures actionable. No second modal. Preserve dismiss, focus, filtering, queue feedback and scroll.
+- Use one collapsed Details disclosure for date, cost, prompts and lyrics. Verify one tap reveals Original prompt and Expanded prompt together, in that order, with no nested toggle. Omit the expanded section when unavailable. One tap collapses both. Keep failures actionable. No second modal. Preserve dismiss, focus, filtering, queue feedback and scroll.
 - Use automatic tags consistently for library rows, sheet, filters and Auto Queue. Preserve old manual values on disk without overriding suggestions. Remove obsolete editing paths. No paid backfill or public tags. This does not remove song builder choices.
 - Check small phones at 320 and 390 with long and missing metadata, previously tagged songs, both themes, guest privacy and stable actions. Review private renders and verify live with no owner edits.
 
