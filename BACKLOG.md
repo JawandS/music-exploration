@@ -49,3 +49,9 @@ Integrate with R63. At 390px the idle sleeve is inert and Up next has no Auto qu
 Put a compact labeled Auto queue switch in the existing Up next header, initially on, remember opt-out. Opening the app never starts audio. When playback starts, show up to two upcoming saved picks and replenish as they play. Reuse local ratings, tag affinity, current sound, skips and recency. No provider calls. Exclude disliked, removed, current, duplicate or unavailable tracks. Avoid immediate repeats and tiny library loops. Keep it easy to move or remove suggestions. Switching off clears only untouched automatic picks. Switching on never starts playback by itself. Preserve pending, explicitly queued and reordered tracks ahead of suggestions, including generated songs. Never restart paused playback or delay the first sound.
 
 Exercise idle tap → audible song → visible queue → manual add → auto off/on → advance. Check keyboard, repeated tap, pause, removal, failed playback, small or empty library, pending generation, lock and saved preference. Assert zero generation or planner requests. Include in R63 premerge phone review with idle, playing and queue states, both themes at 320 and 390. Verify live with existing audio.
+
+## R67 · Identify the loaded version in Settings · Music Dev Agent
+
+From the player tap Settings and read one quiet, legible noninteractive line at the end of App, e.g. “Version 0.1.0 · abc1234”. Use the actual package version and short deployed Git revision, with a clear local fallback. Bind the label to the loaded app at delivery. An older open PWA must keep its own version after deployment until reloaded. No new settings row action, update prompt, forced reload or request for the latest health on opening Settings.
+
+Check two revisions and local fallback, sign-out and mini player reachability, Back and uninterrupted audio. Send before/after Settings at 320/390 in both themes for review. Compare fresh loads to deployed revision on both hosts.
