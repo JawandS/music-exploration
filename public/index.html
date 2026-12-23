@@ -13,9 +13,24 @@
     </svg>
   </button>
   <strong><svg width="28" height="26" viewBox="0 0 30 28" aria-hidden="true"><path d="M2 11v6m6-12v18m7-21v24m7-19v14m6-10v6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Afterglow</strong>
-  <button id="access" aria-label="Unlock station" disabled>Unlock</button>
+  <button id="access" aria-label="Lock station" hidden>Lock</button>
 </header>
-<main>
+<main id="gate">
+  <div class="record"><canvas id="sleeve" width="960" height="960" aria-hidden="true"></canvas></div>
+  <div class="welcome">
+    <p class="eyebrow">Personal radio</p>
+    <h1>Your station awaits.</h1>
+    <p id="gateMessage" role="status">Checking station access…</p>
+    <form id="login" hidden>
+      <label for="password">Station password</label>
+      <input id="password" type="password" required autocomplete="current-password">
+      <button class="primary">Unlock station</button>
+    </form>
+    <p id="error" role="alert"></p>
+    <p id="sharedHint">Have a song link? Open it directly to listen without a password.</p>
+  </div>
+</main>
+<main id="station" hidden>
   <section id="player" aria-label="Player">
     <div class="record">
       <canvas width="960" height="960" aria-hidden="true"></canvas>
@@ -45,7 +60,7 @@
         <label for="prompt">Request a song</label>
         <button type="button" id="suggest" aria-label="Suggest ideas with OpenAI" hidden>Suggest ideas</button>
       </div>
-      <p id="mode">Silent demo · Try the queue without spending credits.</p>
+      <p id="mode">Uses ElevenLabs credits. Songs save privately.</p>
       <p id="credits" hidden></p>
       <textarea id="prompt" disabled maxlength="500" rows="3" required placeholder="A slow midnight drive, soft synths and a soaring chorus…"></textarea>
       <div id="ideas" aria-label="Starter ideas" role="group">
@@ -81,7 +96,7 @@
         <button type="button" id="checkJob" hidden>Check status</button>
         <button type="button" id="restoreRequest" hidden>Swap with failed request</button>
       </div>
-      <button class="primary" id="add" disabled>Add to queue</button>
+      <button class="primary" id="add" disabled>Generate &amp; queue</button>
     </form>
     <p id="notice" role="alert"></p>
     <button id="resume" hidden>Resume generation</button>
@@ -103,15 +118,5 @@
 </main>
 
 <button id="jobJump" hidden></button>
-<dialog aria-labelledby="loginTitle">
-  <form id="login">
-    <h2 id="loginTitle">Unlock station</h2>
-    <p>Use your station password to access your library and generate songs with ElevenLabs.</p>
-    <input id="password" type="password" required autocomplete="current-password" aria-label="Station password" placeholder="Station password">
-    <p id="error" role="alert"></p>
-    <button class="primary">Unlock</button>
-    <button type="button" id="close">Cancel</button>
-  </form>
-</dialog>
 <script type="module" src="/app.js"></script>
 </html>

@@ -110,7 +110,7 @@ export function station(env = process.env, request = fetch) {
       const path = req.url.split('?')[0]
       if (path === '/session') {
         const id = session()
-        return send(200, { session:id, openai:Boolean(id && ai) })
+        return send(200, { session:id, configured, openai:Boolean(id && ai) })
       }
       if (path === '/health') {
         const health = {revision:env.RAILWAY_GIT_COMMIT_SHA || 'local',configured}

@@ -172,18 +172,38 @@ details p { margin-bottom: 12px; white-space: pre-wrap }
 details b { color: var(--ink); display: block }
 details input { width: 100%; margin: 8px 0 }
 details button { margin-bottom: 8px; background: var(--sage) }
-dialog {
-  width: min(92%,400px);
-  padding: 24px;
-  background: var(--panel);
-  color: inherit;
-  border: 1px solid var(--rule);
-  border-radius: 14px;
+#gate {
+  width: min(100%,800px);
+  margin: clamp(28px,9svh,96px) auto 0;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: clamp(28px,5vw,64px);
+  padding: clamp(26px,5vw,56px);
+  border-radius: 16px;
+  background: var(--sand);
 }
-dialog::backdrop { background: #130d09a6 }
-dialog p { margin-block: 12px }
-#close { margin-top: 6px; width: 100% }
+#gate .record { width: 78%; transform: rotate(-5deg) }
+#gate h1 { text-wrap: balance; font-size: clamp(2rem,5vw,3rem); margin-bottom: 14px }
+.eyebrow {
+  color: var(--rust);
+  font-size: .76rem;
+  font-weight: 750;
+  letter-spacing: .15em;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+#login { margin-top: 22px }
+#login label { font-weight: 650 }
+#password { margin-top: 6px }
+#sharedHint { margin-top: 20px; font-size: .84rem; border-top: 1px solid var(--rule); padding-top: 14px }
+@media (max-width: 700px) {
+  #gate { grid-template-columns: 1fr; margin-top: 16px; padding: 24px; gap: 25px }
+  #gate .record { width: min(55%,22svh); margin: 6px auto 0; translate: -12% }
+  #gate h1 { font-size: clamp(1.6rem,7.2vw,2rem); margin-bottom: 8px }
+  #login { margin-top: 16px }
+}
 .shared main {
+  grid-template-columns: minmax(0,1fr);
   padding: 20px;
   border-radius: 10px;
   background: var(--sand);

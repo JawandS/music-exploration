@@ -47,10 +47,11 @@ async function setup(t, provider, env = config) {
   return {send,post,login}
 }
 
-test('demo serves static files but cannot spend credits', async t => {
+test('missing configuration reports setup status and cannot spend credits', async t => {
   const {send,post} = await setup(t, assert.fail, {})
   for (const path of ['/','/app.js','/style.css']) assert.equal((await send(path)).status,200)
   assert.equal((await send('/server.js')).status,404)
+  assert.deepEqual(await (await send('/session')).json(),{session:null,configured:false,openai:false})
   assert.equal((await post('/unlock',{password})).status,503)
   assert.equal((await post('/song',{prompt:'rain'})).status,503)
 })
@@ -237,4 +238,18 @@ test('only recognized ElevenLabs codes survive bounded error parsing', async t =
     if (!code) assert.match(details.error,/unknown/)
   }
   assert.equal(cancelled,true)
+})
+
+test('locked visitors get an unlock form without access to private features', async t => {
+  const {send,post,login} = await setup(t,assert.fail,{...config,OPENAI_API_KEY:'fake'})
+  assert.deepEqual(await (await send('/session')).json(),{session:null,configured:true,openai:false})
+  const html=await (await send('/')).text()
+  assert.match(html,/<form id="login"/)
+  assert.match(html,/<main id="station" hidden>/)
+  for (const path of ['/credits','/library']) assert.equal((await send(path)).status,404)
+  for (const path of ['/song','/suggest']) assert.equal((await post(path,{prompt:'rain'})).status,401)
+  const auth=await login()
+  assert.equal((await (await send('/session',null,auth)).json()).openai,true)
+  await post('/lock',{},auth)
+  assert.equal((await (await send('/session',null,auth)).json()).session,null)
 })
