@@ -47,3 +47,5 @@ A thumbs-up saves a private favorite and informs suggestions. Find favorites thr
 For vocal songs, OpenAI writes original lyrics when the request calls for them. Respect the requested language, length, instrumental intent and any words the listener supplies.
 
 Name new recordings from their own music, story or hook. Favor distinctive, concise titles safe to display publicly. Avoid repetitive naming templates.
+
+Confirm explicit sign-out before interrupting the station. Remember this browser for 90 days by default, with a session-only option.
