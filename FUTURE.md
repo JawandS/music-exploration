@@ -5,3 +5,5 @@
 - Repeated admin tasks → share authenticated operations across UI and automation, confirm consequential actions and evaluate MCP.
 
 - Revisit dynamic Radio and optional Tune radio controls when the listener says individual songs consistently match their taste and wants automatic sequencing back. Get fresh authorization for automatic generation.
+
+- R51 · Android silence after competing audio remains unresolved. Diagnostics shipped and controlled background output tests passed. Resume the physical investigation when a phone or fresh playback log captures the route and interruption sequence. Compare automatic resume with manual pause/play. Do not force a restart from clock progress alone.
