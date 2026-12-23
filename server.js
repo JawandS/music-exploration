@@ -1,3 +1,4 @@
+import { dictation } from './dictation.js'
 import { cleanPhoto } from './photo.js'
 import { createRadio } from './radio.js'
 import { direction, lyricBlock, readChoices, withDirection } from './public/choices.js'
@@ -12,7 +13,7 @@ import { join } from 'node:path'
 
 const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
 const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
-const assets = new Map(['index.html', 'style.css', 'app.js','art.js','catalog.js','ui.js','build.js','mix.js','choices.js','radio.js','install.js','sw.js'].map(name => [
+const assets = new Map(['index.html', 'style.css', 'app.js','art.js','catalog.js','ui.js','build.js','mix.js','choices.js','radio.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
@@ -31,6 +32,7 @@ export function station(env = process.env, request = fetch, shutdown) {
   const ai = env.OPENAI_API_KEY?.trim() ? creative(env.OPENAI_API_KEY, request) : null
   const radio = createRadio(store,ai)
   const failures = new Map()
+  let recordings=[], microphone
   let activeJob, progress, preview, suggestions = [], suggesting = false, processingPhoto = false
 
   function jobResult(requestId) {
@@ -215,7 +217,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(503,'Library unavailable.') }
       return fail(404,'Not found')
     }
-    if (req.method !== 'POST' || !['/unlock', '/lock', '/radio', '/song', '/share', '/rate', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
+    if (req.method !== 'POST' || !['/unlock', '/lock', '/transcribe', '/radio', '/song', '/share', '/rate', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
     if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
     if (req.url === '/lock') {
       const id = session()
@@ -226,6 +228,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         catch { return fail(503,'Could not confirm the lock. Retry before leaving.') }
         revoked.add(id)
         radio.lock(id)
+        if (microphone?.owner===id) microphone.controller.abort()
       }
       if (preview?.session === id) preview = null
       setCookie('')
@@ -234,7 +237,8 @@ export function station(env = process.env, request = fetch, shutdown) {
     if (!configured) return fail(503, 'Station setup incomplete. Check Railway variables.')
     if (req.headers['content-type'] !== 'application/json') return fail(415, 'Expected JSON')
     const authorizedUpload = session() && req.headers['x-radio-session']===session()
-    const maxBody = authorizedUpload && ['/refine','/song'].includes(req.url) ? 1060000 : 8192
+    const maxBody = !authorizedUpload ? 8192 : req.url==='/transcribe' ? 2670000 :
+      ['/refine','/song'].includes(req.url) ? 1060000 : 8192
     let body
     try {
       let length = 0
@@ -268,6 +272,24 @@ export function station(env = process.env, request = fetch, shutdown) {
     let abandoned=false
     if (req.url==='/radio' || body?.radioId!==undefined) {
       res.once?.('close',()=>{ if(!res.writableFinished) abandoned=true })
+    }
+    if (req.url==='/transcribe') {
+      if (!ai) return fail(503,'Dictation unavailable. Type your request.')
+      recordings=recordings.filter(time=>time>now-3600000)
+      if (microphone || recordings.length>=30) return fail(429,'Dictation busy. Try again later.')
+      let clip
+      try { clip=dictation(body?.clip) }
+      catch { return fail(400,'Record a short WebM voice clip, up to 30 seconds and 2 MB.') }
+      const controller=new AbortController()
+      microphone={owner:id,controller}
+      res.once?.('close',()=>{ if(!res.writableFinished) controller.abort() })
+      recordings.push(now)
+      try {
+        const text=await ai.transcribe(clip,controller.signal)
+        if (!session() || controller.signal.aborted) return fail(401,'Station locked.')
+        return send(200,{text})
+      } catch { return fail(422,'Could not hear a request. Try again or type it.') }
+      finally { microphone=null }
     }
     if (req.url==='/radio') {
       const authorized=()=>!abandoned && !shutdown?.aborted && !revoked.has(id) && expiry>Date.now()

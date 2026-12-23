@@ -1,6 +1,7 @@
 // Only fixed icon paths belong in this table. Song text always uses textContent.
 const paths = {
   camera:'M3 6h4l2-3h6l2 3h4v14H3zM16 13a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
+  mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-3 0h6',
   gear:'M9 3l.5-1h5l.5 2 2 1 2-.5 2.5 4-1.5 2v3l1.5 2-2.5 4-2-.5-2 1-.5 2h-5L9 20l-2-1-2 .5-2.5-4 1.5-2v-3l-1.5-2 2.5-4 2 .5 2-1zM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
   moon:'M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z',
   sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',

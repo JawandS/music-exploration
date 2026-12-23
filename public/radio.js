@@ -196,5 +196,5 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
       render()
     }
   }
-  return {start,stop,pause,progress,change,refill}
+  return {start,stop,pause,progress,change,refill,hold(){ if (run) run.planned=current()?.id }}
 }

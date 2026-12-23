@@ -8,6 +8,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#fbf8ef">
 <script src="/install.js" defer></script>
+<link rel="stylesheet" href="/dictate.css">
 <title>Unheard · Personal radio</title>
 <link rel="stylesheet" href="/style.css">
 <body>
@@ -63,8 +64,10 @@
           <div class="row" id="tuning" hidden><span id="nowMood"></span><button type="button" id="stopRadio">Stop</button></div>
           <div class="row">
             <textarea id="prompt" disabled maxlength="500" rows="1" aria-label="What are you in the mood for?" placeholder="What are you in the mood for?"></textarea>
+            <button type="button" id="dictatePrompt" data-icon="mic"></button>
             <button type="button" id="startRadio" class="primary">Play</button>
           </div>
+          <div id="voicePrompt"></div>
           <p id="traits"></p>
         </div>
         <div class="row" id="cueRow"><p id="cue">New songs use credits</p><button type="button" id="createToggle" aria-expanded="false" aria-controls="create">Create song</button></div>
@@ -160,7 +163,8 @@
   <div id="sheetBody">
     <div id="buildBody" hidden>
       <h2 id="buildHeading">Build a song</h2>
-      <div class="row"><textarea id="description" aria-label="Optional description" placeholder="Describe it (optional)" rows="2" maxlength="500"></textarea></div>
+      <div class="row"><textarea id="description" aria-label="Optional description" placeholder="Describe it (optional)" rows="2" maxlength="500"></textarea><button id="dictateDescription" data-icon="mic"></button></div>
+      <div id="voiceDescription"></div>
       <div class="row" id="photoRow">
         <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" hidden>
         <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>

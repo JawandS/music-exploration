@@ -1,3 +1,4 @@
+import { dictation } from './dictate.js'
 import { readChoices } from './choices.js'
 import { builder, describe } from './build.js'
 import { playbackLog, icon, setupViews, shortTitle } from './ui.js'
@@ -267,6 +268,8 @@ const radio=radioPlayer({
   }
 })
 const refill=radio.refill
+const speech=dictation({audio,request:ownerRequest,hold:radio.hold})
+$('#sheet').addEventListener('dismissbuild',()=>speech.reset(true))
 
 function playFrontOrRender() {
   refill()
@@ -522,6 +525,7 @@ $('#createToggle').onclick=()=>{
   $('#createToggle').setAttribute('aria-expanded',String(open))
 }
 $('#startRadio').onclick=()=>{
+  if (speech.busy()) return notice('Finish dictating first.')
   if (build.photo()) return notice('Use Generate to make a song from your photo.')
   if ($('#startRadio').disabled || !sessionId || checking) return
   try {
@@ -536,6 +540,7 @@ $('#startRadio').onclick=()=>{
 let lastSubmission
 $('#request').onsubmit = event => {
   event.preventDefault()
+  if (speech.busy()) return notice('Finish dictating first.')
   if ($('#add').disabled || $('#create').hidden) return
   const request = draft()
   if (!sessionId || checking || (!request.prompt && !request.choices && !request.photo) || queue.filter(item=>!item.ready).length >= 5 || pausedJob) return
@@ -680,6 +685,7 @@ function setMode(id, ai = false) {
 
 function resetStation() {
   clearPlaybackLog()
+  speech.reset()
   revision++
   interruptedView = null
   lastSubmission = null
@@ -855,11 +861,11 @@ $('#login').onsubmit = async event => {
   finally { loginRequest = null; submit.disabled = false; submit.textContent = 'Unlock' }
 }
 
-async function ownerRequest(path, data) {
+async function ownerRequest(path, data, signal=AbortSignal.timeout(40000)) {
   const owner = sessionId, epoch = revision
   if (!owner) return null
   try {
-    const response = await api(path,data,AbortSignal.timeout(40000))
+    const response = await api(path,data,signal)
     const value = await response.json()
     return owner === sessionId && epoch === revision ? value : null
   } catch (error) {
@@ -876,6 +882,7 @@ async function ownerRequest(path, data) {
 $('#suggest').onclick = async () => {
   const epoch = revision
   const button = $('#suggest')
+  if (speech.busy()) return notice('Finish dictating first.')
   const edit=edits
   const before = $('#prompt').value
   button.disabled = true
@@ -884,7 +891,7 @@ $('#suggest').onclick = async () => {
   notice('')
   try {
     const idea = await ownerRequest('/suggest',{})
-    if (!idea || edit!==edits) return
+    if (!idea || edit!==edits || speech.busy()) return
     if ($('#prompt').value !== before || !$('#buildBody').hidden) return
     if (before.trim()) {
       savedDrafts.unshift(draft())
