@@ -74,6 +74,7 @@
     <section id="upnext">
       <div class="row">
         <h2>Up next <span id="count"></span></h2>
+        <button id="addQueue" data-icon="queue" aria-label="Add to queue" aria-haspopup="dialog"></button>
         <label class="remember">Auto queue<input type="checkbox" role="switch" id="autoQueue" checked></label>
 
       </div>
@@ -85,6 +86,7 @@
   <section id="settings" class="pane" hidden tabindex="-1" aria-label="Settings">
     <h2>Music</h2>
     <button id="libraryTab"><span data-icon="library"></span>Library<span data-icon="right"></span></button>
+    <button id="matchTab"><span data-icon="listen"></span>Sound match<span data-icon="right"></span></button>
     <button id="tasteTab"><span data-icon="filters"></span>Listening preferences<span data-icon="right"></span></button>
     <div><span data-icon="coins"></span>Credits<span id="credits"></span></div>
     <h2>App</h2>
@@ -93,6 +95,11 @@
     <button id="diagnostics"><span data-icon="pulse"></span>Playback log<span data-icon="right"></span></button>
     <p id="version">Version <!--version--></p>
     <button id="access" hidden><span data-icon="exit"></span>Sign out</button>
+  </section>
+  <section id="matchPanel" class="pane" hidden tabindex="-1" aria-label="Sound match">
+    <div id="contest"></div>
+    <div id="matchStatus" role="status"></div>
+    <p id="matchError" role="alert"></p>
   </section>
   <section id="tastePanel" class="pane" hidden tabindex="-1" aria-label="Listening preferences">
     <label class="remember">Learn from listening<input id="learn" type="checkbox" role="switch" disabled></label>
@@ -180,6 +187,14 @@
       </details>
       <div id="adjust"><button id="resetChoices" aria-label="Reset sound">Reset</button><button id="undoSound" aria-label="Undo sound" hidden>Undo</button></div>
       </div>
+    </div>
+    <div id="picker" hidden>
+      <div class="pickTools">
+        <div class="row"><button id="recommended" aria-pressed="true">Recommended</button><button id="recent" aria-pressed="false">Recent</button></div>
+        <div class="search row"><span data-icon="search"></span><input type="search" id="pickSearch" placeholder="Search songs" aria-label="Search songs"></div>
+      </div>
+      <p id="pickStatus" role="status"></p>
+      <ul id="pickList"></ul>
     </div>
     <div id="filterBody" hidden>
       <label class="remember">Favorites only<input id="favorites" type="checkbox" role="switch"></label>

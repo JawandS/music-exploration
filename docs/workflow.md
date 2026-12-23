@@ -114,7 +114,7 @@ The optional playback log keeps the last 80 transitions in memory until cleared 
 
 Start the playback log before Generate to measure elapsed milliseconds from the tap. Server durations cover refinement, SDK setup, music request to first byte and accumulation of the first 48 KB. Compare interrupted waits, stream readiness, loaded data and playing events against these stages. A response can report several earlier stages together. The log contains no prompt or song ID. The late artwork journey uses loopback fixtures for a failed first read, a corrupt image, paused playback and a visibility change. It never buys a recording.
 
-Use `node scripts/preferences.mjs` with the same Playwright environment for listening preferences and the blank composer. It uses local audio and controlled played ranges for the listening threshold. Check the first question after 15 seconds of played audio, return from a hidden page or dialog, and spacing across reloads. Verify the question leaves the player and queue in place, answers and Undo do not vote, and selecting and editing starting points produces one request only at Generate. Never count a scripted run as real listening feedback. Intercept `/taste` in live read-only verification.
+Use `node scripts/preferences.mjs` with the same Playwright environment for listening preferences and the blank composer. It uses local audio and controlled played ranges for the listening threshold. Check the first question after 15 seconds of played audio, return from a hidden page or dialog, and spacing across reloads for direct selections. Manual and Auto queue transitions can each ask a question. Two dismissals suppress the next two opportunities. Answers update bounded local-period and fallback weights. Undo restores the original slot even after a clock change. Verify the question leaves the player and queue in place, answers and Undo do not vote, and selecting and editing starting points produces one request only at Generate. Never count a scripted run as real listening feedback. Intercept `/taste` in live read-only verification.
 
 Private listening summaries live in `taste.json` beside the recording directories. Each song has capped, weekly decaying scores and a coarse local period. A replay requires an intentional selection after meaningful listening. Early skips use less than a quarter of the recording, late skips at least four fifths. Use early skips divided by starts alongside replay, sustained deliberate selections and discovery likes. Passive playback supplies no positive weight. Reset clears summaries and trait answers, preserving ratings, recordings and switches.
 
@@ -122,3 +122,18 @@ Private listening summaries live in `taste.json` beside the recording directorie
 Use synthetic tracks for sharing tests. The visibility journey checks delayed and lost replies in the player and Library. A failed confirmation must leave Copy disabled until a fresh read resolves the state. Never toggle a live song for verification.
 
 The ideas journey checks one structured suggestion, editable sound controls, rerolls, Undo and interrupted requests. Run Sparkle alongside it to check the final mock music payload. Check Chopped with full lyrics and with explicit wordless instructions separately. Text refinement can verify written structure only.
+
+## Sound match and playback checks
+
+Settings → Music → Sound match opens the latest private set. Starting a set explicitly commissions four 15-second music requests, one at a time. The displayed estimate uses 825 credits per minute. Only returned provider costs are confirmed. Stop prevents the next submission. The first complete pair can play while later clips finish. Check set reads state without repeating the request. A restart cannot retry an uncertain charge. A new set replaces the previous set in the private `.match` directory. Quiz audio never belongs to the Library, sharing routes, or ordinary listening history. Undo and reset affect learned signals. Reset keeps recordings and the current set.
+
+Up next → Add to queue opens saved songs. Recommended uses local ranking, Recent uses creation date. An added song stays checked until undone or played. Adding leaves an idle player idle and promotes an automatic suggestion to a manual position. Shared song pages use the same offline audio analysis and native playback as the main player, with only the public artwork.
+
+Run the following with the same Playwright environment and synthetic data. Never commission a set or cast live votes to verify a release.
+
+```sh
+node scripts/sound-match.mjs
+node scripts/queued.mjs
+node scripts/shared.mjs
+node scripts/picker.mjs
+```

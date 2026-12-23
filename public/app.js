@@ -1,5 +1,6 @@
+import {soundMatch} from './sound-match.js'
 import {learning} from './learning.js'
-import {period} from './taste.js'
+import {period,guided} from './taste.js'
 import { sleeve, loadCover } from './sleeve.js'
 import { dictation } from './dictate.js'
 import { checkedIdea, readChoices } from './choices.js'
@@ -229,6 +230,7 @@ function render() {
   rows.forEach((row,index)=>{
     if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null)
   })
+  if (!$('#picker').hidden) syncPicker()
   syncProgress()
   if (focusIndex >= 0 && (focus.disabled || document.activeElement !== focus)) {
     const row = focus.closest('li')
@@ -374,7 +376,8 @@ function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false,
   mediaCover=null
   active = next
   if (next && ['library','previous','queue'].includes(source)) mix.accept(next.id)
-  taste.select(next,next?.manual && ['ended','advance','skip'].includes(source) ? 'queue' : source)
+  const queued=next && ['ended','advance','skip'].includes(source)
+  taste.select(next,queued ? (next.auto ? 'auto' : 'queue') : source)
   $('#playerAlert').textContent = ''
   if (active?.id) audio.src = '/songs/' + active.id + '/audio'
   render()
@@ -384,7 +387,7 @@ function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false,
 
 async function api(path, data, signal = AbortSignal.timeout(20000), measure=false) {
   const result = await fetch(path, {
-    method:data ? 'POST' : 'GET', signal, headers:{'Content-Type':'application/json', 'X-Radio-Session':sessionId || '',...(measure && {'X-Measure-Music':'1'})},
+    method:data ? 'POST' : 'GET', signal, headers:{'Content-Type':'application/json', 'X-Radio-Session':sessionId || '',...(path==='/library' && {'X-Radio-Slot':period()}),...(measure && {'X-Measure-Music':'1'})},
     body: JSON.stringify(data)
   })
   if (!result.ok) {
@@ -466,7 +469,13 @@ description.oninput=()=>{
   $('#buildError').textContent=''
 }
 $('#sheet').addEventListener('dismissbuild',()=>{ edits++ })
+let starters,starterBase,starterEpoch
 function openCreate() {
+  if (starters) {
+    const state=taste.state
+    const reset=state?.epoch!==starterEpoch && !state?.feedback && !state?.matches
+    build.palette(guided(reset && starterBase || starters,state,period()))
+  }
   views.open('create')
 }
 function createError(text) {
@@ -627,6 +636,22 @@ async function generate(checkOnly = false) {
 $('#checkJob').onclick = () => {
   if (pausedJob) generate(true)
 }
+const match=soundMatch(audio,ownerRequest,()=>{
+  refreshCredits()
+  refreshLibrary()
+},favorite=>{
+  const current=draft()
+  if (current.prompt || current.choices || current.photo) savedDrafts.push(current)
+  generatedIdea=null
+  fillDraft({...favorite,durationChoice:'dynamic'})
+  showDrafts()
+  // Return first so submitting exposes the job and its recovery controls.
+  const epoch=revision
+  window.addEventListener('popstate',()=>{
+    if (sessionId && epoch===revision && !$('#listen').hidden) openCreate()
+  },{once:true})
+  $('#return').click()
+})
 $('#createToggle').onclick=openCreate
 let lastSubmission
 $('#add').onclick = () => {
@@ -783,7 +808,9 @@ function resetStation(keepJob=false) {
   if (!keepJob) rememberJob()
   mix.reset()
   trace.reset()
+  match.reset()
   taste.reset()
+  starters=starterBase=null
   speech.reset()
   revision++
   interruptedView = null
@@ -1339,6 +1366,88 @@ function clearCatalog() {
   $('#refresh').removeAttribute('aria-busy')
 }
 
+// Keep the order fixed while the listener is choosing songs. A promoted
+// suggestion becomes manual, without moving the other manual requests.
+const pickList=$('#pickList')
+const picked=new WeakMap()
+function syncPicker() {
+  for (const row of pickList.children) {
+    const button=row.querySelector('button')
+    const chosen=picked.get(row)
+    const added=chosen && queue.includes(chosen.track)
+    const present=queue.some(track=>track.id===row.dataset.id && !track.auto)
+    button.disabled=present && !added
+    button.setAttribute('aria-pressed',String(present))
+    button.setAttribute('aria-label',(added?'Undo add':present?'Already queued':'Add')+' · '+row.querySelector('b').textContent)
+    icon(button,present?'check':'plus')
+  }
+}
+function searchPicker() {
+  let count=0
+  for (const row of pickList.children) {
+    const entry=catalog.get(row.dataset.id)
+    row.hidden=!entry || !matches(entry.index,$('#pickSearch').value,{})
+    if (!row.hidden) count++
+  }
+  $('#pickStatus').textContent=count ? '' : pickList.children.length ? 'No matches' :
+    $('#refresh').hasAttribute('aria-busy') ? 'Loading…' : 'No saved songs yet.'
+}
+function fillPicker() {
+  const recent=[...catalog.values()].map(entry=>entry.song).filter(song=>song.available!==false)
+    .sort((a,b)=>String(b.createdAt).localeCompare(a.createdAt))
+  const ranked=mix.picks(catalog,queue,active,taste.state)
+  const ids=new Map(ranked.map((song,i)=>[song.id,i]))
+  for (const song of recent) {
+    const row=element('li','','track')
+    row.dataset.id=song.id
+    row.rank=ids.get(song.id) ?? ids.size+pickList.children.length
+    const info=element('span','','trackInfo')
+    info.append(element('b',shortTitle(song)),element('small',timeText(song.seconds)))
+    const button=element('button','')
+    row.append(thumbnail(song),info,button)
+    button.onclick=()=>{
+      const saved=picked.get(row)
+      if (saved && queue.includes(saved.track)) {
+        queue.splice(queue.indexOf(saved.track),1)
+        if (saved.auto && autoQueue.checked && active && active.id!==song.id) {
+          const last=queue.findLastIndex(item=>item.auto)
+          if (queue.filter(item=>item.auto).length>=2) queue.splice(last,1)
+          queue.splice(Math.max(queue.findLastIndex(item=>!item.auto)+1,saved.position),0,saved.auto)
+        }
+        picked.delete(row)
+      } else {
+        const position=queue.findIndex(item=>item.auto && item.id===song.id)
+        const track={...song,ready:true,manual:true}
+        picked.set(row,{track,position,auto:queue[position]})
+        mix.accept(song.id)
+        enqueueManual(queue,track)
+      }
+      render()
+    }
+    pickList.append(row)
+  }
+  sortPicker(true)
+}
+function sortPicker(recommended) {
+  $('#recommended').setAttribute('aria-pressed',String(recommended))
+  $('#recent').setAttribute('aria-pressed',String(!recommended))
+  const rows=[...pickList.children]
+  rows.sort((a,b)=>recommended ? a.rank-b.rank :
+    String(catalog.get(b.dataset.id).song.createdAt).localeCompare(catalog.get(a.dataset.id).song.createdAt))
+  pickList.append(...rows)
+  $('#sheetBody').scrollTop=0
+  syncPicker()
+  searchPicker()
+}
+$('#recommended').onclick=()=>sortPicker(true)
+$('#recent').onclick=()=>sortPicker(false)
+$('#pickSearch').oninput=searchPicker
+$('#addQueue').onclick=()=>{
+  views.open('picker')
+  fillPicker()
+  if ($('#libraryStatus').textContent.includes('unavailable')) refreshLibrary()
+}
+
 function thumbnail(song) {
   const box = element('span','','thumb')
   box.style.backgroundImage='url("'+sleeve(song.id || song.requestId)+'")'
@@ -1465,7 +1574,10 @@ async function refreshLibrary(attempt=0) {
     if (!result || version !== libraryVersion) return
     const {songs} = result
     taste.sync(result.learning)
-    build.palette(result.palette)
+    starters=result.palette
+    starterBase=result.starterBase
+    starterEpoch=result.learning?.epoch
+    build.palette(guided(starters,taste.state,period()))
     for (const song of [...songs].reverse()) {
       const pending=sharingPending.get(song.id)
       if (pending?.busy || (sharingAtRead!==visibilityVersion && catalog.has(song.id))) delete song.public
@@ -1474,6 +1586,7 @@ async function refreshLibrary(attempt=0) {
       if (pending?.unknown) refreshSharing(song.id)
     }
     filterLibrary(true)
+    if (!$('#picker').hidden && !pickList.children.length) fillPicker()
     const nextCheck = songs.reduce((delay,song)=>Math.min(delay,
       song.coverPending ? 2500 : song.checkAfter ?? Infinity),Infinity)
     if (!document.hidden && Number.isFinite(nextCheck)) libraryTimer = setTimeout(refreshLibrary,nextCheck)
@@ -1481,6 +1594,7 @@ async function refreshLibrary(attempt=0) {
   } catch {
     if (sessionId && version === libraryVersion) {
       $('#libraryStatus').textContent = 'Library unavailable. Try refreshing.'
+      if (!$('#picker').hidden) $('#pickStatus').textContent=pickList.children.length ? 'Showing saved results. Refresh unavailable.' : 'Library unavailable. Reopen to retry.'
       const delay=[1000,2500,5000,10000][attempt]
       if (!document.hidden && delay && $('#library [data-pending]')) {
         libraryTimer=setTimeout(()=>refreshLibrary(attempt+1),delay)

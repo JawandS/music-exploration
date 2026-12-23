@@ -158,11 +158,11 @@ function texture(image) {
   return {image:copy,ratio:copy.width/copy.height,hues:coverHues(copy)}
 }
 
-export function playerArt(audio,decoded) {
+export function playerArt(audio,decoded,sharedImage) {
   const frame=document.querySelector('#art')
   const canvas=document.querySelector('#wave')
   const ctx=canvas.getContext('2d')
-  const listen=document.querySelector('#listen')
+  const listen=document.querySelector(sharedImage ? '.shared main' : '#listen')
   const motion=matchMedia('(prefers-reduced-motion: reduce)')
   let track, streaming, cover, request, levels, animation, pending
   let current, preview, next, ids=[]
@@ -256,7 +256,7 @@ export function playerArt(audio,decoded) {
     try {
       if (!pending) {
         const response=await fetch('/songs/'+track+'/audio',{
-          cache:'no-store',redirect:'error',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])})
+          cache:'no-store',redirect:'error',credentials:sharedImage ? 'omit' : 'same-origin',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])})
         const size=Number(response.headers.get('content-length'))
         if (!response.ok || !size || size>12000000) {
           await response.body?.cancel()
@@ -345,6 +345,12 @@ export function playerArt(audio,decoded) {
     start()
   })
   for (const event of ['waiting','pause','seeking','ended','emptied']) audio.addEventListener(event,()=>{stalled=true})
+  if (sharedImage) {
+    // Never infer a cover endpoint from the public audio ID.
+    track=new URL(audio.src).pathname.split('/')[2]
+    sharedImage.decode().then(()=>{ current=texture(sharedImage) }).catch(()=>{})
+    resume()
+  }
   motion.onchange=()=>motion.matches ? stop() : resume()
   new MutationObserver(()=>listen.hidden ? stop() : resume()).observe(listen,{attributes:true,attributeFilter:['hidden']})
   return {clear,update,suspend:stop,resume}

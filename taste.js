@@ -2,7 +2,7 @@ import {existsSync,readFileSync,renameSync,writeFileSync,mkdirSync} from 'node:f
 import {join} from 'node:path'
 import {validId} from './library.js'
 import {indexSong} from './public/catalog.js'
-import {evidence,questionDue} from './public/taste.js'
+import {evidence,questionDue,answersFor,strongest,matchTraits,guided} from './public/taste.js'
 
 const blank=()=>({revision:0,epoch:0,paused:false,questions:true,answers:{},songs:{},metrics:{}})
 const periods=['morning','afternoon','evening','night']
@@ -20,9 +20,35 @@ export function preferences(root) {
   let state
   const seen=new Set()
   function read() {
-    state ??= existsSync(file) ? JSON.parse(readFileSync(file,'utf8')) : blank()
+    if (!state) {
+      state=existsSync(file) ? JSON.parse(readFileSync(file,'utf8')) : blank()
+      if (!state.feedback && Object.keys(state.answers).length) state.legacy={...state.answers}
+    }
     for (const item of Object.values(state.songs)) decay(item)
     return state
+  }
+  function persist(next) {
+    next.revision=state.revision+1
+    if (root!=='/data') mkdirSync(root,{recursive:true,mode:0o700})
+    writeFileSync(file+'.tmp',JSON.stringify(next),{mode:0o600})
+    renameSync(file+'.tmp',file)
+    return state=next
+  }
+  // Only a bounded set of pair results, never clips, prompts, or timestamps.
+  function match({id,index,winner,loser,slot,undo}) {
+    const current=read()
+    if ((current.paused && !undo) || !validId(id) || ![0,1,2].includes(index)) return current
+    const key=id+':'+index
+    const next=structuredClone(current)
+    const matches=next.matches ??= {}
+    if (undo && !matches[key]) return current
+    if (undo) delete matches[key]
+    else {
+      if (![winner,loser].every(n=>[0,1,2,3].includes(n)) || winner===loser) return current
+      matches[key]={winner,...(periods.includes(slot) && {slot})}
+      if (Object.keys(matches).length>12) delete matches[Object.keys(matches)[0]]
+    }
+    return persist(next)
   }
   function update(body,song) {
     const current=read()
@@ -37,19 +63,46 @@ export function preferences(root) {
       next.epoch++
     } else {
       if (body.epoch!==current.epoch || current.paused) return current
-      if (action==='question' || action==='between') {
+      if (['question','between','dismiss'].includes(action)) {
         if (!song || song.id!==id || !current.questions) return null
-        const due=questionDue(current.cadence,id)
+        const due=questionDue(current.cadence,id,body.queued===true)
+        const cadence=next.cadence
         if (action==='question' && due && Object.hasOwn(values,trait)) {
-          next.cadence={last:id,trait,between:[]}
-        } else if (action==='between' && !due && current.cadence.last!==id &&
-            !current.cadence.between.includes(id) && current.cadence.between.length<2) {
-          next.cadence.between.push(id)
+          next.cadence={last:id,trait,between:[],dismissals:cadence?.dismissals || 0}
+        } else if (action==='dismiss' && cadence?.last===id && !cadence.dismissed) {
+          cadence.dismissed=true
+          cadence.dismissals=Math.min(3,(cadence.dismissals||0)+1)
+          if (cadence.dismissals>=2) cadence.cooldown=2
+        } else if (action==='between' && !due) {
+          if (cadence.cooldown) cadence.cooldown--
+          if (cadence.last!==id && !cadence.between.includes(id) && cadence.between.length<2) cadence.between.push(id)
         } else return current
       } else if (action==='answer') {
-        if (!current.questions || !Object.hasOwn(values,trait) || !(value===null || values[trait].includes(value))) return null
-        if (value===null) delete next.answers[trait]
-        else next.answers[trait]=value
+        if (!current.questions || !Object.hasOwn(values,trait) || (slot!==undefined && !periods.includes(slot))) return null
+        const feedback=next.feedback ??= {}
+        const undo=next.undo ??= {}
+        const prior=undo[trait]
+        if (body.undo || value===null) {
+          if (!prior || (body.undo && (prior.event!==body.undo || prior.slot!==slot))) return null
+          if (prior.weights) feedback[trait]=prior.weights
+          else delete feedback[trait]
+          if (prior.answer) next.answers[trait]=prior.answer
+          else delete next.answers[trait]
+          delete undo[trait]
+        } else {
+          if (!values[trait].includes(value)) return null
+          if (prior?.event===event) return current
+          undo[trait]={event,slot,weights:current.feedback?.[trait],answer:current.answers[trait]}
+          const buckets=feedback[trait] ??= {}
+          // Decay on new answers only. Wall-clock jumps cannot erase a slot.
+          for (const bucket of slot ? ['global',slot] : ['global']) {
+            const weights=buckets[bucket] ??= {}
+            for (const key of Object.keys(weights)) weights[key]*=.55
+            weights[value]=(weights[value] || 0)+1
+          }
+          next.answers[trait]=strongest(buckets.global)
+          if (next.cadence) next.cadence.dismissals=0
+        }
       } else {
         if (!song || song.id!==id || !periods.includes(slot) ||
             !['replay','early','skip','late','remove','sustained','discoveryLike','start'].includes(action)) return null
@@ -66,15 +119,12 @@ export function preferences(root) {
         if (ids.length>256) delete next.songs[ids.sort((a,b)=>next.songs[a].week-next.songs[b].week)[0]]
       }
     }
-    next.revision=current.revision+1
-    if (root!=='/data') mkdirSync(root,{recursive:true,mode:0o700})
-    writeFileSync(file+'.tmp',JSON.stringify(next),{mode:0o600})
-    renameSync(file+'.tmp',file)
+    persist(next)
     seen.add(event)
     if (seen.size>512) seen.delete(seen.values().next().value)
-    return state=next
+    return state
   }
-  return {read,update}
+  return {read,update,match}
 }
 
 // Only a few catalog terms and fixed musical choices leave the station.
@@ -90,7 +140,7 @@ export function hints(songs,state,slot) {
   const ranked=[...scores].sort((a,b)=>b[1]-a[1])
   const terms=ranked.filter(([,s])=>s>=1).slice(0,2).map(([t])=>t)
   const avoid=ranked.filter(([,s])=>s<=-1.75).slice(-2).map(([t])=>t)
-  return {terms,avoid,...state.answers}
+  return {terms,avoid,...answersFor(state,slot),match:matchTraits(state,slot)}
 }
 
 const starters=[
@@ -105,8 +155,8 @@ const starters=[
   ['Tape haze','Lo-fi','slow','balanced','instrumental','bouncy','warped cassette and muted brass']
 ]
 
-export function palette(songs,state,profile='',turn=0) {
-  const {terms,avoid,bass,voice}=hints(songs,state)
+export function palette(songs,state,profile='',turn=0,slot) {
+  const {terms,avoid,bass,voice}=hints(songs,state,slot)
   const defaults=indexSong({prompt:profile}).tags.genre
   const available=starters.filter(([,style])=>!avoid.includes(style))
   const options=available.map(([name,style,pace,weight,vocals,groove,instruments])=>({
@@ -119,5 +169,5 @@ export function palette(songs,state,profile='',turn=0) {
   const second=varied[turn%varied.length]
   const distant=options.filter(o=>![first.groove,second.groove].includes(o.groove))
   const third=distant.sort((a,b)=>Number(a.bass===first.bass)-Number(b.bass===first.bass))[0]
-  return [{...first,bass:bass||first.bass,voice:voice||first.voice},second,third]
+  return guided([first,second,third],state,slot)
 }
