@@ -1,0 +1,19 @@
+# Fast preview workflow
+
+Use Node 24. Run `npm test` without keys, then `npm start` and open http://localhost:3000 (check PORT). No dependency install, database or local provider secrets required. One Railway preview instance serves the UI and proxies music generation. A browser session owns the queue. Refresh or redeployment can lose state. Keep the service single-instance until continuity matters.
+
+## Handoff
+
+In a fresh Music Dev Agent session use this prompt:
+
+> You are Music Dev Agent. Read AGENTS.md, PRODUCT.md, skills/dev-agent/SKILL.md and BACKLOG.md. Execute unclaimed approved batches, verify the preview, report to Music Orchestrator, reread the backlog and stop when idle. R1 belongs to the bootstrap developer until explicitly handed off.
+
+Orchestrator dispatches by exact session title and verified workspace via Codex thread messaging when available. Include batch ID and base revision. Return evidence through the same channel. Otherwise use BACKLOG.md and a dated result in docs/handoff.md when needed. Files do not wake idle sessions. Check for a current claim before editing. No polling scheduler. Never put thread IDs, credentials or listener content in public files.
+
+## Publish and recover
+
+- GitHub staging is canonical for preview. Confirm remote head before work. In a synced checkout use `git fetch origin staging` and `git worktree add -b batch/ID ../music-ID origin/staging`. Remove only a clean merged worktree. If local Git is unavailable, read the remote tree and publish only scoped files through the GitHub connector with a non-forced update. Never overwrite an advanced head. Reconcile and retest.
+- Run focused tests during edits. Before publishing run npm test, python3 scripts/check.py and independent review for meaningful changes. During final verification queue planning changes locally outside Git, then apply them together against the refreshed head in cleanup, including on failure. Recheck if the candidate changed.
+- Check Railway radio preview source. If tracking main, merge staging through a PR. If tracking staging, deploy directly from staging. Set RADIO_PASSWORD and ELEVENLABS_API_KEY only in service variables. Use a restricted key with a credit cap. No real calls from CI. Verify deployment success and /health against the intended Git SHA, then exercise demo queue and controls on the public URL. Owner verifies paid playback on phone.
+- If broken, pause publishing, redeploy the last verified Railway deployment or revert the offending change on staging. Check revision and journey again. Disable generation by removing the key if spending is at risk. Rotate exposed secrets.
+- No production target today. Before opening production, protect main, require passing CI and PRs from staging, isolate data, secrets and analytics and establish deployment authorization. Then release approved batches automatically through those gates. Recheck merged revision, mobile and desktop journeys and rollback readiness. Revert via PR if needed.

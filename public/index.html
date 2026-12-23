@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#16151e">
+<title>Afterglow · Personal radio</title>
+<link rel="stylesheet" href="/style.css">
+<header>
+  <strong><svg width="30" height="28" viewBox="0 0 30 28" aria-hidden="true"><path d="M2 11v6m6-12v18m7-21v24m7-19v14m6-10v6" stroke="#ffac75" stroke-width="3" stroke-linecap="round"/></svg>Afterglow</strong>
+  <button id="access">Unlock station</button>
+</header>
+<main>
+  <section id="player" aria-label="Player">
+    <canvas width="960" height="960" aria-hidden="true"></canvas>
+    <div class="details">
+      <span id="state">Station idle</span>
+      <h1 id="title">Your airwaves.</h1>
+      <div class="controls">
+        <button id="play" aria-label="Play" disabled>
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path id="icon" fill="currentColor" d="M4 2L18 10L4 18Z"/></svg>
+        </button>
+        <progress value="0" max="30" aria-label="Playback"></progress>
+        <output>0:00</output>
+        <button id="skip" aria-label="Skip track" disabled><svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M2 3L14 10L2 17ZM14 3H17V17H14Z"/></svg></button>
+      </div>
+    </div>
+  </section>
+  <section id="desk">
+    <form id="request">
+      <label for="prompt">Request a song</label>
+      <p id="mode">Silent demo · Try the queue without generating audio.</p>
+      <textarea id="prompt" maxlength="500" rows="3" required placeholder="A slow midnight drive, soft synths and a soaring chorus…"></textarea>
+      <button class="primary" id="add">Add to queue</button>
+    </form>
+    <p id="notice" role="alert"></p>
+    <button id="resume" hidden>Resume generation</button>
+    <h2>Up next <span id="count">0</span></h2>
+    <ol></ol>
+    <p id="empty">Your next requests will appear here.</p>
+  </section>
+</main>
+<dialog>
+  <form id="login">
+    <label for="password">Unlock station</label>
+    <p id="setup">Enter your station password to generate songs with ElevenLabs.</p>
+    <input id="password" type="password" required autocomplete="current-password" placeholder="Station password">
+    <p id="error" role="alert"></p>
+    <button class="primary">Unlock</button>
+    <button type="button" id="close">Cancel</button>
+  </form>
+</dialog>
+<script type="module" src="/app.js"></script>
+</html>
