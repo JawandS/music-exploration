@@ -45,7 +45,7 @@ http('private media, range playback, restart, ratings, selective publication and
   const {post,get,list,restart}=await fixture(t,async(url,opts)=>{
     if(url.endsWith('/subscription')) return Response.json({character_count:200,character_limit:1000})
     const body=JSON.parse(opts.body)
-    if(url.endsWith('/responses')) { inputs.push(JSON.parse(body.input)); return answer('bright horns') }
+    if(url.endsWith('/responses')) { inputs.push(JSON.parse(body.input)); return answer(body.text ? JSON.stringify({brief:'Amber keys and bright horns over a steady pulse',lyrics:'',references:[]}) : 'bright horns') }
     if(url.endsWith('/generations')) { await wait; return cover() }
     tracks.push(body)
     return audio(127)
@@ -56,7 +56,7 @@ http('private media, range playback, restart, ratings, selective publication and
   assert.equal((await (await get('/credits')).json()).remaining,800)
   const job=song({seconds:600}), id=job.requestId
   const base='/songs/'+id, link='/s/'+id
-  for(const path of ['/song','/share','/rate','/suggest']) assert.equal((await post(path,job,false)).status,401)
+  for(const path of ['/song','/share','/rate','/suggest','/refine']) assert.equal((await post(path,job,false)).status,401)
   assert.deepEqual(inputs,[])
   assert.deepEqual(tracks,[])
   const recording=await (await post('/song',job)).json()
@@ -103,7 +103,7 @@ http('private media, range playback, restart, ratings, selective publication and
   assert.equal((await get(base+'/audio')).status,200)
 })
 
-http('reject invalid duration, ignore unrelated balance changes and keep original on creative failures',async t=>{
+http('reject invalid duration, ignore unrelated balance changes and stop on creative failures unless explicitly disabled',async t=>{
   let used=30,refines=0,images=0
   const requests=[]
   const {post,get,list}=await fixture(t,async(url,opts)=>{
@@ -116,19 +116,21 @@ http('reject invalid duration, ignore unrelated balance changes and keep origina
   },{OPENAI_API_KEY:'mock'})
   for (const seconds of [2,601,3.5,null,'30']) assert.equal((await post('/song',song({seconds}))).status,400)
   assert.equal(requests.length,0)
-  const a=await (await post('/song',song({seconds:3}))).json()
-  assert.equal(a.estimated,false)
-  assert.equal(a.cost,null)
-  assert.equal(a.costPending,true)
-  assert.equal(a.refineFailed,true)
-  assert.equal(a.prompt,requests[0].prompt)
+  const failed=await post('/song',song({seconds:3}))
+  assert.equal(failed.status,422)
+  assert.match((await failed.json()).error,/No music was submitted/)
+  assert.equal(requests.length,0)
+  const b=await (await post('/song',song({seconds:3,refine:false}))).json()
+  assert.equal(b.estimated,false)
+  assert.equal(b.cost,null)
+  assert.equal(b.costPending,true)
+  assert.equal(b.prompt,requests[0].prompt)
   assert.equal(requests[0].music_length_ms,3000)
-  const b=await (await post('/song',song({refine:false}))).json()
   assert.equal(b.refinedPrompt,null)
   assert.equal(refines,1)
-  assert.equal(images,2)
+  assert.equal(images,1)
   assert.equal((await list())[0].cover,false)
-  assert.equal((await (await get('/credits')).json()).remaining,136)
+  assert.equal((await (await get('/credits')).json()).remaining,153)
 })
 
 http('missing access to costs and suggestions, storage unavailable before spending',async t=>{
@@ -234,4 +236,35 @@ http('a delayed estimate survives restart and never enters public responses',asy
   assert.equal((await list())[0].cost,74)
   assert.equal(reads,2)
   assert.doesNotMatch(await (await get('/s/'+id,false)).text(),/credits|cost|usage|pending/i)
+})
+
+http('review is bound to a single unchanged request without paying twice for refinement',async t=>{
+  const brief='Distant strings with a clipped snare, fading to silence.'
+  const submissions=[]
+  let calls=0
+  const {post}=await fixture(t,async(url,opts)=>{
+    if(url.endsWith('/responses')){
+      calls++
+      return answer(JSON.stringify({brief,lyrics:'',references:['Plum Festival']}))
+    }
+    if(url.endsWith('/generations'))return cover()
+    submissions.push(JSON.parse(opts.body).prompt)
+    return audio(5)
+  },{OPENAI_API_KEY:'mock'})
+  const job=song({refine:true,prompt:'Strings inspired by Plum Festival'})
+  const review=await (await post('/refine',job)).json()
+  assert.equal(review.brief,brief)
+  assert.ok(review.token)
+  job.preview=review.token
+  for(const change of [{refine:false},{seconds:31},{prompt:'changed'},{preview:'wrong'}]){
+    assert.equal((await post('/song',{...job,...change})).status,409)
+  }
+  assert.deepEqual(submissions,[])
+  const saved=await (await post('/song',job)).json()
+  assert.equal(saved.prompt,job.prompt)
+  assert.equal(saved.refinedPrompt,brief)
+  assert.equal(saved.public,false)
+  assert.equal((await post('/song',{...job,requestId:randomUUID()})).status,409)
+  assert.deepEqual(submissions,[brief])
+  assert.equal(calls,1)
 })

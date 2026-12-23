@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
+const refinementError = 'Could not refine this request. No music was submitted. Edit the description or turn refinement off.'
 const assets = new Map(['index.html', 'style.css', 'app.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
@@ -19,7 +20,7 @@ export function station(env = process.env, request = fetch) {
   const readLibrary = accounting(store,key,request)
   const ai = env.OPENAI_API_KEY?.trim() ? creative(env.OPENAI_API_KEY, request) : null
   const failures = new Map()
-  let activeJob, suggestions = [], suggesting = false
+  let activeJob, preview, suggestions = [], suggesting = false
 
   function jobResult(requestId) {
     if (!validId(requestId)) return [400,{error:'Invalid request ID.'}]
@@ -29,13 +30,15 @@ export function station(env = process.env, request = fetch) {
     return failures.get(requestId) || [409,{error:'Status unknown. Check the library and credits before retrying.'}]
   }
 
-  async function generate({requestId,seconds,refine},prompt,sessionId) {
-    let refinedPrompt = null, refineFailed = false
+  async function generate({requestId,seconds,refine},prompt,sessionId,refinedPrompt) {
     try {
       if (revoked.has(sessionId)) return
-      if (ai && refine !== false) {
+      if (!refinedPrompt && (refine === true || (ai && refine !== false))) {
         try { refinedPrompt = await ai.refine(prompt,seconds) }
-        catch { refineFailed = true }
+        catch {
+          failures.set(requestId,[422,{failed:true,error:refinementError}])
+          return
+        }
       }
       if (revoked.has(sessionId)) return
       const description = refinedPrompt || prompt
@@ -47,7 +50,7 @@ export function station(env = process.env, request = fetch) {
       })
       const {cost} = result
       const song = {id:requestId, title:titleFor(requestId), createdAt:new Date().toISOString(),
-        prompt, refinedPrompt, refineFailed, seconds, submittedAt, cost, estimated:false,
+        prompt, refinedPrompt, seconds, submittedAt, cost, estimated:false,
         costPending:cost === null, public:false, rating:null, cover:false}
       try {
         await store.record(song,result.audio)
@@ -139,11 +142,12 @@ export function station(env = process.env, request = fetch) {
       } catch { return fail(503,'Library unavailable.') }
       return fail(404,'Not found')
     }
-    if (req.method !== 'POST' || !['/unlock', '/lock', '/song', '/share', '/rate', '/suggest'].includes(req.url)) return fail(404, 'Not found')
+    if (req.method !== 'POST' || !['/unlock', '/lock', '/song', '/share', '/rate', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
     if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
     if (req.url === '/lock') {
       const id = session()
       if (id) revoked.add(id)
+      if (preview?.session === id) preview = null
       setCookie('')
       return send(200, { session: null })
     }
@@ -208,9 +212,33 @@ export function station(env = process.env, request = fetch) {
     const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : ''
     if (!prompt || prompt.length > 500) return fail(400, 'Enter 1–500 characters.')
     const {requestId,seconds} = body
-    if (!validId(requestId)) return fail(400,'Invalid request ID.')
+    if (req.url !== '/refine' && !validId(requestId)) return fail(400,'Invalid request ID.')
     if (!Number.isInteger(seconds) || seconds < 3 || seconds > 600) return fail(400,'Choose 3–600 seconds.')
+    // Optional owner review. Bind the approved brief to the exact input and unlock.
+    if (req.url === '/refine') {
+      if (!ai) return fail(503,refinementError)
+      suggestions = suggestions.filter(time => time > now - 3600000)
+      if (suggesting || suggestions.length >= 12) return fail(429,'Creative limit reached. Try later.')
+      suggesting = true
+      suggestions.push(now)
+      try {
+        const brief = await ai.refine(prompt,seconds)
+        if (revoked.has(id)) return fail(401,'Station locked.')
+        const token = randomBytes(16).toString('hex')
+        preview = {token,brief,prompt,seconds,session:id,expires:Date.now()+300000}
+        return send(200,{brief,token})
+      } catch { return fail(422,refinementError) }
+      finally { suggesting = false }
+    }
     if (activeJob) return activeJob === requestId ? send(202,{requestId}) : fail(409,'Station is composing. Try again later.')
+    let approved = null
+    if (body.preview !== undefined) {
+      if (!preview || preview.token !== body.preview || preview.session !== id || preview.expires <= now ||
+          preview.prompt !== prompt || preview.seconds !== seconds || body.refine !== true) {
+        return fail(409,'Check the library and review the request again before submitting.')
+      }
+      approved = preview.brief
+    }
     jobs = jobs.filter(time => time > now - 3600000)
     if (jobs.length >= 12) return fail(429, 'Station limit reached. Try again in an hour.')
     try {
@@ -220,10 +248,11 @@ export function station(env = process.env, request = fetch) {
     } catch {
       return send(507,{failed:true,error:'Library storage unavailable. Nothing submitted.'})
     }
+    if (approved) preview = null
     jobs.push(now)
     activeJob = requestId
     let timer
-    await Promise.race([generate(body,prompt,id),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
+    await Promise.race([generate(body,prompt,id,approved),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
     clearTimeout(timer)
     try { return send(...jobResult(requestId)) }
     catch { return fail(503,'Library unavailable. Check credits before retrying.') }

@@ -258,7 +258,6 @@ async function generate(checkOnly = false) {
       audio.src = '/songs/' + song.id + '/audio'
       play()
     }
-    if (song.refineFailed) notice('Refinement was unavailable. ElevenLabs used your original prompt.')
   } catch (error) {
     if (sessionId !== originalSession) return
     if (error.status === 401) {

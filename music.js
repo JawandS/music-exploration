@@ -2,7 +2,8 @@ const modelAccess = 'Check access to the Music 2.5 model in ElevenLabs.'
 const quota = 'Check your ElevenLabs credit balance and key spending limit.'
 const busy = 'ElevenLabs is busy. Wait before making another request.'
 const reasons = new Map(Object.entries({
-  bad_prompt: 'ElevenLabs rejected the description. Rephrase it or turn off refinement.',
+  bad_prompt: 'ElevenLabs rejected the description. Edit it to describe the sound without names or quoted material.',
+  bad_composition_plan: 'ElevenLabs rejected the arrangement. Edit the musical description and use original material.',
   invalid_text: 'Check the description for unsupported characters.',
   max_character_limit_exceeded: 'Shorten your description or turn off refinement.',
   invalid_parameters: 'ElevenLabs rejected a request setting. Check the description and duration.',
@@ -29,8 +30,10 @@ async function rejection(response) {
       if (size > 16384) return null
       chunks.push(part)
     }
-    const {detail} = JSON.parse(Buffer.concat(chunks).toString())
-    const code = detail?.code ?? detail?.status
+    const body = JSON.parse(Buffer.concat(chunks).toString())
+    const detail = body?.detail ?? body?.error ?? body
+    const code = [detail?.code,detail?.status,detail?.type,detail?.data?.code,detail]
+      .find(value => reasons.has(value))
     if (!reasons.has(code)) return null
     const param = code === 'invalid_parameters' ? detail.param : null
     const message = param === 'music_length_ms' ? 'ElevenLabs rejected this duration. Choose another length.'
