@@ -7,7 +7,7 @@ A personal music player for one listener on a phone. For now calibrate taste one
 - Open directly to the player. Create one song or play saved music. Never simulate playback.
 - Current instructions outrank explicit feedback, which outranks listening patterns. Learn privately across sessions from intentional replays, deliberate skips and optional one-tap feedback. Use broad local time of day only with enough evidence. Preserve discovery across styles and vocal deliveries. Creating a song or letting autoplay run does not imply approval. Offer ideas even with no history.
 - Keep Up next visible and secondary. Manual choices take priority. Show each pending request through readiness or recovery. Keep one obvious way to resume the intended recording without paying again.
-- Only an explicit Generate can commission one song. Never generate ahead. Tapping the idle cover starts a saved favorite or another likely match. Auto queue uses saved tracks only, yields to manual choices and can be switched off beside Up next.
+- Only an explicit Generate tap or direct owner request to generate a song in chat can commission one song. Never generate ahead. Tapping the idle cover starts a saved favorite or another likely match. Auto queue uses saved tracks only, yields to manual choices and can be switched off beside Up next.
 
 ## Where actions belong
 
