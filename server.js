@@ -95,7 +95,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
   }
 
-  async function generate({requestId,seconds:mode,slot},prompt,choices,sessionId,plan,photo) {
+  async function generate({requestId,seconds:mode,slot,public:visibility},prompt,choices,sessionId,plan,photo) {
     const live = () => !shutdown?.aborted && !revoked.has(sessionId)
     // Only the provider boundary can establish that music was never sent.
     let stage='permission', submittedAt, refinement
@@ -139,7 +139,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       const song = {id:requestId, title, createdAt:new Date().toISOString(),
         ...(choices && {choices,submittedPrompt:description}),
         prompt, refinedPrompt, refineFailed:!plan,...(refinement && {refinement}), durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
-        costPending:cost === null, public:false, rating:null, cover:false}
+        costPending:cost === null, public:visibility, rating:null, cover:false}
       try {
         await store.record(song,result.audio,photo && Buffer.from(photo.split(',')[1],'base64'))
       } catch {
@@ -387,6 +387,8 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(502,'Suggestion unavailable. Enter your own request.') }
       finally { suggesting = false }
     }
+    const {public:visibility=true}=body ?? {}
+    if (typeof visibility !== 'boolean') return fail(400,'Check song visibility.')
     if (body?.prompt !== undefined && typeof body.prompt !== 'string') return fail(400,'Check your song description.')
     const prompt = body?.prompt?.trim() || ''
     let choices
@@ -420,7 +422,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         const plan = await prepare(prompt,seconds,choices,photo,body.slot)
         if (revoked.has(id)) return fail(401,'Station locked.')
         const token = randomBytes(16).toString('hex')
-        preview = {token,plan,prompt,seconds,choices,photoId,session:id,expires:Date.now()+300000}
+        preview = {token,plan,prompt,seconds,choices,photoId,public:visibility,session:id,expires:Date.now()+300000}
         return send(200,{...plan,token})
       } catch { return fail(422,photo ? photoError : refinementError) }
       finally { suggesting = false }
@@ -429,7 +431,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     let approved = null
     if (body.preview !== undefined) {
       if (!preview || preview.token !== body.preview || preview.session !== id || preview.expires <= now ||
-          preview.photoId!==photoId || preview.prompt !== prompt || preview.seconds !== seconds || JSON.stringify(preview.choices)!==JSON.stringify(choices) ||
+          preview.public!==visibility || preview.photoId!==photoId || preview.prompt !== prompt || preview.seconds !== seconds || JSON.stringify(preview.choices)!==JSON.stringify(choices) ||
           (body.resolvedSeconds!==undefined && preview.plan.seconds!==body.resolvedSeconds)) {
         return fail(409,'Check the library and review the request again before submitting.')
       }
@@ -452,7 +454,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     measured=clock ? {requestId,owner:id,clock} : null
     if (body.progressive===true) feed=progressive(id,clock)
     let timer
-    await Promise.race([...(feed ? [feed.ready] : []),generate(body,prompt,choices,id,approved,photo),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
+    await Promise.race([...(feed ? [feed.ready] : []),generate({requestId,seconds,slot:body.slot,public:visibility},prompt,choices,id,approved,photo),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
     clearTimeout(timer)
     timing(res,clock)
     try { return send(...jobResult(requestId)) }

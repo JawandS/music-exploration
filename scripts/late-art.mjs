@@ -107,6 +107,8 @@ async function run(width,colorScheme,mode) {
     if (mode==='playing') assert(await page.isVisible('#question button'))
     if (mode==='paused') await tap('#play')
     const before=await page.evaluate(()=>[player.src,player.currentTime,document.activeElement.id])
+    assert.equal(await page.getAttribute('#visibility .share','aria-checked'),'true')
+    assert(await page.isEnabled('#visibility .copy'))
     await shot('saved')
     const hide=value=>page.evaluate(hidden=>{
       Object.defineProperty(document,'hidden',{value:hidden,configurable:true})
