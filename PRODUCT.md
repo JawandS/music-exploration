@@ -11,7 +11,7 @@ A personal music player for one listener on a phone. For now calibrate taste one
 
 ## Where actions belong
 
-- **Player** owns playback, ratings, sharing and entry to Create song. Keep the sleeve accurate, Play centered and positions stable.
+- **Player** owns playback, ratings, sharing and entry to Create song. Keep the sleeve accurate, Play centered and positions stable. Add saved songs directly from Up next. Browse by Recommended or Recent without leaving playback.
 - **Create song** opens one composer. A listener who has no prompt can choose a personalized sound, change one detail and generate. Description, optional dictation, photo and everyday choices work separately or together. New idea builds on listener choices and fills unselected sound controls. Suggestions and edits never submit. Generate creates one recording. Retain drafts and expose recovery where the listener acted.
 - **Settings** is a directory with aligned rows. Put preferences, balance, install and diagnostics here. Keep sign-out separate and confirm before interrupting playback. Default to remembering the browser for 90 days with a session-only option.
 - **Library** lives under Settings. Search by remembered sound or words and filter favorites. Use a playable cover, generous title space and vertical dots. Open one song sheet for queue, ratings and sharing. Use read-only inferred tags. One disclosure shows original and expanded prompts together with lyrics, date and cost.
@@ -27,6 +27,6 @@ Use the sanitized input photo as the private cover when provided. Otherwise gene
 
 ## How to judge a change
 
-Start with one-handed Android Chrome and installed PWA use, then desktop. Keep Paper and Ink typography, common controls, consistent back navigation and predictable touch targets. Prefer familiar icons and short labels over instructions. Preserve listening through navigation, app switching, screen lock and updates. Review complete phone journeys privately before the owner sees the release.
+Start with one-handed Android Chrome and installed PWA use, then desktop. Keep Paper and Ink typography, common controls, consistent back navigation and predictable touch targets. Prefer familiar icons and short labels over instructions. Preserve listening through navigation, app switching, screen lock and updates. Review complete phone journeys privately before the owner sees the release. Give player surfaces consistent inner padding and rounded corners. Use soft fades and restrained backdrop blur to separate controls from motion.
 
 Minimize time from Generate to the first audible music without sacrificing musical intent, audio fidelity or playback continuity. Include refinement and delivery. Measure this time, silence between songs, response to steering, obvious next actions and recovery without repeat spend. Report device limitations. Keep observations private. Judge learning by voluntary replays, fewer early skips, positive ratings and sustained listening to discoveries. Keep only bounded, resettable musical preference summaries. No raw listening timeline, external catalog search, accounts platform, public broadcast or social network.
