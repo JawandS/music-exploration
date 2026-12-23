@@ -7,7 +7,7 @@ A personal music player for one listener on a phone. For now calibrate taste one
 - Open directly to the player. Create one song or play saved music. Never simulate playback.
 - Current instructions outweigh history. Favorites and dislikes are private and reversible. Creation indicates curiosity. Offer ideas on demand even with no history.
 - Keep Up next visible and secondary. Manual choices take priority. Show each pending request through readiness or recovery. Keep one obvious way to resume the intended recording without paying again.
-- Only an explicit Generate can commission one song. No automatic radio, planning, generation ahead or inferred approval. Advance through the manual queue and stop when empty.
+- Only an explicit Generate can commission one song. Never generate ahead. Tapping the idle cover starts a saved favorite or another likely match. Auto queue uses saved tracks only, yields to manual choices and can be switched off beside Up next.
 
 ## Where actions belong
 
