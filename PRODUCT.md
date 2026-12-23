@@ -21,7 +21,7 @@ A personal radio for one listener on a phone. Describe a mood, hear something th
 
 Use OpenAI to refine requests for ElevenLabs. Preserve explicit choices through submission. If refinement fails, warn before using the original where feasible. Honor manual durations. Dynamic favors concise arrangements within 1:30–4:00. Fit original lyrics to vocal requests, preserve supplied words and respect instrumental intent. Name tracks from a distinctive musical detail, scene or hook.
 
-Use the sanitized input photo as the private cover when provided. Otherwise generate artwork. During radio playback blend relevant current and upcoming artwork into a full-screen 3D scene driven by real audio. Keep motion behind legible controls, respect reduced motion and preserve native playback and media controls.
+Use the sanitized input photo as the private cover when provided. Otherwise generate artwork. During radio playback keep current artwork visible in the background, occasionally dissolving to a ready upcoming cover and back. Layer full-screen 2D waves that respond to the music and pick up colors from the art. Keep motion behind legible controls, respect reduced motion and preserve native playback and media controls.
 
 ## How to judge a change
 
