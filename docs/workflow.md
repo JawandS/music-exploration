@@ -22,9 +22,11 @@ If delivery fails, record the handoff in docs/handoff.md and report the failure 
 
 ## Browser access
 
-Unlock once per hostname and browser session. A signed HttpOnly session cookie survives preview redeploys while both credentials stay unchanged. Reload clears the queue. Open tabs check the server session after another tab unlocks. Lock clears the host cookie and stops queued work across tabs. An already submitted song may still cost credits. Browsers that restore tabs can retain session cookies, so lock explicitly before leaving a shared device.
+The unlock form defaults to 30 days on one browser profile and hostname. Uncheck Remember on shared devices for a session cookie. Both have a signed 30-day maximum. Browser session restore may retain session cookies. Lock explicitly before leaving. Existing session cookies have a bounded migration window and keep their original browser lifetime. A fresh unlock enables persistence. The signed HttpOnly cookie is Secure except on local loopback HTTP. Changing either credential invalidates access.
 
-The single service keeps revocations and rate limits in memory. A restart clears those lists. Rotate credentials if a cookie was copied. Only local loopback HTTP uses a non-Secure cookie. The two public hostnames have separate sessions.
+The station retries read-only access checks before offering Retry. A tab can recover its in-memory draft and queue after a network interruption if the same session returns. Reload clears the queue. Explicit lock clears the cookie and stops queued work across tabs. The volume stores revocations through expiry in .locks.json. A song already submitted may incur charges. Login rate limits remain in memory.
+
+Railway runs Node directly with a five-second drain window. SIGTERM closes the listener, aborts upstream calls and lets pending local writes finish. Wait for active songs and covers before deploying. The single volume may briefly interrupt traffic during handoff. Check the outgoing deployment for the shutdown log and verify the replacement separately.
 
 ## Private recordings
 
@@ -32,7 +34,7 @@ Railway uses the single service volume mounted at `/data`. Local recordings use 
 
 Each submission reserves its request ID before provider calls. A duplicate cannot submit again after a restart. The browser polls for long jobs. A deploy can interrupt a job, so check the library and credit balance before submitting again. The station permits one composition at a time and up to 12 attempts per rolling hour. Longer songs can cost more. The station uses the request cost header when available. It never assigns a change in the overall account balance to a song. Use a capped key. A key without subscription read access may show no balance.
 
-With `OPENAI_API_KEY`, a request can include one refinement and one background cover. The checkbox controls refinement. Suggestions are requested explicitly, at most 12 per rolling hour, and use up to six prompts and their ratings. Static ideas work without an OpenAI key. No provider is retried automatically. Restarting clears in-memory limits. Run `CI=1 npm test` to include loopback tests for private assets, persistence and polling.
+With `OPENAI_API_KEY`, a request can include one refinement and one background cover. Suggestions are requested explicitly, at most 12 per rolling hour, and use up to six prompts and their ratings. No provider is retried automatically. Restarting clears in-memory limits. Run `CI=1 npm test` to include loopback tests for private assets, persistence and polling.
 
 
 ## Delayed music credits
@@ -43,6 +45,6 @@ If the report is missing, inaccessible or ambiguous, the cost stays pending for 
 
 ## Refinement and rejection
 
-When refinement is on, the station sends a standalone brief to Music. The original stays in the private library on success. Mark original lyrics with a trailing Lyrics: block to preserve line breaks. If refinement fails validation, no music request is made. Edit the draft before resubmitting. Turning refinement off explicitly sends the original. Only known provider codes select specific guidance. An unknown 400 does not establish why a request was declined.
+The station attempts refinement for every new song when OpenAI is configured. The original stays in the private library on success. Mark original lyrics with a trailing Lyrics: block to preserve line breaks. If refinement fails or is unavailable, the station uses the original once and shows a warning near the request and on the saved track. Only known provider codes select specific guidance. An unknown 400 does not establish why a request was declined.
 
-For a manual check before spending music credits, an unlocked owner can POST the prompt and seconds to /refine with the same session header as /song. This uses one OpenAI request and shares the suggestions limit. Review the returned brief privately. Submit the same prompt and seconds with refine set to true and the returned token in the preview field of /song. The latest preview is single-use, tied to that session and valid for five minutes. Check the original job ID after an uncertain submission. Never automatically resubmit.
+For a manual check before spending music credits, an unlocked owner can POST the prompt and seconds to /refine with the same session header as /song. This uses one OpenAI request and shares the suggestions limit. Review the returned brief privately. Submit the same prompt and seconds with the returned token in the preview field of /song. The latest preview is single-use, tied to that session and valid for five minutes. Check the original job ID after an uncertain submission. Never automatically resubmit.

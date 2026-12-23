@@ -21,9 +21,12 @@
     <p class="eyebrow">Personal radio</p>
     <h1>Your station awaits.</h1>
     <p id="gateMessage" role="status">Checking station access…</p>
+    <button id="retryAccess" hidden>Retry access check</button>
     <form id="login" hidden>
       <label for="password">Station password</label>
       <input id="password" type="password" required autocomplete="current-password">
+      <label class="remember"><input type="checkbox" id="remember" checked>Remember this browser for 30 days</label>
+      <p>On a shared device, uncheck for this session only. Lock when done.</p>
       <button class="primary">Unlock station</button>
     </form>
     <p id="error" role="alert"></p>
@@ -39,19 +42,23 @@
     <div class="details">
       <span id="state" role="status">Station idle</span>
       <h1 id="title">Your airwaves.</h1>
-      <div id="vote"></div>
+
     </div>
-    <div class="controls">
-      <button id="play" aria-label="Play" disabled>
-        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path id="icon" fill="currentColor" d="M4 2L18 10L4 18Z"/></svg>
-      </button>
       <div id="scrub">
-        <input type="range" value="0" max="30" id="seek" aria-label="Seek" disabled>
+        <input type="range" step=".01" value="0" max="30" id="seek" aria-label="Seek" disabled>
         <output>0:00</output>
         <span id="total">0:30</span>
       </div>
+    <div class="controls">
+      <div id="vote"></div>
+      <button id="play" aria-label="Play" disabled>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path id="icon" fill="currentColor" d="M4 2L18 10L4 18Z"/></svg>
+      </button>
       <button id="skip" aria-label="Skip track" disabled><svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M2 3L14 10L2 17ZM14 3H17V17H14Z"/></svg></button>
     </div>
+    <div id="visibility"></div>
+    <p id="playerWarning" class="warning"></p>
+    <p id="playerAlert" role="alert"></p>
   </section>
 
   <section id="desk" aria-label="Song request">
@@ -60,14 +67,8 @@
         <label for="prompt">Request a song</label>
         <button type="button" id="suggest" aria-label="Suggest ideas with OpenAI" hidden>Suggest ideas</button>
       </div>
-      <p id="mode">Uses ElevenLabs credits. Songs save privately.</p>
-      <p id="credits" hidden></p>
-      <textarea id="prompt" disabled maxlength="500" rows="3" required placeholder="A slow midnight drive, soft synths and a soaring chorus…"></textarea>
-      <div id="ideas" aria-label="Starter ideas" role="group">
-        <button type="button" disabled>Desert soul</button>
-        <button type="button" disabled>City pop</button>
-        <button type="button" disabled>Folk duet</button>
-      </div>
+      <p id="mode">Private · <span id="credits" hidden></span></p>
+      <textarea id="prompt" disabled maxlength="500" rows="2" required placeholder="What do you want to hear?"></textarea>
       <div class="row duration">
         <label for="duration">Duration</label>
         <select id="duration">
@@ -86,17 +87,15 @@
         <label for="seconds">Seconds (3–600)</label>
         <input id="seconds" type="number" inputmode="numeric" disabled min="3" max="600" value="30" required>
       </div>
-      <div id="creative" hidden>
-        <label><input type="checkbox" id="refine" checked>Refine prompt with OpenAI</label>
-        <p>OpenAI uses your requests and ratings for ideas and creates cover art. Charges may apply.</p>
-      </div>
-      <p id="noAI" hidden>OpenAI is unavailable. Your original prompt goes to ElevenLabs.</p>
+      <p id="noAI" class="warning" hidden>Refinement unavailable. Your original goes to ElevenLabs.</p>
+      <p class="warning" id="fallback" role="status"></p>
       <div id="job" hidden>
         <p id="jobStatus" tabindex="-1" role="status" aria-atomic="true"></p>
         <button type="button" id="checkJob" hidden>Check status</button>
         <button type="button" id="restoreRequest" hidden>Swap with failed request</button>
       </div>
       <button class="primary" id="add" disabled>Generate &amp; queue</button>
+      <p id="creative" hidden>OpenAI refines requests, illustrates songs and uses ratings for ideas. Charges may apply.</p>
     </form>
     <p id="notice" role="alert"></p>
     <button id="resume" hidden>Resume generation</button>
@@ -104,8 +103,9 @@
 
   <section id="upnext">
     <h2>Up next <span id="count">0</span></h2>
+    <p id="queueStatus" role="status"></p>
     <ol></ol>
-    <p id="empty">Your next requests will appear here.</p>
+    <p id="empty">Queue saved songs or request something new.</p>
   </section>
   <section id="library" hidden>
     <div class="row">

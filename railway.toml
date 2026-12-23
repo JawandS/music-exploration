@@ -2,6 +2,7 @@
 buildCommand = "CI=true npm test"
 
 [deploy]
-startCommand = "npm start"
+startCommand = "node server.js"
+drainingSeconds = 5
 healthcheckPath = "/health"
 healthcheckTimeout = 60

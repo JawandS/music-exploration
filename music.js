@@ -5,7 +5,7 @@ const reasons = new Map(Object.entries({
   bad_prompt: 'ElevenLabs rejected the description. Edit it to describe the sound without names or quoted material.',
   bad_composition_plan: 'ElevenLabs rejected the arrangement. Edit the musical description and use original material.',
   invalid_text: 'Check the description for unsupported characters.',
-  max_character_limit_exceeded: 'Shorten your description or turn off refinement.',
+  max_character_limit_exceeded: 'Shorten your description and review the lyrics.',
   invalid_parameters: 'ElevenLabs rejected a request setting. Check the description and duration.',
   invalid_music_length: 'Try a different song duration.',
   audio_too_long: 'Choose a shorter duration.',
