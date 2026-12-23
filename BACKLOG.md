@@ -8,12 +8,6 @@ Owner supplied installed Android PWA evidence after switching music apps. Before
 - Improve the existing opt-in memory log where missing evidence blocks diagnosis. Correlate app play source and result, system media actions, element volume and muted state, queue readiness and advance outcome with the existing timeline. No identifiers, content, uploads, constant polling or added controls. Keep bounded and clear on lock.
 - Regress supported causes and preserve intentional pauses, interruption, queue and spending guards. Never force playback on visibility change, fight another player or claim audible output from a running clock. No speculative restart. Verify with controlled interruption vs manual recovery and report whether physical confirmation remains outstanding.
 
-## R76 · Numeric release versions only · Music Dev Agent
-
-Settings → App should show only “Version 0.1.1” for this release. Remove build identifiers and suffixes from listener-facing version labels including local previews. Preserve the loaded document version through navigation and server changes until reload. Keep full revision verification internally via /health.
-
-Automate one numeric patch increment per new release relative to released main, keeping package and lockfile consistent. Make release preparation idempotent through retries, multiple commits, planning edits and redeploying the same release. Catch missing bumps before merge. Keep rollback labels truthful. Update docs/workflow.md and superseded tests. Verify consecutive releases, retry, and both phone widths/themes with a concise premerge Settings review. Confirm exact version on both live hosts. No provider spend.
-
 ## R77 · Keep chopped vocals and give full songs lyrical variety · Music Dev Agent
 
 Owner likes the sound but hears too much repetition. Confirmed Chopped forces no verses in the choice prefix, refinement instructions and validation. Keep the groove and processed voice while allowing a complete vocal performance. Apply after R76. No UI expansion, changes to saved recordings or owner replay.
