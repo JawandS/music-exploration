@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
-const assets = new Map(['index.html', 'style.css', 'app.js','art.js','catalog.js'].map(name => [
+const assets = new Map(['index.html', 'style.css', 'app.js','art.js','catalog.js','ui.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))

@@ -1,0 +1,95 @@
+// Only fixed icon paths belong in this table. Song text always uses textContent.
+const paths = {
+  theme:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M12 2v20',
+  lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 15v2',
+  globe:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2q-9 10 0 20 9-10 0-20',
+  play:'M6 4l13 8-13 8z', pause:'M6 4h4v16H6zM14 4h4v16h-4z',
+  skip:'M5 5l11 7-11 7zM19 5v14',
+  spark:'M10 4q1 9 8 9-7 1-8 9-1-8-8-9 7 0 8-9M19 2v6m-3-3h6',
+  search:'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14m5 12 6 6',
+  filters:'M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z',
+  refresh:'M20 10a8 8 0 1 0-.5 6M20 4v6h-6',
+  close:'M6 6l12 12M6 18 18 6',
+  listen:'M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H5q-2 0-2-2zM21 14h-4v7h2q2 0 2-2z',
+  library:'M4 4v16M9 4v16M14 5l5 15',
+  queue:'M3 5h14M3 11h9M3 17h5M17 12v10m-5-5h10',
+  check:'M4 12l5 5L20 6', grip:'M6 9h12M6 15h12',
+  copy:'M8 8h12v13H8zM5 16H4V3h12v2',
+  thumb:'M3 10h4v11H3zM7 11l4-5 1-4q4 0 3 4l-1 4h6q2 0 1.5 2L19 20q-.4 1-2 1H7'
+}
+export function icon(node,name) {
+  if (node.firstElementChild?.dataset.shape===name) return
+  node.innerHTML = '<svg data-shape="'+name+'" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[name]+'"/></svg>'
+}
+export const shortTitle = song => song.title.replace(/ · [0-9A-F]{4}$/,'')
+export function setupViews() {
+  const $ = id => document.getElementById(id)
+  for (const node of document.querySelectorAll('[data-icon]')) icon(node,node.dataset.icon)
+  const panes = [$('listen'),$('library')]
+  let previous = panes[0]
+  const positions = new Map()
+  function switchTo(next) {
+    if (previous===next) return
+    positions.set(previous,previous.scrollTop)
+    previous.hidden = true
+    $(previous.id+'Tab').removeAttribute('aria-current')
+    previous = next
+    next.hidden = false
+    $(next.id+'Tab').setAttribute('aria-current','page')
+    next.scrollTop = positions.get(next) || 0
+    const focus = next.lastFocus
+    if (focus?.isConnected && focus.getClientRects().length) focus.focus({preventScroll:true})
+    else next.focus({preventScroll:true})
+  }
+  for (const pane of panes) {
+    pane.addEventListener('focusin',event => { if (event.target!==pane) pane.lastFocus=event.target })
+    $(pane.id+'Tab').onclick = () => switchTo(pane)
+  }
+  $('return').onclick = () => {
+    switchTo(panes[0])
+    panes[0].scrollTop=0
+    $('play').focus({preventScroll:true})
+  }
+
+  const sheet = $('sheet')
+  let opener
+  function open(song) {
+    opener = document.activeElement
+    $('filterBody').hidden = Boolean(song)
+    sheet.setAttribute('aria-labelledby',song ? 'sheetHeading' : 'filterHeading')
+    history.pushState({sheet:true},'')
+    sheet.showModal()
+    $('sheetBody').scrollTop=0
+  }
+  function close(back=false) {
+    if (!sheet.open) return
+    sheet.close()
+    $('songBody').replaceChildren()
+    delete $('songBody').dataset.song
+    if (!back && history.state?.sheet) history.back()
+    if (opener?.getClientRects().length) opener.focus({preventScroll:true})
+    else $('search').focus({preventScroll:true})
+    opener = null
+  }
+  window.addEventListener('popstate',()=>close(true))
+  sheet.oncancel = event => { event.preventDefault(); close() }
+  sheet.onclick = event => { if (event.target===sheet) close() }
+  $('done').onclick = $('close').onclick = () => close()
+  $('filters').onclick = () => open()
+  let start
+  sheet.ontouchstart = event => {
+    start = !$('sheetBody').scrollTop || $('grip').contains(event.target) ? event.touches[0].clientY : null
+  }
+  sheet.ontouchend = event => {
+    if (start!==null && event.changedTouches[0].clientY-start>64) close()
+  }
+  return {open,reset(){
+    close()
+    positions.clear()
+    for (const pane of panes) {
+      pane.lastFocus=null
+      pane.scrollTop=0
+    }
+    switchTo(panes[0])
+  }}
+}

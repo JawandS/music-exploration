@@ -1,3 +1,4 @@
+import { shortTitle } from './public/ui.js'
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, statfsSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -111,11 +112,11 @@ export function sharedPage(song) {
   return Buffer.from(`<!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${song.title} · Afterglow</title><link rel="stylesheet" href="/style.css">
+<title>${shortTitle(song)} · Afterglow</title><link rel="stylesheet" href="/style.css">
 <body class="shared"><main>
 ${song.cover ? '<img src="'+base+'/cover" alt="">' : ''}
-<h1>${song.title}</h1>
+<h1>${shortTitle(song)}</h1>
 <audio controls controlslist="nodownload" preload="metadata" src="${base}/audio"></audio>
-<a href="/">Afterglow Radio</a>
+<a href="/">Afterglow</a>
 </main></body></html>`)
 }

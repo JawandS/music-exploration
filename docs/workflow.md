@@ -58,3 +58,7 @@ Search and filters run locally on the unlocked library. The station suggests gen
 Leave the tab open and start playback before switching apps. Browser and device policies can interrupt audio or restrict lock-screen controls. Closing or discarding a tab stops playback. Station Lock stops audio and clears the queue, metadata and private artwork. Verify lock-screen controls, audio focus and battery-saving behavior on the intended Android device.
 
 Pending requests remain in Up next until the first item is playable. Reordering changes playback order. Removing a submitted request only removes it from playback. A completed recording still saves to the library. If a status check fails, use Check status to look up the original job without paying for a second submission.
+
+## Phone review
+
+Inspect both themes at 390×844, 320×640, 430×932 and a desktop width. Use disposable fixture recordings. Compare the tapped queue button coordinates across repeated adds, visibility changes and refresh. Play from Library, open a song by its title, and return through the small player. Listen and Library share one audio element. Verify independent scroll and draft restoration. Drag Up next by the handle or focus it and use the arrow keys. Check sheet dismissal by swipe, Escape and Back. Simulate slow jobs and a lost response with the keyboard open. Confirm one submission and status checks against the original job. Keep screenshots outside Git.
