@@ -22,6 +22,8 @@ If delivery fails, record the handoff in docs/handoff.md and report the failure 
 
 ## Browser access
 
+Settings shows the package version and the first seven characters of the Git revision served with the document. Local builds without a revision say “local”. An open PWA keeps its label until reload.
+
 The unlock form defaults to 90 days on one browser profile and hostname. Uncheck Remember on shared devices for a session cookie. Remembered cookies and their signatures expire 90 days after unlock. Session cookies keep their 30-day signed maximum. Already signed cookies keep their original expiry. Browser session restore may retain session cookies. Confirm Sign out before leaving. Cancel, Escape or Back dismisses the dialog without stopping playback. Existing session cookies have a bounded migration window and keep their original browser lifetime. A fresh unlock enables persistence. The signed HttpOnly cookie is Secure except on local loopback HTTP. Changing either credential invalidates access.
 
 The station retries read-only access checks before offering Retry. A tab can recover its in-memory draft and queue after a network interruption if the same session returns. Reload clears the queue. Explicit lock clears the cookie and stops queued work across tabs. The volume stores revocations through expiry in .locks.json. A song already submitted may incur charges. Login rate limits remain in memory.

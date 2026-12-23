@@ -1,3 +1,4 @@
+import pkg from './package.json' with {type:'json'}
 import { progressive } from './progressive.js'
 import { dictation } from './dictation.js'
 import { cleanPhoto } from './photo.js'
@@ -34,6 +35,10 @@ function timing(res,clock) {
 
 export function station(env = process.env, request = fetch, shutdown) {
   const { RADIO_PASSWORD: password = '', ELEVENLABS_API_KEY: key } = env
+  // Stamp the document once. An open player keeps its own build until reload.
+  const sha=env.RAILWAY_GIT_COMMIT_SHA || ''
+  const revision=/^[a-f0-9]{7,64}$/i.test(sha) ? sha.slice(0,7) : 'local'
+  const home=Buffer.from(assets.get('/')[1].toString().replace('<!--build-->',pkg.version+' · '+revision))
   const configured = Boolean(password.length >= 16 && key?.trim())
   const root = env.RAILWAY_ENVIRONMENT_ID ? '/data' : (env.RADIO_DATA_DIR || 'private/radio')
   const store = library(root)
@@ -202,6 +207,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         if (env.RAILWAY_ENVIRONMENT_ID) health.storage = store.available()
         return send(200,health)
       }
+      if (path==='/') return send(200,home,'text/html; charset=utf-8')
       const asset = assets.get(path)
       if (asset) return send(200, asset[1], asset[0]==='image/png' ? asset[0] : asset[0] + '; charset=utf-8')
       try {

@@ -327,6 +327,7 @@ ol li div > span,ol li small { grid-column:1/-1 }
 #settings span:has(svg),#themeBody span { display:flex; width:24px; justify-content:center; flex:none }
 #settings :is(#credits,#themeValue,#libraryTab > span:last-child,#diagnostics > span:last-child) { margin-left:auto }
 #credits,#themeValue { font-size:.94rem; font-weight:400; color:var(--muted); overflow-wrap:anywhere }
+#version { margin:8px 0 8px 40px; font-size:.875rem }
 #settings #access { margin-top:auto; min-height:72px }
 #tracePanel { gap:16px }
 #traceToggle { align-self:start }
