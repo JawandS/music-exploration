@@ -12,7 +12,7 @@ Try two consecutive requests. Did the music match each description? Did the seco
 
 ## Outside this experiment
 
-No catalog search, continuous public broadcast, social network, accounts platform or passive listening history. Revisit filler music only if gaps prove disruptive.
+No external catalog search, continuous public broadcast, social network, accounts platform or passive listening history. Revisit filler music only if gaps prove disruptive.
 
 ## Owner direction · December 2026
 
@@ -24,8 +24,12 @@ The station plays real music. Locked visitors can unlock or listen to explicitly
 
 Use the Listen concept’s cover-led player. Put song visibility and queue actions within easy reach. Always refine requests with OpenAI, falling back to the original with a visible warning if refinement fails. Iterate on the live preview without another mockup gate.
 
-Artwork is a central part of listening. Use a changing selection of real song covers on the unlocked station, with priority for new artwork. Keep playback, ratings and sharing tied to the actual song. Respect privacy and reduced motion.
+Keep the featured cover tied to the current song. Let a subtle wave in the player background respond to the sound while the cover remains steady. Prioritize uninterrupted mobile playback, privacy and reduced motion.
 
 Keep the player usable without explanatory paragraphs. Changing visibility must not move controls. Listening should continue when switching apps or locking the phone, with media controls for the actual track.
 
 Keep touch targets stable as content changes, especially when adding songs from the library. Keep playback and queue feedback inline. Background listening means switching apps with the radio tab open.
+
+Design for one-handed phone use first, with desktop support secondary. Help the owner rediscover and queue saved songs by the sound or request they remember, even when they forget the generated title.
+
+Prefer familiar icons for common actions across the station. Keep visible words where the meaning or current state would otherwise be unclear.

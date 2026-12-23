@@ -51,7 +51,9 @@ For a manual check before spending music credits, an unlocked owner can POST the
 
 ## Artwork and background audio
 
-The unlocked station rotates saved artwork about every 15 seconds. Pause the sleeve with its corner button. Reduced motion keeps it still. The art caption identifies the picture. Ratings, sharing, the title and Media Session controls always follow the playing recording. Returning to a tab refreshes the library without requesting music.
+The sleeve and media controls use only the selected song. Switching tracks or clearing playback removes its art. A separate offline decoder estimates energy in 40 ms windows from an authenticated audio read of up to 12 MB. The wave follows native playback time and settles on silence or pause. Reduced motion, hidden tabs and unsupported decoders disable the effect. Playback does not depend on analysis.
+
+Search and filters run locally on the unlocked library. The station suggests genres and moods from explicit terms in descriptions. To override them, open song details and save comma-separated private tags. Empty fields are valid. Use suggested tags restores inference. A stale editor must load the latest revision before overwriting another edit. Lock clears the search, tags and loaded songs from the page.
 
 Leave the tab open and start playback before switching apps. Browser and device policies can interrupt audio or restrict lock-screen controls. Closing or discarding a tab stops playback. Station Lock stops audio and clears the queue, metadata and private artwork. Verify lock-screen controls, audio focus and battery-saving behavior on the intended Android device.
 
