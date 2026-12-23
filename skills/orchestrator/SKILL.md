@@ -27,3 +27,12 @@ Verify reported evidence against the current scope before closing IDs. Distingui
 On every delivery or owner decision, review all three lists. Remove verified batches, resolved or superseded reviews and deferred ideas that were promoted, delivered or dropped. Keep still-open items even when related work shipped. Git holds the history. Leave empty lists idle.
 
 Keep internal review requests, approvals, corrections and routine progress between agents. Only initiate an owner notification when a decision or action is needed or a verified change is ready for the owner to try. Combine related releases into one notice. Answer direct questions when asked. In every release notice include the live link and only the numeric Settings version. Keep build identifiers internal. Verify the number against the released package and independently match /health to the deployed revision before recommending a release for testing. If they differ, flag the mismatch. Include material limitations and outstanding decisions once. A completion message alone never starts another batch.
+
+## Create a private song in chat
+
+Only a direct owner request to make a recording authorizes one generation. Discussing an idea, requesting a prompt, reporting a failure or setting up the tool does not authorize a song. Use the existing production API from this checkout. No releases or new credentials needed.
+
+- Run `node --env-file=.env skills/orchestrator/song.mjs check` for access. Allocate one UUID with `node -p 'crypto.randomUUID()'` and retain it for the request before sending anything.
+- Run `node --env-file=.env skills/orchestrator/song.mjs generate` with private JSON on stdin containing requestId, prompt, optional seconds (Dynamic by default), choices per public/choices.js and optional local slot. Never log credentials or commit requests. Refinement must succeed before submission.
+- If interrupted or uncertain, use only `node --env-file=.env skills/orchestrator/song.mjs status UUID`. Never resubmit or substitute a new ID. Report confirmed title, duration and cost if known. Direct the owner to Settings → Library on https://radio.jawand.dev/. Never publish a song to create a link.
+- Verify workflow changes offline with `node --test skills/orchestrator/song.test.mjs`.
