@@ -1,3 +1,4 @@
+import { ElevenLabsClient } from '@elevenlabs/elevenlabs-js'
 import { createServer } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -9,14 +10,33 @@ const assets = new Map(['index.html', 'style.css', 'app.js'].map(name => [
 
 class ProviderError extends Error {}
 
-async function compose(prompt, key, signal, request) {
-  const result = await request('https://api.elevenlabs.io/v1/music', {
-    method: 'POST', redirect: 'error', signal,
-    headers: { 'content-type': 'application/json', 'xi-api-key': key },
-    body: JSON.stringify({ prompt, model_id: 'music_v1', music_length_ms: 30000 })
+function musicClient(key, request) {
+  return new ElevenLabsClient({
+    apiKey: key,
+    maxRetries: 0,
+    timeoutInSeconds: 150,
+    logging: { silent: true },
+    async fetch(url, options) {
+      const response = await request(url, { ...options, redirect: 'error' })
+      if (response.ok && response.headers.get('content-type')?.startsWith('audio/')) return response
+
+      // Discard provider details before the SDK can buffer or log an error body.
+      await response.body?.cancel()
+      return new Response(null, { status: response.ok ? 502 : response.status })
+    }
   })
-  if (!result.ok || !result.headers.get('content-type')?.startsWith('audio/')) {
-    await result.body?.cancel()
+}
+
+async function compose(prompt, client) {
+  let stream
+  try {
+    stream = await client.music.compose({
+      prompt, modelId: 'music_v2_5', musicLengthMs: 30000
+    }, {
+      // Keep the deadline active after response headers arrive.
+      abortSignal: AbortSignal.timeout(150000)
+    })
+  } catch (error) {
     const messages = {
       401: 'Check your ElevenLabs key and paid plan.',
       403: 'Check Music access on your ElevenLabs key.',
@@ -24,11 +44,11 @@ async function compose(prompt, key, signal, request) {
       422: 'Try a shorter description.',
       429: 'ElevenLabs is busy or out of credits. Try later.'
     }
-    throw new ProviderError(messages[result.status] || 'The music service is unavailable.')
+    throw new ProviderError(messages[error.statusCode] || 'The music service is unavailable.')
   }
   let size = 0
   const chunks = []
-  for await (const part of result.body) {
+  for await (const part of stream) {
     size += part.length
     if (size > 4000000) throw new Error()
     chunks.push(part)
@@ -40,6 +60,7 @@ async function compose(prompt, key, signal, request) {
 export function station(env = process.env, request = fetch) {
   const { RADIO_PASSWORD: password = '', ELEVENLABS_API_KEY: key } = env
   const configured = Boolean(password.length >= 16 && key?.trim())
+  const client = configured ? musicClient(key, request) : null
   let token
   let expires = 0, busy = false, attempts = [], jobs = []
   return createServer({ requestTimeout: 10000 }, async (req, res) => {
@@ -94,7 +115,7 @@ export function station(env = process.env, request = fetch) {
     jobs.push(now)
     busy = true
     try {
-      const song = await compose(prompt, key, AbortSignal.timeout(150000), request)
+      const song = await compose(prompt, client)
       send(200, song, 'audio/mpeg')
     } catch (error) {
       fail(502, error instanceof ProviderError ? error.message : 'Generation interrupted. Check your credits before trying again.')

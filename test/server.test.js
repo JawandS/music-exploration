@@ -51,15 +51,12 @@ test('access checks and rotation happen before generation', async t => {
 })
 
 test('serialized jobs, provider error privacy, recovery and hourly bound', async t => {
-  let finish, started
+  let finish, started, firstRequest
   const ready = new Promise(resolve => {started=resolve})
   const prompts = []
   const {post,login} = await setup(t, (url,options) => {
-    assert.equal(url,'https://api.elevenlabs.io/v1/music')
-    assert.equal(options.headers['xi-api-key'],'fake')
-    const body = JSON.parse(options.body)
-    assert.equal(body.music_length_ms,30000)
-    prompts.push(body.prompt)
+    firstRequest ??= {url, ...options}
+    prompts.push(JSON.parse(options.body).prompt)
     if (prompts.length === 1) {
       started()
       return new Promise(resolve => {finish=resolve})
@@ -70,11 +67,19 @@ test('serialized jobs, provider error privacy, recovery and hourly bound', async
   const song = prompt => post('/song',{prompt},token)
   const first = song('rain')
   await ready
+  assert.equal(firstRequest.url,'https://api.elevenlabs.io/v1/music')
+  assert.equal(firstRequest.method,'POST')
+  assert.equal(firstRequest.redirect,'error')
+  assert.equal(firstRequest.headers.get('xi-api-key'),'fake')
+  assert.equal(firstRequest.headers.get('content-type'),'application/json')
+  assert.deepEqual(JSON.parse(firstRequest.body),{
+    prompt:'rain', model_id:'music_v2_5', music_length_ms:30000
+  })
   assert.equal((await song('blocked')).status,409)
   finish(new Response('sensitive error',{status:403}))
   const failed = await first
   assert.equal(failed.status,502)
-  assert.doesNotMatch(await failed.text(),/sensitive/)
+  assert.deepEqual(await failed.json(),{error:'Check Music access on your ElevenLabs key.'})
   for (let i=0;i<11;i++) assert.equal(await (await song('track '+i)).text(),'audio')
   assert.deepEqual(prompts.slice(0,3),['rain','track 0','track 1'])
   assert.equal((await song('extra')).status,429)
@@ -93,4 +98,62 @@ test('real HTTP request and audio response', {skip: !process.env.CI}, async t =>
   assert.equal(song.status,200)
   assert.equal(song.headers.get('content-type'),'audio/mpeg')
   assert.equal(await song.text(),'audio')
+})
+
+test('retryable failures never resubmit a paid job or expose details', async t => {
+  for (const status of [429,503]) {
+    let calls = 0
+    const {post,login} = await setup(t, () => {
+      calls++
+      return new Response('private details',{status})
+    })
+    const failed = await post('/song',{prompt:'jazz'},await login())
+    assert.equal(calls,1)
+    assert.equal(failed.status,502)
+    assert.doesNotMatch(await failed.text(),/private details/)
+  }
+})
+
+test('rejects non-audio, empty and oversized streams and releases the station', async t => {
+  const headers = {'content-type':'audio/mpeg'}
+  let cancelled = false
+  const responses = [
+    new Response('private details'),
+    new Response('',{headers}),
+    new Response(new ReadableStream({
+      pull(controller) { controller.enqueue(new Uint8Array(1000001)) },
+      cancel() { cancelled = true }
+    }),{headers}),
+    audio()
+  ]
+  const {post,login} = await setup(t, () => responses.shift())
+  const token = await login()
+  const song = () => post('/song',{prompt:'jazz'},token)
+  for (let i=0;i<3;i++) assert.equal((await song()).status,502)
+  assert.equal(cancelled,true)
+  assert.equal(await (await song()).text(),'audio')
+})
+
+test('deadline aborts stalled audio after headers and allows another request', {timeout:5000}, async t => {
+  const deadline = new AbortController()
+  const timeout = t.mock.method(AbortSignal,'timeout',() => deadline.signal)
+  let calls = 0
+  const {post,login} = await setup(t, (url,{signal}) => {
+    if (++calls > 1) return audio()
+    return new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort',() => controller.error(new Error('private details')))
+        setImmediate(() => deadline.abort())
+      }
+    }),{headers:{'content-type':'audio/mpeg'}})
+  })
+  const token = await login()
+  const song = () => post('/song',{prompt:'jazz'},token)
+  const failed = await song()
+  assert.equal(timeout.mock.calls[0].arguments[0],150000)
+  timeout.mock.restore()
+  assert.equal(failed.status,502)
+  assert.doesNotMatch(await failed.text(),/private details/)
+  assert.equal(calls,1)
+  assert.equal((await song()).status,200)
 })
