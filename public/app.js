@@ -482,7 +482,7 @@ $('#restoreRequest').onclick = () => {
 
 function fallbackMessage(result) {
   if (result.refineFailed) {
-    const reason=result.refinement==='rejected' ? 'Brief rejected.' : 'Refinement unavailable.'
+    const reason=result.refinement==='rejected' ? 'AI draft skipped.' : 'Refinement unavailable.'
     return reason+' Using your request'+(result.durationFallback ? ' for 3:00.' : '.')
   }
   return result.durationFallback ? 'Duration unavailable. Using 3:00.' : ''

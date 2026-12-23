@@ -86,6 +86,7 @@ async function run(width,colorScheme,mode) {
       for (const event of ['wait-interrupted','refine=','music=','buffer=','loadeddata','playing']) assert(log.includes(event))
       assert.doesNotMatch(log,/Night roads|songs\/|jobs\//)
     }
+    assert.equal(await page.textContent('#fallback'),(colorScheme==='light'?'Refinement unavailable.':'AI draft skipped.')+' Using your request for 3:00.')
     await shot('stream')
     controller.enqueue(bytes.subarray(220000))
     controller.close()
