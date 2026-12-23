@@ -382,7 +382,7 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
 #tastePanel p { max-width:40ch; margin-bottom:16px }
 #forget,#clearTaste { color:var(--rust) }
 #forget { margin-top:16px; text-align:left }
-#question { display:flex; align-items:center; min-height:46px; gap:4px; font:500 .86rem/1.2 system-ui }
+#question { padding-top:10px; display:flex; align-items:center; min-height:54px; gap:4px; font:500 .86rem/1.2 system-ui }
 #question span { margin-right:auto }
 #question button { min-height:44px; min-width:44px; padding:0 6px; color:var(--action); font-size:inherit; font-weight:600 }
 #question button:not([aria-label]) { background:var(--sage); border-radius:12px }
@@ -390,8 +390,10 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
 #starters { display:flex; gap:5px }
 #starters button { flex:1; min-width:0; line-height:1.2; font-size:.81rem; border:1px solid var(--rule); border-radius:14px; padding:4px }
 #starters button[aria-pressed=true] { background:var(--action); color:var(--on-action) }
-#adjust { display:flex; justify-content:space-between }
-#adjust button { font-size:.86rem; margin:0 }
+#moreSound { position:relative }
+#soundChoices summary { width:calc(100% - 120px) }
+#adjust { position:absolute; top:0; right:0; display:flex; gap:12px; width:112px }
+#adjust button { width:50px; font-size:.86rem; margin:0 }
 #options { margin:0; gap:8px }
 #options button { min-width:0; padding:0 3px }
 #options button[value=chopped] { flex:1.35 }

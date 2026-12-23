@@ -75,6 +75,10 @@ async function run(width,colorScheme) {
     await page.waitForSelector('#question button')
     assert.equal(await page.locator('#question span').textContent(),'Bass next time?')
     await shot('question')
+    assert(await page.evaluate(()=>{
+      const bottom=document.querySelector('#play').getBoundingClientRect().bottom
+      return [...document.querySelectorAll('#question button')].every(b=>b.getBoundingClientRect().top>=bottom+8)
+    }))
     assert.deepEqual(await bounds(),start)
     assert(await page.evaluate(()=>[...document.querySelectorAll('#question button')].every(b=>b.offsetWidth>=44 && b.offsetHeight>=44 && b.getBoundingClientRect().right<=innerWidth)))
     if (colorScheme==='dark') {
@@ -112,16 +116,26 @@ async function run(width,colorScheme) {
     await shot('next')
     assert.equal(await page.locator('#question button').count(),0)
     await tap('#createToggle')
+    const targets=()=>page.evaluate(()=>[...document.querySelectorAll('#starters button,#options button,#add')].map(b=>{
+      const {x,y,width,height}=b.getBoundingClientRect()
+      return [x,y,width,height]
+    }))
     await shot('blank')
+    const blank=await targets()
+    assert(blank.length===14 && blank.every(([x,y,w,h])=>x>=0 && y>=0 && w>=44 && h>=44 && y+h<=page.viewportSize().height))
+    const stable=async()=>assert.deepEqual(await targets(),blank)
     await tap('#starters button:first-child')
+    await stable()
     await shot('selected')
     if (await page.getAttribute('#options [value=heavy]','aria-pressed')!=='true') await tap('#options [value=heavy]')
     await tap('#starters button:nth-child(2)')
     assert.equal(await page.getAttribute('#options [value=heavy]','aria-pressed'),'true')
     await tap('#resetChoices')
     assert.equal(await page.locator('#options [aria-pressed=true]').count(),0)
+    await stable()
     await shot('reset')
     await tap('#undoSound')
+    await stable()
     await page.setInputFiles('#photoInput',{name:'test.jpg',mimeType:'image/jpeg',buffer:jpeg.encode({width:16,height:16,data:Buffer.alloc(1024,125)}).data})
     await page.waitForSelector('#preview')
     await shot('photo')
@@ -133,6 +147,7 @@ async function run(width,colorScheme) {
       const sel='#options [value='+value+']'
       if (await page.getAttribute(sel,'aria-pressed')!=='true') await tap(sel)
     }
+    await stable()
     await shot('adjusted')
     assert.equal(music.length,0)
     assert.equal(await page.inputValue('#description'),'')

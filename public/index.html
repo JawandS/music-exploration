@@ -165,7 +165,9 @@
       <p id="photoStatus" role="status"></p>
       <div id="starters" role="group" aria-label="Starting points"></div>
       <div id="options"></div>
-      <details id="soundChoices"><summary>More sound choices<span id="readback"></span></summary>
+      <div id="moreSound">
+      <details id="soundChoices"><summary>More sound</summary>
+      <span id="readback"></span>
       <div id="extras"></div>
       <div id="flavor">
         <label>Style<input id="style" maxlength="50" placeholder="Pop, jazz…" list="styles" autocomplete="off"></label>
@@ -176,7 +178,8 @@
         <datalist id="moods"><option>Dreamy</option><option>Happy</option><option>Dark</option><option>Hopeful</option></datalist>
       </div>
       </details>
-      <div id="adjust"><button id="resetChoices">Reset sound</button><button id="undoSound" hidden>Undo sound</button></div>
+      <div id="adjust"><button id="resetChoices" aria-label="Reset sound">Reset</button><button id="undoSound" aria-label="Undo sound" hidden>Undo</button></div>
+      </div>
     </div>
     <div id="filterBody" hidden>
       <label class="remember">Favorites only<input id="favorites" type="checkbox" role="switch"></label>
