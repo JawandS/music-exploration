@@ -36,11 +36,11 @@ Prefer familiar icons for common actions across the station. Keep visible words 
 
 ## Mobile design direction
 
-Afterglow has two destinations. Listen keeps the current song, request and queue together. Library is one tap away and keeps the listener's place. Use Paper and Ink, with artwork and audio carrying the character. Show fewer controls at once, keep frequent actions within reach and reveal secondary details on demand. The owner reviews the finished live experience. Keep mobile screenshots private.
+Unheard has two destinations. Listen keeps the current song, request and queue together. Library is one tap away and keeps the listener's place. Use Paper and Ink, with artwork and audio carrying the character. Show fewer controls at once, keep frequent actions within reach and reveal secondary details on demand. The owner reviews the finished live experience. Keep mobile screenshots private.
 
 Default to Dynamic 1:30–4:00. Favor shorter arrangements when the idea fits. Honor explicit duration controls.
 
-Give Library titles the width of the row between the playable cover and a three-dot menu. Group song actions in one bottom sheet. Keep Copy link beside visibility on Listen and in the sheet, dimmed and disabled for private songs.
+Give Library titles the width of the row between the playable cover and a three-dot menu. Group song actions in one bottom sheet. Keep Copy link beside visibility on Listen and in the sheet, dimmed and disabled for private songs. Show suggested genre and mood tags as read-only text. Keep creation details collapsed.
 
 A thumbs-up saves a private favorite and informs suggestions. Find favorites through Library filters without adding another action to each song.
 
