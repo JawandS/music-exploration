@@ -64,13 +64,23 @@ const descriptions = {
 
 export function conflicts(choices, brief) {
   if (!choices) return false
+  // Ignore a specifically negated trait, without swallowing the next clause.
+  let reversal=false
+  brief=brief.replace(/\b(?:avoid|without|no|never use) (?:a |any )?((?:fast|slow|medium|quick|rapid|moderate|brisk) (?:tempo|pace))\b/gi,(_,pace)=>{
+    if (descriptions.pace[choices.pace]?.test(pace)) reversal=true
+    return ''
+  })
+  if (reversal) return true
+  if (choices.voice==='instrumental') {
+    const trait='(?:vocal (?:chops?|samples?|layers?)|sung (?:lines?|verses?|lyrics)|rapping|rap delivery|singing|vocals?|lyrics|voices?|choirs?|chants?)'
+    brief=brief.replace(new RegExp('\\b(?:without|no|avoid|never use) (?:any )?'+trait+'(?: (?:or|and) '+trait+')*\\b','gi'),'')
+  }
   for (const [field,options] of Object.entries(descriptions)) {
     if (!choices[field]) continue
     if (Object.entries(options).some(([value,pattern]) => value !== choices[field] && pattern.test(brief))) return true
   }
   if (choices.voice === 'instrumental') {
-    return /\b(?:sung|rapping|rapper|singer|singing|vocals?|vocalist|choirs?|choral|chants?)\b|\blyrics\s*:/i.test(
-      brief.replace(/\b(?:without|no) (?:any )?(?:singing|vocals?|lyrics|voices?|choirs?|chants?)(?: (?:or|and) (?:singing|vocals?|lyrics|voices?|choirs?|chants?))*\b/gi,''))
+    return /\b(?:sung|rapping|rapper|singer|singing|vocals?|vocalist|choirs?|choral|chants?)\b|\blyrics\s*:/i.test(brief)
   }
   if (choices.voice === 'rap' && /\b(?:sung|singing|melodic vocals?|crooning|no rap)\b/i.test(brief)) return true
   if (choices.voice === 'sung' && /\b(?:rapping|rapper|rapped|rap (?:delivery|verses?|vocals?|flow)|spoken word|no singing)\b/i.test(brief)) return true

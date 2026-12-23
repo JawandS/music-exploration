@@ -13,7 +13,10 @@ export function progressive(owner,clock) {
       chunks.push(chunk)
       size+=chunk.length
       listener?.write(chunk)
-      if (size>=48000) ready.resolve()
+      if (size>=48000) {
+        if (clock && !clock.buffered) clock.buffered=Date.now()
+        ready.resolve()
+      }
     },
     attach(response) {
       if (closed || listener) return false

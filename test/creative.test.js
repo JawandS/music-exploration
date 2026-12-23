@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { creative } from '../creative.js'
+import { creative, refinementReason } from '../creative.js'
 
 const rewrite = (brief, lyrics='', references=[], hasNamedReferences=references.length>0) =>
   answer(JSON.stringify({brief,lyrics,references,hasNamedReferences,lyricMode:lyrics?'supplied':'none'}))
@@ -306,9 +306,39 @@ test('private defaults guide only creative requests and fail closed on copied ph
     return answer(body.text ? JSON.stringify({brief,lyricMode:'none',lyrics:'',references:[],hasNamedReferences:false,...values}) : values.idea)
   },source)
   for (const source of [defaults,'']) assert.equal((await make({},source).refine('Cello',30)).brief,brief)
-  await assert.rejects(make({title:'Cinnamon Factory Trailhead'}).refine('Cello',30),failure)
+  const kept=await make({title:'Cinnamon Factory Trailhead',alternateTitle:'Window Seat'}).refine('Cello',30)
+  assert.deepEqual(kept.titles,['Window Seat'])
+  assert.equal(kept.brief,brief)
   await assert.rejects(make({idea:'Cinnamon Factory Trailhead for piano'}).suggest([]),failure)
   await assert.rejects(make({lyricMode:'original',lyrics:defaults}).refine('Sing',30),failure)
   await assert.rejects(make({brief:'Lead guitar and a choir sing over a dance beat.'}).refine('Slow intense cello instrumental. No guitar.',30),failure)
   await assert.rejects(make({brief:'Lead guitar over a dance beat.'}).refine('No guitar',30),failure)
+})
+
+test('refinement errors classify only known causes and discard provider content',async()=>{
+  for (const [reason,request] of [
+    ['timeout',()=>{throw new DOMException('private','TimeoutError')}],
+    ['transport',()=>{throw new Error('private')}],
+    ['provider',()=>new Response('private',{status:503})],
+    ['incomplete',()=>answer('private','incomplete')],
+    ['invalid',()=>answer('private')],
+    ['refusal',()=>Response.json({status:'completed',output:[{type:'message',content:[{type:'refusal'}]}]})]
+  ]) {
+    await assert.rejects(creative('fixture',request).refine('private',120),error=>{
+      assert.equal(refinementReason(error),reason)
+      assert.doesNotMatch(String(error)+JSON.stringify(error),/private/)
+      return true
+    })
+  }
+  assert.equal(refinementReason({reason:'private'}),'internal')
+})
+
+test('negative lists keep their scope and cannot reverse the selected tempo',async()=>{
+  const check=brief=>creative('fixture',()=>rewrite(brief)).refine('Road trip',120,[],{voice:'instrumental',pace:'slow'})
+  for (const words of ['No singing or vocals','No singing or choir','No sung lines and vocal chops','Avoid a fast tempo']) {
+    await check(words+'. Strings over a soft pulse.')
+  }
+  for (const words of ['No singing or choir, add vocal layers','Avoid a slow tempo','Avoid a fast tempo. Add singing']) {
+    await assert.rejects(check(words+'. Strings over a soft pulse.'),error=>error.reason==='choices')
+  }
 })

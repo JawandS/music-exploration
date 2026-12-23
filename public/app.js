@@ -1,4 +1,4 @@
-import { sleeve } from './sleeve.js'
+import { sleeve, loadCover } from './sleeve.js'
 import { dictation } from './dictate.js'
 import { readChoices } from './choices.js'
 import { builder, describe } from './build.js'
@@ -88,7 +88,12 @@ let libraryTimer, libraryVersion = 0, creditsVersion = 0
 
 const audio = new Audio()
 const trace=playbackLog(audio,()=>!queue.length ? 'empty' : queue[0].ready ? 'ready' : 'pending')
-const art = playerArt(audio)
+let mediaCover
+const art = playerArt(audio,(id,src)=>{
+  if (active?.id!==id || active.photoCover) return
+  mediaCover={id,src}
+  updateMedia()
+})
 let sessionId = null, checking = true, active, generating = false
 const playing = () => !audio.paused && !audio.error
 const notice = text => $(sessionId ? '#notice' : '#error').textContent = text
@@ -132,7 +137,7 @@ function queueStatus(track) {
   if (track.ready) return 'Ready'
   if (track === pausedJob) return 'Check status'
   if (track.reconnecting) return 'Reconnecting…'
-  return track.pending ? 'Composing…' : 'Waiting'
+  return track.pending ? (track.refining ? 'Refining…' : 'Composing…') : 'Waiting'
 }
 
 const mix=createMix()
@@ -358,6 +363,7 @@ function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false,
   audio.removeAttribute('src')
   audio.load()
   dispose(active)
+  mediaCover=null
   active = next
   $('#playerAlert').textContent = ''
   if (active?.id) audio.src = '/songs/' + active.id + '/audio'
@@ -366,15 +372,16 @@ function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false,
   else $('#playerAlert').textContent='Ready. Tap Play to listen.'
 }
 
-async function api(path, data, signal = AbortSignal.timeout(20000)) {
+async function api(path, data, signal = AbortSignal.timeout(20000), measure=false) {
   const result = await fetch(path, {
-    method:data ? 'POST' : 'GET', signal, headers:{'Content-Type':'application/json', 'X-Radio-Session':sessionId || ''},
+    method:data ? 'POST' : 'GET', signal, headers:{'Content-Type':'application/json', 'X-Radio-Session':sessionId || '',...(measure && {'X-Measure-Music':'1'})},
     body: JSON.stringify(data)
   })
   if (!result.ok) {
     const details = await result.json().catch(() => null)
     const error = new Error(details?.error || 'Station unavailable. Try again later.')
     error.refineFailed = details?.refineFailed
+    error.refinement = details?.refinement
     error.durationFallback = details?.durationFallback
     error.status = result.status
     error.reason = details?.reason
@@ -474,7 +481,10 @@ $('#restoreRequest').onclick = () => {
 }
 
 function fallbackMessage(result) {
-  if (result.refineFailed) return result.durationFallback ? 'Refinement unavailable. Using your original for 3:00.' : 'Refinement unavailable. Using your original.'
+  if (result.refineFailed) {
+    const reason=result.refinement==='rejected' ? 'AI draft skipped.' : 'Refinement unavailable.'
+    return reason+' Using your request'+(result.durationFallback ? ' for 3:00.' : '.')
+  }
   return result.durationFallback ? 'Duration unavailable. Using 3:00.' : ''
 }
 async function jobResponse(track, session, checkOnly, epoch) {
@@ -484,18 +494,22 @@ async function jobResponse(track, session, checkOnly, epoch) {
   while (sessionId === session && epoch === revision) {
     const {prompt,seconds,requestId} = track
     try {
-      const response = submit ? await api('/song',{prompt,seconds,requestId,choices:track.choices,photo:track.photo,progressive})
-        : await api('/jobs/' + requestId + (progressive && !track.streaming ? '?wait' : ''))
+      const response = submit ? await api('/song',{prompt,seconds,requestId,choices:track.choices,photo:track.photo,progressive},undefined,trace.measuring)
+        : await api('/jobs/' + requestId + (progressive && !track.streaming ? '?wait' : ''),undefined,AbortSignal.timeout(6500))
       const status = await response.json()
+      if (sessionId!==session || epoch!==revision) return
+      trace.timing(response.headers.get('Server-Timing'))
       if (response.status !== 202) {
         if (status.id!==requestId) throw Error('Unexpected recording')
+        trace.note('saved')
         return status
       }
       if (status.requestId!==requestId) throw Error('Unexpected request')
-      if (sessionId!==session || epoch!==revision) return
+      track.refining=!status.title
       if (Number.isInteger(status.seconds)) track.seconds=status.seconds
       if (status.title) track.title=status.title
       if (progressive && status.playable && !active && !track.streaming && queue[0]===track) {
+        trace.note('stream-ready')
         Object.assign(track,{ready:true,received:true,streaming:true,id:requestId,photoCover:Boolean(track.photo)})
         advance(queue.shift(),false,!document.hidden,'stream')
       }
@@ -504,6 +518,7 @@ async function jobResponse(track, session, checkOnly, epoch) {
       interrupted = 0
     } catch (error) {
       if (error.status && !error.gateway) throw error
+      trace.note(submit ? 'reply-lost' : 'wait-interrupted')
       if (++interrupted > 2) throw new Error('Status unknown')
     }
     if (sessionId !== session || revision !== epoch) return
@@ -513,8 +528,10 @@ async function jobResponse(track, session, checkOnly, epoch) {
     }
     // Only the first attempt may submit. A lost reply always recovers via GET.
     submit = false
-    showJob(interrupted ? 'Reconnecting…' : track.streaming ? '' : 'Composing · '+trackTime(track))
-    await wait(interrupted || !progressive ? 2000 : track.streaming ? 800 : 100)
+    showJob(interrupted ? 'Reconnecting…' : track.streaming ? '' : (track.refining ? 'Refining · ' : 'Composing · ')+trackTime(track))
+    // The server holds a status GET for up to four seconds. Bound a
+    // half-open connection and recover only through the existing job.
+    await wait(interrupted ? 450*interrupted : !progressive ? 2000 : active || track.streaming ? 800 : 30)
   }
 }
 
@@ -606,7 +623,8 @@ $('#add').onclick = () => {
   setTimeout(()=>{ if (lastSubmission===marker) lastSubmission=null },850)
   if (request.photo && !navigator.onLine) return createError('Reconnect to generate from this photo.')
   notice('')
-  enqueueManual(queue,{...request,ready:false,requestId:crypto.randomUUID()})
+  trace.begin()
+  enqueueManual(queue,{...request,refining:$('#noAI').hidden,ready:false,requestId:crypto.randomUUID()})
   views.close()
   build.reset()
   description.oninput()
@@ -640,12 +658,13 @@ let metadataKey
 function updateMedia() {
   if (!media) return
   const song = sessionId && active?.ready ? active : null
-  const key = song ? song.id + song.cover + Boolean(played.length) + Boolean(song.streaming) : ''
+  const artwork=mediaCover?.id===song?.id ? mediaCover?.src : null
+  const key = song ? song.id + artwork + Boolean(played.length) + Boolean(song.streaming) : ''
   if (key === metadataKey) return
   metadataKey = key
   if (window.MediaMetadata) media.metadata = song ? new MediaMetadata({
     title:shortTitle(song),artist:'Unheard',
-    artwork:song.photoCover ? [{src:location.origin+'/icon-512.png',type:'image/png'}] : song.cover ? [{src:location.origin+'/songs/'+song.id+'/cover',type:'image/jpeg'}] : [{src:sleeve(song.id),type:'image/svg+xml'}]
+    artwork:song.photoCover ? [{src:location.origin+'/icon-512.png',type:'image/png'}] : artwork ? [{src:artwork,type:'image/jpeg'}] : [{src:sleeve(song.id),type:'image/svg+xml'}]
   }) : null
   const seek = seconds => {
     if (!active?.streaming && mediaLength() && Number.isFinite(seconds)) audio.currentTime = Math.max(0,Math.min(seconds,mediaLength()))
@@ -1231,13 +1250,12 @@ function thumbnail(song) {
     if (song.photoCover) image.className='photo'
     image.alt=''
     image.loading='lazy'
-    image.onerror=()=>{
+    box.append(image)
+    loadCover(image,song.id,()=>image.isConnected,null,()=>{
       const entry=box.closest('li,#return')
       if (entry) entry.dataset.broken='true'
       image.remove()
-    }
-    image.src='/songs/'+song.id+'/cover'
-    box.append(image)
+    })
   }
   return box
 }
@@ -1339,7 +1357,7 @@ function applySong(update,batch=false) {
   if (!batch) filterLibrary(true)
 }
 
-async function refreshLibrary() {
+async function refreshLibrary(attempt=0) {
   const version = ++libraryVersion
   clearTimeout(libraryTimer)
   $('#refresh').setAttribute('aria-busy','true')
@@ -1350,13 +1368,16 @@ async function refreshLibrary() {
     for (const song of [...songs].reverse()) applySong(song,true)
     filterLibrary(true)
     const nextCheck = songs.reduce((delay,song)=>Math.min(delay,
-      song.coverPending ? 5000 : song.checkAfter ?? Infinity),Infinity)
+      song.coverPending ? 2500 : song.checkAfter ?? Infinity),Infinity)
     if (!document.hidden && Number.isFinite(nextCheck)) libraryTimer = setTimeout(refreshLibrary,nextCheck)
     render()
   } catch {
     if (sessionId && version === libraryVersion) {
       $('#libraryStatus').textContent = 'Library unavailable. Try refreshing.'
-      if (!document.hidden && $('#library [data-pending]')) libraryTimer = setTimeout(refreshLibrary,15000)
+      const delay=[1000,2500,5000,10000][attempt]
+      if (!document.hidden && delay && $('#library [data-pending]')) {
+        libraryTimer=setTimeout(()=>refreshLibrary(attempt+1),delay)
+      }
     }
   } finally {
     if (version===libraryVersion) $('#refresh').removeAttribute('aria-busy')
