@@ -37,3 +37,7 @@ Pair with R39. Opening the vertical dots or title should show a compact action s
 ## R41 · Name the station Unheard · Music Dev Agent
 
 Replace Afterglow branding with Unheard in the header, browser titles, public song pages and Media Session metadata. Keep the waveform mark, Paper and Ink styles and existing URLs. No tagline. Preserve historical song titles, title checks, sessions, storage, links, repository and service names. Verify the rendered login, Listen, Library, shared page and media metadata. Batch with UI changes and report live revision.
+
+## R42 · Give positive ratings a distinct green state · Music Dev Agent
+
+The generic pressed style turns both ratings rust. Scope a filled green selected thumbs-up to ratings on Listen and the Library song sheet. Use a deep green on Paper and lighter mint on Ink. Keep selected thumbs-down rust, unselected ratings neutral outlines, and preserve pressed semantics and undo. Check contrast against moving artwork and both sheet themes, including saved favorites and switching votes. Do not recolor unrelated toggles. Use fixture votes only. Bundle with R40.
