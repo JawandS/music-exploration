@@ -1,3 +1,4 @@
+import { accounting } from './billing.js'
 import { library, sharedPage, titleFor, validId } from './library.js'
 import { audioLimit, compose, ProviderError, balance } from './music.js'
 import { creative } from './creative.js'
@@ -15,6 +16,7 @@ export function station(env = process.env, request = fetch) {
   const configured = Boolean(password.length >= 16 && key?.trim())
   const root = env.RAILWAY_ENVIRONMENT_ID ? '/data' : (env.RADIO_DATA_DIR || 'private/radio')
   const store = library(root)
+  const readLibrary = accounting(store,key,request)
   const ai = env.OPENAI_API_KEY?.trim() ? creative(env.OPENAI_API_KEY, request) : null
   const failures = new Map()
   let activeJob, suggestions = [], suggesting = false
@@ -30,7 +32,6 @@ export function station(env = process.env, request = fetch) {
   async function generate({requestId,seconds,refine},prompt,sessionId) {
     let refinedPrompt = null, refineFailed = false
     try {
-      const before = await balance(key,request)
       if (revoked.has(sessionId)) return
       if (ai && refine !== false) {
         try { refinedPrompt = await ai.refine(prompt,seconds) }
@@ -38,21 +39,16 @@ export function station(env = process.env, request = fetch) {
       }
       if (revoked.has(sessionId)) return
       const description = refinedPrompt || prompt
+      let submittedAt
       const result = await compose(description,seconds,key,(url, options) => {
         if (revoked.has(sessionId)) throw new Error()
+        submittedAt = Date.now()
         return request(url,options)
       })
-      let {cost} = result
-      let estimated = false
-      if (cost === null && before) {
-        const after = await balance(key,request)
-        if (after && before.limit === after.limit && after.used > before.used) {
-          cost = after.used - before.used
-          estimated = true
-        }
-      }
+      const {cost} = result
       const song = {id:requestId, title:titleFor(requestId), createdAt:new Date().toISOString(),
-        prompt, refinedPrompt, refineFailed, seconds, cost, estimated, public:false, rating:null, cover:false}
+        prompt, refinedPrompt, refineFailed, seconds, submittedAt, cost, estimated:false,
+        costPending:cost === null, public:false, rating:null, cover:false}
       try {
         await store.record(song,result.audio)
       } catch {
@@ -86,7 +82,7 @@ export function station(env = process.env, request = fetch) {
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
     const send = (status, data, type = 'application/json') => {
       res.writeHead(status, { 'content-type': type })
-      res.end(Buffer.isBuffer(data) ? data : JSON.stringify(data))
+      res.end(Buffer.isBuffer(data) ? data : JSON.stringify(data,(field,value)=>field === 'costCandidate' ? undefined : value))
     }
     const fail = (status, error) => send(status, { error })
     const host = req.headers.host
@@ -130,7 +126,11 @@ export function station(env = process.env, request = fetch) {
           return store.stream(req,res,song,media[2])
         }
         if (!session()) return fail(404,'Not found')
-        if (path === '/library') return send(200,{songs:store.list()})
+        if (path === '/library') {
+          const songs = await readLibrary()
+          if (!session()) return fail(401,'Station locked.')
+          return send(200,{songs})
+        }
         if (path === '/credits') {
           const account = await balance(key,request)
           return send(200,{remaining:account ? Math.max(0,account.limit-account.used) : null})

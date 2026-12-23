@@ -103,7 +103,7 @@ http('private media, range playback, restart, ratings, selective publication and
   assert.equal((await get(base+'/audio')).status,200)
 })
 
-http('reject invalid duration, label balance estimates and keep original on creative failures',async t=>{
+http('reject invalid duration, ignore unrelated balance changes and keep original on creative failures',async t=>{
   let used=30,refines=0,images=0
   const requests=[]
   const {post,get,list}=await fixture(t,async(url,opts)=>{
@@ -117,8 +117,9 @@ http('reject invalid duration, label balance estimates and keep original on crea
   for (const seconds of [2,601,3.5,null,'30']) assert.equal((await post('/song',song({seconds}))).status,400)
   assert.equal(requests.length,0)
   const a=await (await post('/song',song({seconds:3}))).json()
-  assert.equal(a.estimated,true)
-  assert.equal(a.cost,17)
+  assert.equal(a.estimated,false)
+  assert.equal(a.cost,null)
+  assert.equal(a.costPending,true)
   assert.equal(a.refineFailed,true)
   assert.equal(a.prompt,requests[0].prompt)
   assert.equal(requests[0].music_length_ms,3000)
@@ -193,4 +194,44 @@ http('a rejected composition after 202 reports only safe details and never resub
   }
   assert.equal((await get(path,false)).status,404)
   assert.equal(calls,1)
+})
+
+http('a delayed estimate survives restart and never enters public responses',async t=>{
+  const start=Date.now()
+  let now=start, reads=0
+  t.mock.method(Date,'now',()=>now)
+  const {get,post,list,restart}=await fixture(t,async url=>{
+    if (url.endsWith('/music')) return audio()
+    if (!url.endsWith('/usage-by-product-over-time')) throw new Error('Unexpected request')
+    reads++
+    return Response.json({
+      columns:['product_type','model','timestamp','total_usage','total_minutes','usage_count','request_source'],
+      column_units:[null,null,null,'credits','min',null,null],
+      rows:[['Music','music_v2_5',new Date(start).toISOString(),74,0.5,1,'api']]
+    })
+  })
+  const job=song(),id=job.requestId
+  await post('/song',job)
+  assert.equal((await list())[0].costPending,true)
+  await post('/share',{id,public:true})
+  now+=120000
+  assert.equal((await get('/library',false)).status,404)
+  const page=await get('/s/'+id,false)
+  assert.equal(page.status,200)
+  assert.doesNotMatch(await page.text(),/credits|cost|usage|pending/i)
+  assert.equal(reads,0)
+  const [pending]=await list()
+  assert.equal(pending.cost,null)
+  assert.equal(pending.costCandidate,undefined)
+  assert.equal(pending.costPending,true)
+  await restart()
+  now+=61000
+  const [recording]=await list()
+  assert.equal(recording.cost,74)
+  assert.equal(recording.estimated,true)
+  assert.equal(recording.costPending,false)
+  await restart()
+  assert.equal((await list())[0].cost,74)
+  assert.equal(reads,2)
+  assert.doesNotMatch(await (await get('/s/'+id,false)).text(),/credits|cost|usage|pending/i)
 })
