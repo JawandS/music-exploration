@@ -3,10 +3,12 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 
@@ -20,9 +22,11 @@ class Planning(unittest.TestCase):
         self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         (self.root / "scripts").mkdir(parents=True)
         shutil.copy(Path(__file__).with_name("plan.py"), self.root / "scripts")
+        shutil.copy(Path(__file__).with_name("review_ui.py"), self.root / "scripts")
         (self.root / "scripts/check.py").write_text(
             'from pathlib import Path\nassert "INVALID" not in Path("TODO.md").read_text()\n')
         self.git("init", "-q", "-b", "staging")
+        (self.root / ".gitignore").write_text("__pycache__/\n")
         self.git("config", "user.name", "Planning Test")
         self.git("config", "user.email", "test@example.invalid")
         self.backlog = self.root / "BACKLOG.md"
@@ -91,9 +95,56 @@ class Planning(unittest.TestCase):
 
     def test_dispatch_only_approved_published_work(self):
         self.assertIn(self.base, self.plan("dispatch", "R1"))
+        self.assertIn("docs/ui-review.md", self.plan("dispatch", "R1"))
         self.plan("dispatch", "R11", fails=True)
         self.git("commit", "--allow-empty", "-qm", "Not pushed")
         self.assertIn("unpublished", self.plan("dispatch", "R1", fails=True))
+
+    def review(self, *args, fails=False, root=None):
+        result = subprocess.run([sys.executable, "scripts/review_ui.py", *args],
+                                cwd=root or self.root, env=self.env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, int(fails), result.stdout + result.stderr)
+        return result.stderr if fails else result.stdout
+
+    def test_ui_handoff_across_worktrees_and_scope_changes(self):
+        def frame(width):
+            def chunk(name, data):
+                return (struct.pack(">I", len(data)) + name + data
+                        + struct.pack(">I", zlib.crc32(name + data)))
+            path = self.root.parent / f"{width}.png"
+            path.write_bytes(b"\x89PNG\r\n\x1a\n" +
+                             chunk(b"IHDR", struct.pack(">IIBBBBB", width, 640, 8, 0, 0, 0, 0)) +
+                             chunk(b"IDAT", zlib.compress(bytes((width + 1) * 640))) +
+                             chunk(b"IEND", b""))
+            return str(path)
+
+        self.review("check", self.base, "HEAD")
+        (self.root / "public").mkdir()
+        screen = self.root / "public/index.html"
+        screen.write_text("Radio")
+        self.git("add", "public")
+        self.git("commit", "-qm", "UI candidate")
+        self.git("push", "-q", "origin", "staging")
+        sha = self.published()
+        close = ("close", "R1", "--base", self.base, "--apply")
+        self.assertIn("Missing UI review", self.plan(*close, fails=True))
+        self.assertEqual(sha, self.published())
+        self.review("check", self.base, "HEAD", fails=True)
+        small, normal = frame(320), frame(390)
+        approve = ("approve", sha, "--finding", "Settings returns to the playing track")
+        self.review(*approve, small, fails=True)
+        self.review(*approve, normal, str(screen), fails=True)
+        work = self.root.parent / "candidate"
+        self.git("worktree", "add", "-q", "--detach", str(work), sha)
+        self.review(*approve, small, normal)
+        self.review("check", self.base, "HEAD", root=work)
+        self.plan("publish", "Notes", "TODO.md", data="Check device")
+        self.plan(*close)
+        self.assertNotIn("R1 ·", self.backlog.read_text())
+        screen.write_text("Another control")
+        self.assertIn("pending runtime", self.review("check", self.base, "HEAD", fails=True))
+        self.git("commit", "-qam", "Changed UI")
+        self.assertIn("Missing UI review", self.review("check", self.base, "HEAD", fails=True))
 
     def test_unrelated_index_and_private_files(self):
         (self.root / "other").write_text("in progress")

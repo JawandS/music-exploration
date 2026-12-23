@@ -10,6 +10,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import review_ui
+
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ("BACKLOG.md", "TODO.md", "FUTURE.md", "PRODUCT.md")
 EMPTY = "No approved work remains."
@@ -163,6 +165,7 @@ def run(args, queue):
         require(all(key in items for key in args.ids), "Dispatch only approved IDs on staging.")
         print(f"Music Orchestrator dispatch {', '.join(args.ids)} at staging {base}. "
               "Read AGENTS.md and current BACKLOG.md. Respect scope and pauses. "
+              "For UI follow docs/ui-review.md. Name the step removed, test recovery and send committed phone evidence before merge. "
               "Report completion or blockers directly to Music Orchestrator.")
         return
     if cmd in ("publish", "close") and not held:
@@ -195,6 +198,8 @@ def run(args, queue):
         if docs != previous:
             additions.append(change)
     batches(docs[DOCS[0]])
+    if cmd == "close" and args.apply and additions:
+        review_ui.verify(args.base, base)
     if cmd == "close" and not args.apply:
         print("Remaining backlog:", ", ".join(batches(docs[DOCS[0]])) or "empty")
         for name in ("TODO.md", "FUTURE.md"):
