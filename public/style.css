@@ -11,7 +11,7 @@ button:disabled{opacity:.5;cursor:default}
 main{display:grid;grid-template-columns:1.15fr 1fr;gap:6%;align-items:start}
 #player{position:relative;border-radius:24px;overflow:hidden;background:#302437;box-shadow:0 22px 54px -25px #000}
 canvas{display:block;width:100%;aspect-ratio:1;object-fit:cover}
-.details{position:absolute;inset:auto 0 0;padding:70px 6% 5%;background:linear-gradient(transparent,#100e1bbf 48%,#100e1b)}
+.details{position:absolute;inset:auto 0 0;padding:70px 6% 5%;background:linear-gradient(transparent,#100e1bbf 18%,#100e1b)}
 #state{font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:bold;color:#ffbe95}
 h1{font:normal clamp(32px,4.5vw,54px)/1.05 Georgia,serif;letter-spacing:-.04em;margin:8px 0 20px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .controls{gap:12px}
