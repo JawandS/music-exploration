@@ -2,7 +2,7 @@ const $ = selector => document.querySelector(selector)
 
 // Draw a print of the sunset in concentric grooves.
 function sunset() {
-  const ctx = $('canvas').getContext('2d')
+  const ctx = $('#player canvas').getContext('2d')
   const sky = ctx.createLinearGradient(0, 0, 0, 680)
   for (const [stop, color] of [[0,'#523275'],[.4,'#d3566e'],[.7,'#ff975d'],[1,'#ffdc98']]) sky.addColorStop(stop,color)
   ctx.fillStyle = sky
@@ -38,6 +38,7 @@ function sunset() {
   ctx.putImageData(pixels,0,0)
 }
 sunset()
+$('#sleeve').getContext('2d').drawImage($('#player canvas'),0,0)
 
 const theme = document.documentElement
 const systemDark = matchMedia('(prefers-color-scheme: dark)')
@@ -59,19 +60,19 @@ let openai = false
 let libraryTimer, libraryVersion = 0, creditsVersion = 0
 
 const audio = new Audio()
-let sessionId = null, checking = true, active, generating = false, demoTime = 0, demoPlaying = false
-const playing = () => sessionId ? !audio.paused : demoPlaying
-const notice = text => $('#notice').textContent = text
+let sessionId = null, checking = true, active, generating = false
+const playing = () => !audio.paused
+const notice = text => $(sessionId ? '#notice' : '#error').textContent = text
 
 function duration() {
   return Number($('#duration').value === 'custom' ? $('#seconds').value : $('#duration').value)
 }
 
 function controls() {
-  const time = sessionId ? audio.currentTime : demoTime
-  const loaded = sessionId && Number.isFinite(audio.duration)
+  const time = audio.currentTime
+  const loaded = Number.isFinite(audio.duration)
   const length = loaded ? audio.duration : active?.seconds || Math.min(600,Math.max(3,duration() || 30))
-  $('#seek').disabled = !active?.ready || (sessionId && !loaded)
+  $('#seek').disabled = !active?.ready || !loaded
   $('#seek').max = length
   $('#seek').value = time
   $('#seek').setAttribute('aria-valuetext',timeText(time) + ' of ' + timeText(length))
@@ -81,7 +82,7 @@ function controls() {
   $('#skip').disabled = !active
   $('#play').setAttribute('aria-label', playing() ? 'Pause' : 'Play')
   $('#icon').setAttribute('d', playing() ? 'M4 2H8V18H4ZM12 2H16V18H12Z' : 'M4 2L18 10L4 18Z')
-  const status = !active ? 'Station idle' : !active.ready ? (active.pending ? 'Composing…' : 'Waiting') : !sessionId ? 'Silent demo' : playing() ? 'On air' : 'Ready to play'
+  const status = !active ? 'Station idle' : !active.ready ? (active.pending ? 'Composing…' : 'Waiting') : playing() ? 'On air' : 'Ready to play'
   if ($('#state').textContent !== status) $('#state').textContent = status
 }
 
@@ -100,7 +101,7 @@ function render() {
   }
   $('#count').textContent = queue.length
   $('#empty').hidden = !!queue.length
-  $('#add').disabled = checking || Boolean(pausedJob) || queue.length >= 5
+  $('#add').disabled = !sessionId || checking || Boolean(pausedJob) || queue.length >= 5
   $('ol').replaceChildren(...queue.map(track => {
     const li = document.createElement('li')
     const text = document.createElement('div')
@@ -129,11 +130,8 @@ function dispose(track) {
 async function play() {
   const track = active
   if (!track?.ready) return
-  if (!sessionId) demoPlaying = true
-  else {
-    try { await audio.play() }
-    catch { if (track === active) notice('Tap play to start audio. If playback fails, skip this track.') }
-  }
+  try { await audio.play() }
+  catch { if (track === active) notice('Tap play to start audio. If playback fails, skip this track.') }
   controls()
 }
 
@@ -143,8 +141,6 @@ function advance(next = queue.shift()) {
   audio.load()
   dispose(active)
   active = next
-  demoPlaying = false
-  demoTime = 0
   if (active?.id) audio.src = '/songs/' + active.id + '/audio'
   render()
   play()
@@ -312,26 +308,23 @@ let lastSubmission
 $('#request').onsubmit = event => {
   event.preventDefault()
   const request = draft()
-  if (checking || !request.prompt || queue.length >= 5 || pausedJob) return
-  if (sessionId) {
-    const signature = JSON.stringify(request)
-    if (lastSubmission?.signature === signature && performance.now() < lastSubmission.until) return
-    lastSubmission = {signature,until:performance.now()+800}
-  }
+  if (!sessionId || checking || !request.prompt || queue.length >= 5 || pausedJob) return
+  const signature = JSON.stringify(request)
+  if (lastSubmission?.signature === signature && performance.now() < lastSubmission.until) return
+  lastSubmission = {signature,until:performance.now()+800}
   notice('')
-  queue.push({...request,ready: !sessionId,requestId:sessionId ? crypto.randomUUID() : null})
+  queue.push({...request,ready:false,requestId:crypto.randomUUID()})
   $('#prompt').value = ''
   if (!active) advance()
   else render()
-  if (sessionId && (generating || !$('#resume').hidden)) {
+  if (generating || !$('#resume').hidden) {
     showJob($('#resume').hidden ? 'Queued · Waiting for the current request.' : 'Queued · Resume generation when ready.')
   }
   if ($('#resume').hidden) generate()
 }
 $('#play').onclick = () => {
   if (!playing()) play()
-  else if (sessionId) audio.pause()
-  else demoPlaying = false
+  else audio.pause()
   controls()
 }
 $('#cover').onload = () => $('#cover').hidden = false
@@ -343,8 +336,7 @@ $('#duration').onchange = () => {
 $('#seconds').oninput = controls
 $('#seek').oninput = event => {
   if (!active?.ready) return
-  if (sessionId) audio.currentTime = event.target.valueAsNumber
-  else demoTime = event.target.valueAsNumber
+  audio.currentTime = event.target.valueAsNumber
   controls()
 }
 $('#skip').onclick = audio.onended = () => advance()
@@ -353,15 +345,11 @@ audio.onerror = () => {
   if (active?.id) notice('Audio unavailable. Try replaying from your library or skip this song.')
 }
 audio.onpause = audio.onplaying = audio.ontimeupdate = controls
-setInterval(() => {
-  if (demoPlaying && ++demoTime >= active.seconds) advance()
-  else if (demoPlaying) controls()
-},1000)
-
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('radio') : null
 let revision = 0
 let loginRequest
 let retryLock = false
+let configured = null
 
 // Serialize cookie changes across same-origin tabs, including a lock during login.
 function changeAccess(action) {
@@ -370,6 +358,8 @@ function changeAccess(action) {
 
 function waitForAccess() {
   checking = true
+  $('#login').hidden = true
+  $('#gateMessage').textContent = 'Checking station access…'
   $('#prompt').disabled = $('#add').disabled = $('#access').disabled = true
   for (const button of $('#ideas').children) button.disabled = true
 }
@@ -377,15 +367,23 @@ function waitForAccess() {
 function setMode(id, ai = false) {
   sessionId = id
   checking = false
-  $('#prompt').disabled = $('#access').disabled = false
-  $('#access').textContent = id ? 'Lock' : 'Unlock'
-  $('#access').setAttribute('aria-label',id ? 'Lock station' : 'Unlock station')
+  $('#gate').hidden = Boolean(id)
+  $('#station').hidden = !id
+  $('#access').hidden = !id
+  $('#access').disabled = false
+  $('#access').textContent = 'Lock'
+  $('#access').setAttribute('aria-label','Lock station')
+  $('#login').hidden = Boolean(id) || !configured
+  $('#gateMessage').textContent = configured === null ? 'Refresh to check station access.' : configured
+    ? 'Unlock to play your library and create original songs.'
+    : 'Station setup is incomplete. The owner needs to configure the station password and ElevenLabs access.'
+  $('#prompt').disabled = !id
   openai = Boolean(id && ai)
   $('#creative').hidden = $('#suggest').hidden = !openai
   $('#noAI').hidden = !id || openai
   $('#library').hidden = $('#credits').hidden = !id
   $('#refine').checked = true
-  for (const button of $('#ideas').children) button.disabled = false
+  for (const button of $('#ideas').children) button.disabled = !id
   $('#suggest').disabled = false
   $('#suggest').textContent = 'Suggest ideas'
   if (id) {
@@ -398,9 +396,6 @@ function setMode(id, ai = false) {
     $('#credits').textContent = $('#libraryStatus').textContent = ''
     $('ul').replaceChildren()
   }
-  $('#mode').textContent = id ? 'Uses ElevenLabs credits. Songs save privately.'
-    : 'Silent demo · Try the queue without spending credits.'
-  $('#add').textContent = id ? 'Generate & queue' : 'Add to queue'
   render()
 }
 
@@ -415,12 +410,20 @@ function resetStation() {
   queue.splice(0).forEach(dispose)
   $('#resume').hidden = true
   $('#prompt').value = ''
-  $('dialog').close()
+  $('#password').value = $('#error').textContent = $('#notice').textContent = ''
   setMode(null)
   advance()
 }
 
-if (channel) channel.onmessage = () => {
+if (channel) channel.onmessage = event => {
+  if (event.data === 'unlock') {
+    if (!sessionId && !checking && !loginRequest && !retryLock) {
+      waitForAccess()
+      $('#password').value = $('#error').textContent = ''
+      restore(true)
+    }
+    return
+  }
   loginRequest?.abort()
   if (sessionId || checking || loginRequest) resetStation()
 }
@@ -430,15 +433,15 @@ async function restore(initial) {
   try {
     const response = await fetch('/session', {signal:AbortSignal.timeout(8000)})
     if (!response.ok) throw new Error()
-    const {session,openai} = await response.json()
+    const {session,openai,configured:ready} = await response.json()
     if (current !== revision) return
-    // Never promote an existing demo tab or its requests to paid mode.
+    configured = ready
     if (initial) setMode(session,openai)
     else if (sessionId && sessionId !== session) resetStation()
   } catch {
     if (initial && current === revision) {
       setMode(null)
-      notice('Could not check station access. Refresh to try again.')
+      $('#gateMessage').textContent = 'Could not check station access. Refresh to try again.'
     }
   }
 }
@@ -451,7 +454,7 @@ window.addEventListener('pageshow', event => {
 })
 
 $('#access').onclick = async () => {
-  if (!sessionId && !retryLock) return $('dialog').showModal()
+  if (!sessionId && !retryLock) return
   notice('')
   resetStation()
   waitForAccess()
@@ -463,17 +466,20 @@ $('#access').onclick = async () => {
     setMode(null)
   } catch {
     retryLock = true
+    $('#gateMessage').textContent = 'Station lock incomplete.'
+    $('#access').hidden = false
     $('#access').textContent = 'Retry lock'
     $('#access').setAttribute('aria-label','Retry lock')
     $('#access').disabled = false
     notice('Lock not confirmed. Retry before leaving this browser.')
   }
 }
-$('#close').onclick = () => $('dialog').close()
-$('dialog').onclose = () => { $('#password').value = ''; $('#error').textContent = '' }
 $('#login').onsubmit = async event => {
   event.preventDefault()
+  if (checking || sessionId || loginRequest || !configured) return
   const submit = $('#login button')
+  notice('')
+  submit.textContent = 'Unlocking…'
   submit.disabled = true
   loginRequest = new AbortController()
   const signal = AbortSignal.any([loginRequest.signal,AbortSignal.timeout(10000)])
@@ -484,9 +490,10 @@ $('#login').onsubmit = async event => {
     notice('')
     waitForAccess()
     await restore(true)
-    if (!sessionId) notice('Could not restore access. Check that cookies are enabled.')
+    if (sessionId) channel?.postMessage('unlock')
+    else notice('Could not restore access. Check that cookies are enabled.')
   } catch (error) { if (!loginRequest.signal.aborted) $('#error').textContent = error.message }
-  finally { loginRequest = null; submit.disabled = false }
+  finally { loginRequest = null; submit.disabled = false; submit.textContent = 'Unlock station' }
 }
 
 const ideas = [

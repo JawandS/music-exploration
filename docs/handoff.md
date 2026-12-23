@@ -9,3 +9,7 @@ Music Dev Agent verified [the live preview](https://radio-preview.up.railway.app
 ## R4 and R5 · Private songs and creative tools
 
 [PR 5](https://github.com/JawandS/music-exploration/pull/5) shipped at 1f203ef. Both public domains served this revision with mounted storage. Owner-only credit and library endpoints verified live, including guest denial. Independent review, 23 tests and browser checks covered mocked generation, sharing withdrawal, feedback and responsive controls. Paid output quality remains for owner listening. Some requests timed out during the traffic switch.
+
+## R6 · Visible generation feedback
+
+[PR 6](https://github.com/JawandS/music-exploration/pull/6) shipped at caae879 on both domains. The earlier provider 400 lost its specific reason. The new UI acknowledges a paid action beside Generate, shows a bounded explanation and recovers through status checks. Mocked delayed rejection, draft preservation and interrupted polling passed. No automatic resubmission. Live paid success remains unverified.
