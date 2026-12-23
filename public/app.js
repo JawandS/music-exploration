@@ -90,6 +90,8 @@ function render() {
   controls()
   $('#title').textContent = active?.title || active?.prompt || 'Your airwaves.'
   showVotes($('#vote'),active)
+  sharing($('#visibility'),active)
+  $('#playerWarning').textContent = active?.refineFailed ? fallback : ''
   const cover = $('#cover')
   const art = active?.cover && '/songs/' + active.id + '/cover'
   if (!art) {
@@ -101,8 +103,10 @@ function render() {
   }
   $('#count').textContent = queue.length
   $('#empty').hidden = !!queue.length
-  $('#add').disabled = !sessionId || checking || Boolean(pausedJob) || queue.length >= 5
-  $('ol').replaceChildren(...queue.map(track => {
+  $('#add').disabled = !sessionId || checking || Boolean(pausedJob) || queue.filter(item=>!item.ready).length >= 5
+  const focus = document.activeElement
+  const selected = focus.closest('ol li')?.track
+  const rows = queue.map((track,index) => {
     const li = document.createElement('li')
     const text = document.createElement('div')
     text.append(element('span',track.title || track.prompt))
@@ -110,17 +114,33 @@ function render() {
     status.textContent = track.ready ? 'Ready' : track.pending ? 'Composing…' : 'Waiting'
     status.append(' · ' + timeText(track.seconds))
     text.append(status)
-    const remove = document.createElement('button')
-    remove.textContent = '×'
-    remove.setAttribute('aria-label','Remove ' + track.prompt)
-    remove.onclick = () => {
-      queue.splice(queue.indexOf(track),1)
-      dispose(track)
-      render()
+    li.track = track
+    const actions = element('div','','order')
+    const title = track.title || track.prompt
+    for (const [action,label,icon,offset] of [['up','Move up','↑',-1],['down','Move down','↓',1],['remove','Remove','×',0]]) {
+      const button = element('button',icon,action)
+      button.setAttribute('aria-label',label + ' ' + title + ', position ' + (index+1))
+      button.disabled = index+offset<0 || index+offset>=queue.length
+      button.onclick = () => {
+        const at = queue.indexOf(track)
+        if (at < 0) return
+        queue.splice(at,1)
+        if (offset) queue.splice(at+offset,0,track)
+        else dispose(track)
+        $('#queueStatus').textContent = offset ? 'Moved to position ' + (at+offset+1)
+          : track.pending ? 'Removed from playback. Generation continues and credits may apply.' : 'Removed from queue.'
+        render()
+        const target = $('ol').children[Math.min(at+offset,queue.length-1)]
+        const next = target?.querySelector('.'+action+':enabled') || target?.querySelector('button:enabled') || $('#add')
+        next.focus({preventScroll:true})
+      }
+      actions.append(button)
     }
-    li.append(text,remove)
+    li.append(text,actions)
     return li
-  }))
+  })
+  $('ol').replaceChildren(...rows)
+  if (selected) rows.find(row=>row.track===selected)?.querySelector('.'+focus.className)?.focus({preventScroll:true})
 }
 
 function dispose(track) {
@@ -141,6 +161,7 @@ function advance(next = queue.shift()) {
   audio.load()
   dispose(active)
   active = next
+  $('#playerAlert').textContent = ''
   if (active?.id) audio.src = '/songs/' + active.id + '/audio'
   render()
   play()
@@ -154,6 +175,7 @@ async function api(path, data, signal = AbortSignal.timeout(20000)) {
   if (!result.ok) {
     const details = await result.json().catch(() => null)
     const error = new Error(details?.error || 'Station unavailable. Try again later.')
+    error.refineFailed = details?.refineFailed
     error.status = result.status
     error.gateway = result.status >= 500 && details?.failed !== true
     throw error
@@ -161,7 +183,7 @@ async function api(path, data, signal = AbortSignal.timeout(20000)) {
   return result
 }
 
-let pausedJob, savedDraft
+let pausedJob, savedDraft, interruptedView
 const job = $('#job')
 const jump = $('#jobJump')
 function showJob(text, failed = false) {
@@ -192,7 +214,7 @@ jump.onclick = () => {
 
 function draft() {
   return {prompt:$('#prompt').value.trim(), seconds:duration(),
-    durationChoice:$('#duration').value, refine:openai && $('#refine').checked}
+    durationChoice:$('#duration').value}
 }
 
 function fillDraft(track) {
@@ -200,7 +222,6 @@ function fillDraft(track) {
   $('#duration').value = track.durationChoice
   $('#seconds').value = track.seconds
   $('#duration').onchange()
-  $('#refine').checked = track.refine
 }
 
 $('#restoreRequest').onclick = () => {
@@ -216,21 +237,23 @@ function pendingText(track, action) {
   return action + ' · ' + timeText(track.seconds) + (count ? ' · ' + count + ' queued' : '')
 }
 
-async function jobResponse(track, session, checkOnly) {
+const fallback = 'Refinement unavailable. The original request was used.'
+async function jobResponse(track, session, checkOnly, epoch) {
   let interrupted = 0
   let submit = !checkOnly
-  while (sessionId === session) {
-    const {prompt,seconds,refine,requestId} = track
+  while (sessionId === session && epoch === revision) {
+    const {prompt,seconds,requestId} = track
     try {
-      const response = submit ? await api('/song',{prompt,seconds,refine,requestId})
+      const response = submit ? await api('/song',{prompt,seconds,requestId})
         : await api('/jobs/' + requestId)
       if (response.status !== 202) return await response.json()
+      if ((await response.json()).refineFailed && sessionId === session && epoch === revision) $('#fallback').textContent = fallback
       interrupted = 0
     } catch (error) {
       if (error.status && !error.gateway) throw error
       if (++interrupted > 2) throw new Error('Status unknown')
     }
-    if (sessionId !== session) return
+    if (sessionId !== session || revision !== epoch) return
     // Only the first attempt may submit. A lost reply always recovers via GET.
     submit = false
     showJob(pendingText(track,interrupted ? 'Reconnecting…' : 'In progress…'))
@@ -242,15 +265,17 @@ async function generate(checkOnly = false) {
   if (generating || !sessionId || (pausedJob && !checkOnly)) return
   const track = pausedJob || [active,...queue].find(item => item && !item.ready)
   if (!track) return
-  const originalSession = sessionId
+  const originalSession = sessionId, epoch = revision
   pausedJob = null
   $('#checkJob').hidden = true
   generating = track.pending = true
+  if (!checkOnly) $('#fallback').textContent = ''
   showJob(pendingText(track,checkOnly ? 'Checking status…' : 'Submitting…'))
   render()
   try {
-    const song = await jobResponse(track, originalSession, checkOnly)
-    if (sessionId !== originalSession) return
+    const song = await jobResponse(track, originalSession, checkOnly, epoch)
+    if (revision !== epoch || sessionId !== originalSession) return
+    if (song.refineFailed) $('#fallback').textContent = fallback
     showJob('Saved to your library · ' + song.title)
     applySong(song)
     Object.assign(track,song,{ready:true})
@@ -259,12 +284,13 @@ async function generate(checkOnly = false) {
       play()
     }
   } catch (error) {
-    if (sessionId !== originalSession) return
+    if (revision !== epoch || sessionId !== originalSession) return
     if (error.status === 401) {
       resetStation()
       notice('Station locked. Unlock again to continue.')
       return
     }
+    if (error.refineFailed) $('#fallback').textContent = fallback
     if (!error.status) {
       pausedJob = track
       $('#checkJob').hidden = false
@@ -284,7 +310,7 @@ async function generate(checkOnly = false) {
     if ([active,...queue].some(item => item && !item.ready)) $('#resume').hidden = false
     return
   } finally {
-    if (sessionId === originalSession) {
+    if (revision === epoch && sessionId === originalSession) {
       generating = false
       refreshLibrary()
       refreshCredits()
@@ -307,7 +333,7 @@ let lastSubmission
 $('#request').onsubmit = event => {
   event.preventDefault()
   const request = draft()
-  if (!sessionId || checking || !request.prompt || queue.length >= 5 || pausedJob) return
+  if (!sessionId || checking || !request.prompt || queue.filter(item=>!item.ready).length >= 5 || pausedJob) return
   const signature = JSON.stringify(request)
   if (lastSubmission?.signature === signature && performance.now() < lastSubmission.until) return
   lastSubmission = {signature,until:performance.now()+800}
@@ -357,13 +383,13 @@ function changeAccess(action) {
 
 function waitForAccess() {
   checking = true
-  $('#login').hidden = true
+  $('#retryAccess').hidden = $('#login').hidden = true
   $('#gateMessage').textContent = 'Checking station access…'
   $('#prompt').disabled = $('#add').disabled = $('#access').disabled = true
-  for (const button of $('#ideas').children) button.disabled = true
 }
 
 function setMode(id, ai = false) {
+  $('#retryAccess').hidden = true
   sessionId = id
   checking = false
   $('#gate').hidden = Boolean(id)
@@ -381,8 +407,6 @@ function setMode(id, ai = false) {
   $('#creative').hidden = $('#suggest').hidden = !openai
   $('#noAI').hidden = !id || openai
   $('#library').hidden = $('#credits').hidden = !id
-  $('#refine').checked = true
-  for (const button of $('#ideas').children) button.disabled = !id
   $('#suggest').disabled = false
   $('#suggest').textContent = 'Suggest ideas'
   if (id) {
@@ -400,7 +424,12 @@ function setMode(id, ai = false) {
 
 function resetStation() {
   revision++
+  interruptedView = null
   lastSubmission = null
+  $('#fallback').textContent = $('#queueStatus').textContent = ''
+  changing.clear()
+  libraryVersion++
+  creditsVersion++
   savedDraft = pausedJob = null
   $('#restoreRequest').hidden = $('#checkJob').hidden = true
   showJob('')
@@ -424,33 +453,73 @@ if (channel) channel.onmessage = event => {
     return
   }
   loginRequest?.abort()
-  if (sessionId || checking || loginRequest) resetStation()
+  if (sessionId || checking || loginRequest || interruptedView) resetStation()
 }
 
+let lookup = 0
 async function restore(initial) {
   const current = revision
-  try {
-    const response = await fetch('/session', {signal:AbortSignal.timeout(8000)})
-    if (!response.ok) throw new Error()
-    const {session,openai,configured:ready} = await response.json()
-    if (current !== revision) return
-    configured = ready
-    if (initial) setMode(session,openai)
-    else if (sessionId && sessionId !== session) resetStation()
-  } catch {
-    if (initial && current === revision) {
-      setMode(null)
-      $('#gateMessage').textContent = 'Could not check station access. Refresh to try again.'
+  const check = ++lookup
+  for (const delay of [0,500,1500]) {
+    if (delay) await wait(delay)
+    if (check !== lookup || current !== revision || retryLock) return
+    try {
+      const response = await fetch('/session', {signal:AbortSignal.timeout(4500),cache:'no-store'})
+      if (!response.ok) throw new Error()
+      const {session,openai,configured:ready} = await response.json()
+      if (typeof ready !== 'boolean' || !(session === null || typeof session === 'string')) throw new Error()
+      if (check !== lookup || current !== revision) return
+      configured = ready
+      if (initial) {
+        const view = interruptedView
+        interruptedView = null
+        setMode(session,openai)
+        if (session && session === view?.session) {
+          fillDraft(view.draft)
+          queue.push(...view.queue)
+          active = view.active
+          if (active?.ready) audio.src = '/songs/' + active.id + '/audio'
+          pausedJob = view.pending
+          if (pausedJob) {
+            $('#checkJob').hidden = false
+            showJob('Connection restored. Check the previous request before submitting again.',true)
+          } else if ([active,...queue].some(item=>item && !item.ready)) $('#resume').hidden = false
+          render()
+        }
+      }
+      else if (sessionId !== session) {
+        resetStation()
+        setMode(session,openai)
+      }
+      return
+    } catch {
+      if (current !== revision || check !== lookup) return
+      if (initial) $('#gateMessage').textContent = 'Connection interrupted. Checking access again…'
     }
   }
+  if (!initial) {
+    const view = {session:sessionId,draft:{...draft(),prompt:$('#prompt').value},active,queue:[...queue],
+      pending:pausedJob || [active,...queue].find(item=>item?.pending)}
+    resetStation()
+    interruptedView = view
+  }
+  waitForAccess()
+  $('#gateMessage').textContent = 'Could not verify access. Check your connection and try again.'
+  $('#retryAccess').hidden = false
+}
+$('#retryAccess').onclick = () => {
+  waitForAccess()
+  restore(true)
 }
 restore(true)
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && sessionId) restore(false)
-})
-window.addEventListener('pageshow', event => {
-  if (event.persisted && sessionId) restore(false)
-})
+function revisit() {
+  if (retryLock || loginRequest) return
+  if (sessionId) restore(false)
+  else if (!$('#retryAccess').hidden) $('#retryAccess').click()
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisit() })
+window.addEventListener('pageshow', event => { if (event.persisted) revisit() })
+window.addEventListener('online',revisit)
 
 $('#access').onclick = async () => {
   if (!sessionId && !retryLock) return
@@ -483,39 +552,27 @@ $('#login').onsubmit = async event => {
   loginRequest = new AbortController()
   const signal = AbortSignal.any([loginRequest.signal,AbortSignal.timeout(10000)])
   try {
-    await changeAccess(() => api('/unlock',{password:$('#password').value},signal))
+    await changeAccess(() => api('/unlock',{password:$('#password').value,remember:$('#remember').checked},signal))
     if (loginRequest.signal.aborted) return
     resetStation()
     notice('')
     waitForAccess()
     await restore(true)
     if (sessionId) channel?.postMessage('unlock')
-    else notice('Could not restore access. Check that cookies are enabled.')
+    else if (!checking) notice('Could not restore access. Check that cookies are enabled.')
   } catch (error) { if (!loginRequest.signal.aborted) $('#error').textContent = error.message }
   finally { loginRequest = null; submit.disabled = false; submit.textContent = 'Unlock station' }
 }
 
-const ideas = [
-  'Dusty soul at dusk. Slide guitar, handclaps and a smoky alto singing about a last train home.',
-  'Bright 1980s city pop with slap bass, glassy synths and a sax solo for a neon bike ride.',
-  'A quiet folk duet about the first snowfall, fingerpicked acoustic guitar and close harmonies.'
-]
-$('#ideas').querySelectorAll('button').forEach((button,i) => {
-  button.onclick = () => {
-    $('#prompt').value = ideas[i]
-    $('#prompt').focus()
-  }
-})
-
 async function ownerRequest(path, data) {
-  const owner = sessionId
+  const owner = sessionId, epoch = revision
   if (!owner) return null
   try {
     const response = await api(path,data,AbortSignal.timeout(40000))
     const value = await response.json()
-    return owner === sessionId ? value : null
+    return owner === sessionId && epoch === revision ? value : null
   } catch (error) {
-    if (owner !== sessionId) return null
+    if (owner !== sessionId || epoch !== revision) return null
     if (error.status === 401) {
       resetStation()
       notice('Station locked. Unlock again to continue.')
@@ -526,6 +583,7 @@ async function ownerRequest(path, data) {
 }
 
 $('#suggest').onclick = async () => {
+  const epoch = revision
   const button = $('#suggest')
   const before = $('#prompt').value
   button.disabled = true
@@ -539,8 +597,10 @@ $('#suggest').onclick = async () => {
     $('#prompt').focus()
   } catch (error) { notice(error.message) }
   finally {
-    button.disabled = false
-    button.textContent = 'Suggest ideas'
+    if (revision === epoch) {
+      button.disabled = false
+      button.textContent = 'Suggest ideas'
+    }
   }
 }
 
@@ -553,7 +613,7 @@ async function refreshCredits() {
     value = balance.remaining
   } catch { /* Balance can be unavailable even when generation works. */ }
   if (version !== creditsVersion || !sessionId) return
-  $('#credits').textContent = Number.isFinite(value) ? number.format(value) + ' credits left' : 'Credit balance unavailable'
+  $('#credits').textContent = Number.isFinite(value) ? number.format(value) + ' ElevenLabs credits left' : 'Credit balance unavailable'
 }
 
 function element(tag,text,style) {
@@ -591,22 +651,63 @@ const changing = new Set()
 async function updateSong(song,path,change) {
   if (changing.has(song.id)) return
   changing.add(song.id)
+  $('#playerAlert').textContent = ''
+  const owner = sessionId, epoch = revision
   try {
     const updated = await ownerRequest(path,{id:song.id,...change})
     if (!updated) return
     applySong(updated)
-    showVotes($('#vote'),active)
+    render()
     refreshLibrary()
   } catch (error) {
-    $('#libraryStatus').textContent = error.message
+    if (active?.id===song.id) $('#playerAlert').textContent = error.message
     notice(error.message)
-  } finally { changing.delete(song.id) }
+    await refreshLibrary()
+    if (sessionId === owner && epoch === revision) $('#libraryStatus').textContent = error.message
+  } finally { if (sessionId === owner && epoch === revision) changing.delete(song.id) }
 }
 
 function promptNote(label,text) {
   const note = element('p')
   note.append(element('b',label),text)
   return note
+}
+
+function sharing(container,song) {
+  if (!song?.id) {
+    delete container.dataset.version
+    return container.replaceChildren()
+  }
+  const version = song.id + song.public
+  if (container.dataset.version === version) return
+  container.dataset.version = version
+  const focused = container.contains(document.activeElement)
+  const share = element('button',song.public ? 'Public' : 'Private','share')
+  share.setAttribute('role','switch')
+  share.setAttribute('aria-checked',String(song.public))
+  share.setAttribute('aria-label','Public link for ' + song.title)
+  share.title = song.public ? 'Make private' : 'Make public to anyone with the link'
+  share.onclick = () => updateSong(song,'/share',{public:!song.public})
+  container.replaceChildren(share)
+  if (song.public) {
+    const url = location.origin + '/s/' + song.id
+    const copy = element('button','Copy link','copy')
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(url)
+        copy.textContent = 'Copied'
+      } catch {
+        const link = element('input')
+        link.readOnly = true
+        link.setAttribute('aria-label','Public song link')
+        link.value = url
+        copy.replaceWith(link)
+        link.select()
+      }
+    }
+    container.append(copy)
+  }
+  if (focused) share.focus({preventScroll:true})
 }
 
 function libraryEntry(song) {
@@ -627,7 +728,7 @@ function libraryEntry(song) {
   const info = element('div',song.title)
   const cost = Number.isFinite(song.cost)
     ? (song.estimated ? 'Estimated ' : '') + number.format(song.cost) + ' credits' : song.costPending ? 'Cost pending' : 'Cost unavailable'
-  info.append(element('small',[timeText(song.seconds),cost,song.public ? 'Public' : 'Private'].join(' · ')))
+  info.append(element('small',[timeText(song.seconds),cost].join(' · ')))
   const playNow = element('button','Play')
   playNow.setAttribute('aria-label','Play ' + song.title)
   playNow.onclick = () => {
@@ -640,34 +741,28 @@ function libraryEntry(song) {
   }
   const votes = element('div')
   showVotes(votes,song)
-  row.append(info,playNow,votes)
+  const add = element('button','Queue','enqueue')
+  add.setAttribute('aria-label','Queue ' + song.title)
+  add.onclick = () => {
+    const track = {...song,ready:true}
+    if (!active) advance(track)
+    else {
+      queue.push(track)
+      render()
+    }
+    $('#libraryStatus').textContent = (track === active ? 'Now playing ' : 'Queued ') + song.title
+  }
+  const visibility = element('div','','visibility')
+  sharing(visibility,song)
+  if (song.refineFailed) info.append(element('small',fallback,'warning'))
+  row.append(info,playNow,add,votes,visibility)
   const details = element('details')
-  details.append(element('summary','Prompts & sharing'),promptNote('Original prompt',song.prompt))
+  details.append(element('summary','Song details'),promptNote('Original prompt',song.prompt))
   if (song.refinedPrompt) details.append(promptNote('Refined by OpenAI',song.refinedPrompt))
-  if (song.refineFailed) details.append(element('p','Refinement was unavailable. Your original prompt was used.'))
+
   if (song.coverPending) details.append(element('p','Creating cover art…'))
   else if (!song.cover) details.append(element('p','No custom cover. Showing station artwork.'))
-  const share = element('button',song.public ? 'Make private' : 'Make public','share')
-  share.onclick = () => updateSong(song,'/share',{public:!song.public})
   details.append(element('p','Public links share the recording, title and art. Prompts, votes and costs stay private.'))
-  if (song.public) {
-    const link = element('input')
-    link.readOnly = true
-    link.setAttribute('aria-label','Public song link')
-    link.value = location.origin + '/s/' + song.id
-    const copy = element('button','Copy link','copy')
-    copy.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(link.value)
-        copy.textContent = 'Copied'
-      } catch {
-        link.select()
-        copy.textContent = 'Link selected'
-      }
-    }
-    details.append(link,copy)
-  }
-  details.append(share)
   li.append(row,details)
   return li
 }
@@ -705,7 +800,7 @@ async function refreshLibrary() {
     const nextCheck = songs.reduce((delay,song)=>Math.min(delay,
       song.coverPending ? 5000 : song.checkAfter ?? Infinity),Infinity)
     if (Number.isFinite(nextCheck)) libraryTimer = setTimeout(refreshLibrary,nextCheck)
-    if (active?.id) render()
+    if (active?.id || queue.length) render()
   } catch {
     if (sessionId) $('#libraryStatus').textContent = 'Library unavailable. Try refreshing.'
   }

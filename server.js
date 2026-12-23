@@ -4,15 +4,16 @@ import { audioLimit, compose, ProviderError, balance } from './music.js'
 import { creative } from './creative.js'
 import { createServer } from 'node:http'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
 
-const refinementError = 'Could not refine this request. No music was submitted. Edit the description or turn refinement off.'
+const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
 const assets = new Map(['index.html', 'style.css', 'app.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
 
-export function station(env = process.env, request = fetch) {
+export function station(env = process.env, request = fetch, shutdown) {
   const { RADIO_PASSWORD: password = '', ELEVENLABS_API_KEY: key } = env
   const configured = Boolean(password.length >= 16 && key?.trim())
   const root = env.RAILWAY_ENVIRONMENT_ID ? '/data' : (env.RADIO_DATA_DIR || 'private/radio')
@@ -20,45 +21,43 @@ export function station(env = process.env, request = fetch) {
   const readLibrary = accounting(store,key,request)
   const ai = env.OPENAI_API_KEY?.trim() ? creative(env.OPENAI_API_KEY, request) : null
   const failures = new Map()
-  let activeJob, preview, suggestions = [], suggesting = false
+  let activeJob, usingOriginal = false, preview, suggestions = [], suggesting = false
 
   function jobResult(requestId) {
     if (!validId(requestId)) return [400,{error:'Invalid request ID.'}]
-    if (activeJob === requestId) return [202,{requestId}]
+    if (activeJob === requestId) return [202,{requestId,refineFailed:usingOriginal}]
     const song = store.get(requestId)
     if (song) return [200,song]
     return failures.get(requestId) || [409,{error:'Status unknown. Check the library and credits before retrying.'}]
   }
 
-  async function generate({requestId,seconds,refine},prompt,sessionId,refinedPrompt) {
+  async function generate({requestId,seconds},prompt,sessionId,refinedPrompt) {
     try {
-      if (revoked.has(sessionId)) return
-      if (!refinedPrompt && (refine === true || (ai && refine !== false))) {
+      if (shutdown?.aborted || revoked.has(sessionId)) return
+      if (!refinedPrompt && ai) {
         try { refinedPrompt = await ai.refine(prompt,seconds) }
-        catch {
-          failures.set(requestId,[422,{failed:true,error:refinementError}])
-          return
-        }
+        catch { /* Store and surface fallback before submitting the original. */ }
       }
-      if (revoked.has(sessionId)) return
+      usingOriginal = !refinedPrompt
+      if (shutdown?.aborted || revoked.has(sessionId)) return
       const description = refinedPrompt || prompt
       let submittedAt
       const result = await compose(description,seconds,key,(url, options) => {
-        if (revoked.has(sessionId)) throw new Error()
+        if (shutdown?.aborted || revoked.has(sessionId)) throw new Error()
         submittedAt = Date.now()
         return request(url,options)
       })
       const {cost} = result
       const song = {id:requestId, title:titleFor(requestId), createdAt:new Date().toISOString(),
-        prompt, refinedPrompt, seconds, submittedAt, cost, estimated:false,
+        prompt, refinedPrompt, refineFailed:usingOriginal, seconds, submittedAt, cost, estimated:false,
         costPending:cost === null, public:false, rating:null, cover:false}
       try {
         await store.record(song,result.audio)
       } catch {
-        failures.set(requestId,[507,{failed:true,error:'Could not save the recording. Check storage and credits before retrying.'}])
+        failures.set(requestId,[507,{failed:true,refineFailed:usingOriginal,error:'Could not save the recording. Check storage and credits before retrying.'}])
         return
       }
-      if (ai && !revoked.has(sessionId)) {
+      if (ai && !shutdown?.aborted && !revoked.has(sessionId)) {
         // The audio is already playable. Art failures leave the station artwork in place.
         store.illustrate(requestId,()=>ai.cover(description)).catch(()=>{})
       }
@@ -66,7 +65,7 @@ export function station(env = process.env, request = fetch) {
       const details = error instanceof ProviderError
         ? {error:error.message,code:error.code}
         : {error:'Generation interrupted. Check your credits before trying again.'}
-      failures.set(requestId,[502,{failed:true,...details}])
+      failures.set(requestId,[502,{failed:true,refineFailed:usingOriginal,...details}])
     } finally {
       if (failures.size > 100) failures.delete(failures.keys().next().value)
       activeJob = null
@@ -75,7 +74,22 @@ export function station(env = process.env, request = fetch) {
 
   // Both credentials bind the cookie to this station across redeploys.
   const signingKey = configured ? createHmac('sha256', key).update(password).digest() : null
+  const lifetime = 30*24*60*60
   const revoked = new Set()
+  const ledger = join(root,'.locks.json')
+  function persistLocks(locks) {
+    const temp = ledger + '.tmp'
+    writeFileSync(temp,JSON.stringify(locks),{mode:0o600,flush:true})
+    renameSync(temp,ledger)
+  }
+  function locks() {
+    if (!store.available()) throw new Error('Storage unavailable')
+    if (existsSync(ledger)) return JSON.parse(readFileSync(ledger,'utf8'))
+    // Bound the migration window for older signatures with no built-in expiry.
+    const initial = {legacyUntil:Date.now()+lifetime*1000,blocked:{}}
+    persistLocks(initial)
+    return initial
+  }
   let attempts = [], jobs = []
   return createServer({ requestTimeout: 10000 }, async (req, res) => {
     res.setHeader('Content-Security-Policy', "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -93,17 +107,21 @@ export function station(env = process.env, request = fetch) {
     const secure = !local || req.socket?.encrypted || req.headers['x-forwarded-proto'] === 'https'
     const origin = (secure ? 'https://' : 'http://') + host
     const name = secure ? '__Host-radio' : 'radio-local'
-    const setCookie = value => res.setHeader('Set-Cookie',
+    const setCookie = (value,remember=false) => res.setHeader('Set-Cookie',
       name + '=' + value + '; Path=/; HttpOnly; SameSite=Strict' +
-      (secure ? '; Secure' : '') + (value ? '' : '; Max-Age=0'))
+      (secure ? '; Secure' : '') + (!value ? '; Max-Age=0' : remember ? '; Max-Age='+lifetime : ''))
     const sign = id => createHmac('sha256', signingKey).update(origin + '/' + id).digest('hex')
-    function session() {
-      if (!configured) return null
-      const cookie = req.headers.cookie?.split(/;\s*/).find(item => item.startsWith(name + '='))
-      const match = cookie?.slice(name.length + 1).match(/^([a-f0-9]{32})\.([a-f0-9]{64})$/)
-      if (!match || revoked.has(match[1])) return null
-      return timingSafeEqual(Buffer.from(match[2]), Buffer.from(sign(match[1]))) ? match[1] : null
+    const cookie = req.headers.cookie?.split(/;\s*/).find(item => item.startsWith(name + '='))
+    const match = cookie?.slice(name.length + 1).match(/^(([a-f0-9]{32})(?:\.(\d{13}))?)\.([a-f0-9]{64})$/)
+    let current = null, expiry, state
+    if (configured && match && !assets.has(req.url) && req.url !== '/health' &&
+        !req.url.startsWith('/s/') && timingSafeEqual(Buffer.from(match[4]),Buffer.from(sign(match[1])))) {
+      try { state = locks() }
+      catch { return req.url === '/song' ? send(507,{failed:true,error:'Storage unavailable. Nothing submitted.'}) : fail(503,'Cannot verify station access. Try again.') }
+      expiry = Number(match[3]) || state.legacyUntil
+      if (expiry > Date.now() && !state.blocked[match[2]]) current = match[2]
     }
+    const session = () => current && expiry > Date.now() && !revoked.has(current) ? current : null
 
     if (req.method === 'GET' || req.method === 'HEAD') {
       const path = req.url.split('?')[0]
@@ -128,7 +146,7 @@ export function station(env = process.env, request = fetch) {
           if (media[2] === 'cover' && !song.cover) return fail(404,'Not found')
           return store.stream(req,res,song,media[2])
         }
-        if (!session()) return fail(404,'Not found')
+        if (!session()) return req.headers['x-radio-session'] ? fail(401,'Station locked.') : fail(404,'Not found')
         if (path === '/library') {
           const songs = await readLibrary()
           if (!session()) return fail(401,'Station locked.')
@@ -146,7 +164,13 @@ export function station(env = process.env, request = fetch) {
     if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
     if (req.url === '/lock') {
       const id = session()
-      if (id) revoked.add(id)
+      if (id) {
+        for (const key of Object.keys(state.blocked)) if (state.blocked[key] <= Date.now()) delete state.blocked[key]
+        state.blocked[id] = expiry
+        try { persistLocks(state) }
+        catch { return fail(503,'Could not confirm the lock. Retry before leaving.') }
+        revoked.add(id)
+      }
       if (preview?.session === id) preview = null
       setCookie('')
       return send(200, { session: null })
@@ -176,7 +200,8 @@ export function station(env = process.env, request = fetch) {
         return fail(401, 'Incorrect station password.')
       }
       const id = randomBytes(16).toString('hex')
-      setCookie(id + '.' + sign(id))
+      const payload = id + '.' + (now + lifetime*1000)
+      setCookie(payload + '.' + sign(payload),body.remember !== false)
       return send(200, { session: id })
     }
     // The public ID binds queued work to the original unlock. Only the cookie authorizes it.
@@ -234,7 +259,7 @@ export function station(env = process.env, request = fetch) {
     let approved = null
     if (body.preview !== undefined) {
       if (!preview || preview.token !== body.preview || preview.session !== id || preview.expires <= now ||
-          preview.prompt !== prompt || preview.seconds !== seconds || body.refine !== true) {
+          preview.prompt !== prompt || preview.seconds !== seconds) {
         return fail(409,'Check the library and review the request again before submitting.')
       }
       approved = preview.brief
@@ -250,6 +275,7 @@ export function station(env = process.env, request = fetch) {
     }
     if (approved) preview = null
     jobs.push(now)
+    usingOriginal = false
     activeJob = requestId
     let timer
     await Promise.race([generate(body,prompt,id,approved),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
@@ -259,4 +285,18 @@ export function station(env = process.env, request = fetch) {
   })
 }
 
-if (import.meta.main) station().listen(Number(process.env.PORT || 3000), '0.0.0.0')
+if (import.meta.main) {
+  const stop = new AbortController()
+  const request = (url,options) => fetch(url,{...options,
+    signal:options.signal ? AbortSignal.any([stop.signal,options.signal]) : stop.signal})
+  const server = station(process.env,request,stop.signal)
+  process.once('SIGTERM',()=>{
+    // Let filesystem writes and response callbacks finish on the event loop.
+    server.close()
+    stop.abort()
+    setTimeout(()=>server.closeAllConnections(),3000).unref()
+    console.info('Station received SIGTERM, draining connections.')
+    process.once('beforeExit',code=>console.info('Station drained with exit code',code))
+  })
+  server.listen(Number(process.env.PORT || 3000), '0.0.0.0')
+}

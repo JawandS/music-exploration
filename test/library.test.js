@@ -54,7 +54,7 @@ http('private media, range playback, restart, ratings, selective publication and
   assert.equal((await post('/suggest',{})).status,200)
   assert.deepEqual(inputs.shift(),{recent:[]})
   assert.equal((await (await get('/credits')).json()).remaining,800)
-  const job=song({seconds:600}), id=job.requestId
+  const job=song({seconds:600,refine:false}), id=job.requestId
   const base='/songs/'+id, link='/s/'+id
   for(const path of ['/song','/share','/rate','/suggest','/refine']) assert.equal((await post(path,job,false)).status,401)
   assert.deepEqual(inputs,[])
@@ -103,7 +103,7 @@ http('private media, range playback, restart, ratings, selective publication and
   assert.equal((await get(base+'/audio')).status,200)
 })
 
-http('reject invalid duration, ignore unrelated balance changes and stop on creative failures unless explicitly disabled',async t=>{
+http('reject invalid duration, ignore unrelated balance changes and warn on fallback even for legacy bypass flags',async t=>{
   let used=30,refines=0,images=0
   const requests=[]
   const {post,get,list}=await fixture(t,async(url,opts)=>{
@@ -116,10 +116,9 @@ http('reject invalid duration, ignore unrelated balance changes and stop on crea
   },{OPENAI_API_KEY:'mock'})
   for (const seconds of [2,601,3.5,null,'30']) assert.equal((await post('/song',song({seconds}))).status,400)
   assert.equal(requests.length,0)
-  const failed=await post('/song',song({seconds:3}))
-  assert.equal(failed.status,422)
-  assert.match((await failed.json()).error,/No music was submitted/)
-  assert.equal(requests.length,0)
+  const a=await (await post('/song',song({seconds:3}))).json()
+  assert.equal(a.refineFailed,true)
+  assert.equal(requests.length,1)
   const b=await (await post('/song',song({seconds:3,refine:false}))).json()
   assert.equal(b.estimated,false)
   assert.equal(b.cost,null)
@@ -127,10 +126,11 @@ http('reject invalid duration, ignore unrelated balance changes and stop on crea
   assert.equal(b.prompt,requests[0].prompt)
   assert.equal(requests[0].music_length_ms,3000)
   assert.equal(b.refinedPrompt,null)
-  assert.equal(refines,1)
-  assert.equal(images,1)
+  assert.equal(refines,2)
+  assert.equal(b.refineFailed,true)
+  assert.equal(images,2)
   assert.equal((await list())[0].cover,false)
-  assert.equal((await (await get('/credits')).json()).remaining,153)
+  assert.equal((await (await get('/credits')).json()).remaining,136)
 })
 
 http('missing access to costs and suggestions, storage unavailable before spending',async t=>{
@@ -142,7 +142,9 @@ http('missing access to costs and suggestions, storage unavailable before spendi
   })
   assert.equal((await post('/suggest',{})).status,503)
   assert.equal((await (await get('/credits')).json()).remaining,null)
-  assert.equal((await (await post('/song',song())).json()).cost,null)
+  const saved=await (await post('/song',song())).json()
+  assert.equal(saved.cost,null)
+  assert.equal(saved.refineFailed,true)
   rmSync(dir,{recursive:true})
   writeFileSync(dir,'read-only fixture')
   assert.equal((await post('/song',song())).status,507)
@@ -256,7 +258,7 @@ http('review is bound to a single unchanged request without paying twice for ref
   assert.equal(review.brief,brief)
   assert.ok(review.token)
   job.preview=review.token
-  for(const change of [{refine:false},{seconds:31},{prompt:'changed'},{preview:'wrong'}]){
+  for(const change of [{seconds:31},{prompt:'changed'},{preview:'wrong'}]){
     assert.equal((await post('/song',{...job,...change})).status,409)
   }
   assert.deepEqual(submissions,[])

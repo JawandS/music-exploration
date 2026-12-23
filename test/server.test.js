@@ -17,7 +17,7 @@ function isolated(t,env) {
 }
 
 async function setup(t, provider, env = config) {
-  const server = station(isolated(t,env), (url,options)=>url.endsWith('/subscription') ?
+  const server = station(env.RADIO_DATA_DIR ? env : isolated(t,env), (url,options)=>url.endsWith('/subscription') ?
     new Response(null,{status:403}) : provider(url,options))
   const [handler] = server.listeners('request')
   const send = async (url, data, auth = {}, extra = {}) => {
@@ -98,7 +98,7 @@ test('serialized jobs, provider error privacy, recovery and hourly bound', async
   finish(new Response('sensitive error',{status:403}))
   const failed = await first
   assert.equal(failed.status,502)
-  assert.deepEqual(await failed.json(),{failed:true,error:'Check Music access on your ElevenLabs key.'})
+  assert.deepEqual(await failed.json(),{failed:true,refineFailed:true,error:'Check Music access on your ElevenLabs key.'})
   for (let i=0;i<11;i++) assert.equal((await (await song('track '+i)).json()).prompt,'track '+i)
   assert.deepEqual(prompts.slice(0,3),['rain','track 0','track 1'])
   assert.equal((await song('extra')).status,429)
@@ -180,16 +180,17 @@ test('deadline aborts stalled audio after headers and allows another request', {
 })
 
 test('host-only session survives restart and fails closed on rotation, tampering or lock', async t => {
-  const {post,send} = await setup(t,assert.fail)
+  const env = isolated(t,config)
+  const {post,send} = await setup(t,assert.fail,env)
   const result = await post('/unlock',{password})
   const header = result.headers.get('set-cookie')
-  assert.match(header,/^__Host-radio=.*; Path=\/; HttpOnly; SameSite=Strict; Secure$/)
-  assert.doesNotMatch(header,/Expires|Max-Age|Domain/i)
+  assert.match(header,/^__Host-radio=.*; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=2592000$/)
+  assert.doesNotMatch(header,/Expires|Domain/i)
   const auth = {cookie:header.split(';')[0], ...await result.json()}
   const state = async (server, credentials) => (await (await server('/session',null,credentials)).json()).session
   assert.equal(await state(send,{}),null)
   assert.equal(await state(send,{cookie:auth.cookie+'x'}),null)
-  const restarted = await setup(t,assert.fail)
+  const restarted = await setup(t,assert.fail,env)
   assert.equal(await state(restarted.send,auth),auth.session)
   for (const change of [{RADIO_PASSWORD:password+'x'},{ELEVENLABS_API_KEY:'rotated'}]) {
     const rotated = await setup(t,assert.fail,{...config,...change})
@@ -206,6 +207,14 @@ test('host-only session survives restart and fails closed on rotation, tampering
   const locked = await post('/lock',{},auth)
   assert.match(locked.headers.get('set-cookie'),/Max-Age=0/)
   assert.equal(await state(send,auth),null)
+  assert.equal(await state((await setup(t,assert.fail,env)).send,auth),null)
+  const shared = await post('/unlock',{password,remember:false})
+  assert.doesNotMatch(shared.headers.get('set-cookie'),/Max-Age|Expires/i)
+  const fresh = {cookie:shared.headers.get('set-cookie').split(';')[0]}
+  assert.ok(await state(send,fresh))
+  const future = Date.now()+2592000001
+  t.mock.method(Date,'now',()=>future)
+  assert.equal(await state(send,fresh),null)
   assert.equal((await post('/song',{prompt:'sun'},auth)).status,401)
 })
 
