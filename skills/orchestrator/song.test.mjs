@@ -64,3 +64,31 @@ test('private cue checks run before spend and never reach the server',async t=>{
   assert.equal((await api.generate(input)).state,'pending')
   assert.equal(paid,1)
 })
+
+test('direct brief requires support, checks cues, preserves original and skips refinement',async t=>{
+  const prompt='  English vocal\n\nLyrics:\n'+'line\n'.repeat(110)
+  const input={requestId:crypto.randomUUID(),prompt,seconds:100,enhance:false,slot:'night',public:false}
+  let supported=false,submits=0,refines=0
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    const path=new URL(url).pathname
+    if(path==='/unlock')return Response.json({session:'s'},{headers:{'set-cookie':'token=fake'}})
+    if(path==='/session')return Response.json({session:'s',configured:true,openai:false,directBrief:supported})
+    if(path.startsWith('/jobs/'))return Response.json({},{status:409})
+    if(path==='/refine')refines++
+    assert.equal(path,'/song')
+    submits++
+    assert.deepEqual(JSON.parse(options.body),{...input,prompt:prompt.trim()})
+    return Response.json({requestId:input.requestId},{status:202})
+  })
+  const api=await ownerAPI('fixture password')
+  for(const wrong of [{enhance:'false'},{seconds:'dynamic'},{choices:{}},{photo:'x'},{preview:'x'},{resolvedSeconds:90},{prompt:' '},{prompt:'x'.repeat(4101)}]){
+    await assert.rejects(api.generate({...input,...wrong}),/Invalid|fixed/)
+  }
+  await assert.rejects(api.generate(input),/unavailable/)
+  supported=true
+  await assert.rejects(api.generate({...input,requiredCues:[['line']]}),/Missing cue/)
+  assert.equal(submits,0)
+  assert.equal((await api.generate({...input,requiredCues:[['English']]})).state,'pending')
+  assert.equal(submits,1)
+  assert.equal(refines,0)
+})

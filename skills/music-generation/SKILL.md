@@ -24,6 +24,10 @@ Use standing authorization for useful local and live listening experiments witho
 
 Use the [take runner](take.mjs) from the shared checkout. Pipe the private JSON described in the owner client skill, omitting requestId, to `node --env-file=.env skills/music-generation/take.mjs generate NAME`. Choose one stable lowercase name per approved take. It checks configuration, reserves a private UUID, refines, submits once, follows the job and runs the public recording review. Read the returned samples together. Private recordings skip guest checks.
 
+Choose `"enhance":false` for an agent-authored, ready-to-send prompt with explicit integer `seconds` (3–600). Write the complete direction, including any desired vocal language, arrangement, exclusions and original lyrics. This passes the trimmed prompt (1–4100 characters) directly to ElevenLabs. No profile, expansion, dynamic duration, preview, photo or choice controls. Cue groups check the supplied direction. Visibility, music cost and separate cover generation still apply. If unsupported, stop. Never substitute a different mode without a decision.
+
+For rough ideas, structured choices or Dynamic, omit the flag. The default path requires successful refinement and verifies its preview before music submission.
+
 After any interruption or failure run `node --env-file=.env skills/music-generation/take.mjs status NAME`. It only looks up the original job and repeats the review if public. Never change names to bypass a reservation. Treat unknown spend as unresolved.
 
 ## Review a saved take

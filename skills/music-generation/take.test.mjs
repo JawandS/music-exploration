@@ -24,3 +24,16 @@ test('lost response, repeated generate and review failure cannot duplicate a tak
   assert.equal((await take(api,file,undefined,async key=>key)).review,id)
   assert.equal(submits,1)
 })
+
+test('named direct take works without refinement and refuses an old station',async t=>{
+  const dir=mkdtempSync(tmpdir()+'/take-')
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  let directBrief=false
+  const api={check:async()=>({configured:true,refinement:false,directBrief}),
+    generate:async job=>({state:'saved',private:true,enhance:job.enhance})}
+  const file=dir+'/direct.json'
+  await assert.rejects(take(api,file,{enhance:false}),/unavailable/)
+  directBrief=true
+  await assert.rejects(take(api,file,{}),/unavailable/)
+  assert.equal((await take(api,file,{enhance:false})).enhance,false)
+})

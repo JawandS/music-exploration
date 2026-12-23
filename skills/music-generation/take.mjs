@@ -9,8 +9,9 @@ export async function take(api,file,input,inspect=review,wait=sleep) {
   if(input!==undefined){
     if(!input || typeof input!=='object' || Array.isArray(input)) throw Error('Expected song JSON')
     if(Object.hasOwn(input,'requestId')) throw Error('Existing request ID. Use status instead.')
+    if(input.enhance!==undefined && typeof input.enhance!=='boolean') throw Error('Invalid enhancement flag')
     const session=await api.check()
-    if(!session.configured || !session.refinement) throw Error('Station or refinement unavailable')
+    if(!session.configured || !(input.enhance===false?session.directBrief:session.refinement)) throw Error('Requested generation mode unavailable')
     id=crypto.randomUUID()
     const job={...input,requestId:id}
     writeFileSync(file,JSON.stringify(job),{flag:'wx',mode:0o600})
