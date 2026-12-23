@@ -1,4 +1,4 @@
-import { recording } from './recording.mjs'
+import { recording,mp3 } from './recording.mjs'
 // Run with Node 24, playwright-core and its Chromium installed. PLAYWRIGHT_MODULE
 // may point to a separate Playwright installation. Only loopback is used.
 import assert from 'node:assert/strict'
@@ -42,11 +42,11 @@ async function provider(url,options) {
     }
     return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
   }
-  assert.match(url,/\/music(?:\?|$)/)
+  assert.match(url,/\/music(?:\/stream)?(?:\?|$)/)
   const gate = gates[composed.length]
   composed.push(body.prompt)
   await gate.promise
-  return new Response(recording(),{headers:{'content-type':'audio/wav','character-cost':'1'}})
+  return new Response(url.includes("/stream") ? mp3(180) : recording(),{headers:{'content-type':'audio/wav','character-cost':'1'}})
 }
 
 const dir = await mkdtemp(join(tmpdir(),'sparkle-'))
@@ -90,6 +90,7 @@ try {
   await page.fill('#password',password)
   await tap('#login button')
   await page.waitForSelector('#listen')
+  await tap('#autoQueue')
   await tap('#createToggle')
   await tap('#suggest')
   await waitDraft(tracks[0].prompt)
@@ -99,13 +100,18 @@ try {
   await tap('#createToggle')
   await tap('#suggest')
   await waitDraft(tracks[1].prompt)
-  // Follow the second DOM row itself across reorders and the first completion.
+  assert.ok(await page.isDisabled('#add'))
+  gates[0].resolve()
+  await page.waitForFunction(()=>!document.querySelector('#add').disabled)
+  await playing(0)
+  await page.waitForSelector('#add:enabled')
+  // Follow the new row across status recovery and library refresh.
   await page.evaluate(()=>{
     const list = document.querySelector('ol')
     let second
     window.queueTrace = []
     new MutationObserver(()=>{
-      second ||= list.children[1]
+      second ||= list.children[0]
       if (!second?.isConnected) return
       const title = second.querySelector(':scope > div > span').textContent
       const labels = [...second.querySelectorAll('button')].map(el=>el.getAttribute('aria-label'))
@@ -117,7 +123,6 @@ try {
   await row(tracks[1].prompt).locator('.handle').press('ArrowUp')
   assert.equal(await page.locator('ol li > div > span').first().textContent(),tracks[1].prompt)
   await row(tracks[1].prompt).locator('.handle').press('ArrowDown')
-  gates[0].resolve()
   await row(tracks[1].title).waitFor()
   await playing(0)
   // An online event uses the normal session check and Library refresh path.
@@ -139,14 +144,13 @@ try {
   assert.notEqual(submitted[0].requestId,submitted[1].requestId)
   assert.deepEqual(refined,tracks.map(t=>t.prompt))
   assert.deepEqual(composed,tracks.map(t=>t.brief))
-  console.log('Two Sparkle requests retained their own draft, title, labels, saved record and audio through reorder, refresh and reconnect.')
+  console.log('Two Sparkle requests retained their own draft, title, labels, saved record and audio through refresh and reconnect.')
 
   await tap('#createToggle')
   await tap('#suggest')
   await waitDraft(suggestions[2])
   await tap('#suggest')
   await page.waitForSelector('#suggest[aria-busy=true]')
-  assert.ok(await page.isDisabled('#startRadio'))
   assert.ok(await page.isDisabled('#add'))
   // Tap the actual location, including when the button is disabled.
   await page.locator('#add').scrollIntoViewIfNeeded()

@@ -6,14 +6,14 @@ const options = {
 }
 const capital = text => text[0].toUpperCase()+text.slice(1)
 export function describe(choices={}) {
-  const {bass,pace,energy,voice,style,mood} = choices
+  const {bass,pace,energy,voice,style,mood,instruments} = choices
   return [bass && capital(bass)+' bass',pace && capital(pace)+' pace',energy && capital(energy)+' energy',
-    voice && capital(voice),style,mood].filter(Boolean).join(' · ')
+    voice && capital(voice),style,mood,instruments].filter(Boolean).join(' · ')
 }
 
 export function builder() {
   const $ = id => document.getElementById(id)
-  const fields = {style:$('style'), mood:$('moodText')}
+  const fields = {style:$('style'), mood:$('moodText'), instruments:$('instruments')}
   let editing={}, selected, version=0
   function showPhoto(photo) {
     selected=photo

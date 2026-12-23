@@ -1,3 +1,4 @@
+import { completeMp3 } from './progressive.js'
 const modelAccess = 'Check access to the Music 2.5 model in ElevenLabs.'
 const quota = 'Check your ElevenLabs credit balance and key spending limit.'
 const busy = 'ElevenLabs is busy. Wait before making another request.'
@@ -79,13 +80,14 @@ export function audioLimit(seconds) {
   return Math.max(4_000_000, seconds * 42_000 + 500_000)
 }
 
-export async function compose(prompt, seconds, key, request) {
+export async function compose(prompt, seconds, key, request, feed) {
   const failure = {}
   const client = await musicClient(key,request,failure)
   const timeoutInSeconds = Math.max(150, 90 + seconds * 2)
   let stream, cost = null
   try {
-    const {data,rawResponse} = await client.music.compose({
+    const {data,rawResponse} = await client.music[feed ? 'stream' : 'compose']({
+      ...(feed && {outputFormat:'mp3_48000_192'}),
       prompt, modelId: 'music_v2_5', musicLengthMs: seconds * 1000
     }, {
       // Keep the deadline active after response headers arrive.
@@ -103,9 +105,12 @@ export async function compose(prompt, seconds, key, request) {
     size += part.length
     if (size > audioLimit(seconds)) throw new Error()
     chunks.push(part)
+    feed?.push(part)
   }
   if (!size) throw new Error()
-  return {audio:Buffer.concat(chunks),cost}
+  const audio=Buffer.concat(chunks)
+  if (feed && !completeMp3(audio,seconds)) throw new Error('Incomplete recording')
+  return {audio,cost}
 }
 
 export async function balance(key,request) {

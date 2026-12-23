@@ -37,6 +37,7 @@
       <div class="record">
         <canvas width="960" height="960" aria-hidden="true"></canvas>
         <div id="art" hidden aria-hidden="true"></div>
+        <button id="playSleeve" aria-label="Play a saved song" hidden><span data-icon="play"></span></button>
       </div>
       <div id="transport" hidden>
         <div class="identity">
@@ -58,17 +59,8 @@
       <span id="playerAlert" role="alert"></span>
     </section>
     <section id="desk" aria-label="Song request">
-      <div class="row" id="tuning" hidden><span id="nowMood"></span><button id="stopRadio">Stop</button></div>
-      <div class="composer">
-        <div class="row">
-          <textarea id="prompt" disabled maxlength="500" rows="1" aria-label="Radio mood" placeholder="Your mood…"></textarea>
-          <button id="dictatePrompt" data-icon="mic"></button>
-          <button id="startRadio" class="primary">Start radio</button>
-        </div>
-        <div id="voicePrompt"></div>
-      </div>
-      <div class="row" id="cueRow"><p id="cue">New songs use credits</p><button id="createToggle" aria-haspopup="dialog"><span data-icon="plus"></span>Create song</button></div>
-        <div class="row balance"><span id="progress" role="status"></span><span id="radioStatus" role="status"></span><button type="button" id="resumeRadio" hidden>Resume radio</button><button type="button" id="checkRadio" hidden>Check status</button></div>
+      <button id="createToggle" class="primary" aria-haspopup="dialog"><span data-icon="plus"></span>Create song</button>
+      <div class="row balance"><span id="progress" role="status"></span></div>
         <p id="noAI" class="warning" hidden>Refinement unavailable. Your original will be used.</p>
         <p class="warning" id="fallback" role="status"></p>
         <div id="job" hidden>
@@ -77,11 +69,11 @@
           <button type="button" id="restoreRequest" hidden>Swap with failed request</button>
         </div>
       <p id="notice" role="alert"></p>
-      <button id="resume" hidden>Resume generation</button>
     </section>
     <section id="upnext">
       <div class="row">
         <h2>Up next <span id="count"></span></h2>
+        <label class="remember">Auto queue<input type="checkbox" role="switch" id="autoQueue" checked></label>
 
       </div>
       <ol></ol>
@@ -92,7 +84,6 @@
   <section id="settings" class="pane" hidden tabindex="-1" aria-label="Settings">
     <h2>Music</h2>
     <button id="libraryTab"><span data-icon="library"></span>Library<span data-icon="right"></span></button>
-    <label><span data-icon="listen"></span>Saved songs only<input id="savedOnly" type="checkbox" role="switch"></label>
     <div><span data-icon="coins"></span>Credits<span id="credits"></span></div>
     <h2>App</h2>
     <button id="theme" aria-haspopup="dialog"><span id="themeIcon"></span>Theme<span id="themeValue"></span><span data-icon="right"></span></button>
@@ -158,6 +149,7 @@
       <div id="flavor">
         <label>Style<input id="style" maxlength="50" placeholder="Pop, jazz…" list="styles" autocomplete="off"></label>
         <label>Mood<input id="moodText" maxlength="50" placeholder="Dreamy…" list="moods" autocomplete="off"></label>
+        <label>Instruments<input id="instruments" maxlength="50" placeholder="Lead cello, no guitar…" autocomplete="off"></label>
         <datalist id="styles"><option>Pop</option><option>Jazz</option><option>Rock</option><option>Hip-hop</option></datalist>
         <datalist id="moods"><option>Dreamy</option><option>Happy</option><option>Dark</option><option>Hopeful</option></datalist>
       </div>

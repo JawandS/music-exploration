@@ -4,7 +4,7 @@ const traits = {
   pace: {slow:'unhurried tempo', medium:'moderate tempo', fast:'quick tempo'},
   energy: {calm:'gentle attack', steady:'consistent drive', intense:'powerful attack'},
   voice: {instrumental:'no vocals or lyrics', sung:'melodic singing', rap:'rhythmic rap delivery'},
-  style: null, mood: null
+  style: null, mood: null, instruments: null
 }
 
 export function lyricBlock(prompt) {
@@ -70,7 +70,7 @@ export function conflicts(choices, brief) {
   }
   if (choices.voice === 'instrumental') {
     return /\b(?:sung|rapping|rapper|singer|singing|vocals?|vocalist|choirs?|choral|chants?)\b|\blyrics\s*:/i.test(
-      brief.replace(/\b(?:without|no) (?:any )?(?:singing|vocals?|lyrics|voices?)\b/gi,''))
+      brief.replace(/\b(?:without|no) (?:any )?(?:singing|vocals?|lyrics|voices?|choirs?|chants?)(?: (?:or|and) (?:singing|vocals?|lyrics|voices?|choirs?|chants?))*\b/gi,''))
   }
   if (choices.voice === 'rap' && /\b(?:sung|singing|melodic vocals?|crooning|no rap)\b/i.test(brief)) return true
   if (choices.voice === 'sung' && /\b(?:rapping|rapper|rapped|rap (?:delivery|verses?|vocals?|flow)|spoken word|no singing)\b/i.test(brief)) return true

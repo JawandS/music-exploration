@@ -49,10 +49,10 @@ export function library(root) {
     const cover=Boolean(stat?.isFile() && (song.cover ||
       (!coverPending && !song.photoCover && recovered(id,file,stat))))
     const coverState=cover ? 'ready' : coverPending ? 'pending' : song.coverFailed || stat ? 'failed' : 'absent'
-    return {...song,cover,coverPending,coverState}
+    return {...song,cover,coverPending,coverState,available:existsSync(path(id,'audio.mp3'))}
   }
 
-  function save({coverPending,coverState,...song}) {
+  function save({coverPending,coverState,available,...song}) {
     writeFileSync(path(song.id,'new.json'), JSON.stringify(song), {mode:0o600, flush:true})
     renameSync(path(song.id,'new.json'),path(song.id,'song.json'))
     return get(song.id)
