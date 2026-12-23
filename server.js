@@ -9,10 +9,15 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
-const assets = new Map(['index.html', 'style.css', 'app.js','art.js','catalog.js','ui.js'].map(name => [
+const assets = new Map(['index.html', 'style.css', 'app.js','art.js','catalog.js','ui.js','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
+
+for (const name of ['manifest.webmanifest','icon-192.png','icon-512.png','maskable.png','apple-touch-icon.png']) {
+  assets.set('/'+name,[name.endsWith('.png') ? 'image/png' : 'application/manifest+json',
+    readFileSync(new URL('./public/' + name, import.meta.url))])
+}
 
 export function station(env = process.env, request = fetch, shutdown) {
   const { RADIO_PASSWORD: password = '', ELEVENLABS_API_KEY: key } = env
@@ -159,7 +164,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         return send(200,health)
       }
       const asset = assets.get(path)
-      if (asset) return send(200, asset[1], asset[0] + '; charset=utf-8')
+      if (asset) return send(200, asset[1], asset[0]==='image/png' ? asset[0] : asset[0] + '; charset=utf-8')
       try {
         const link = /^\/s\/([^/]+)$/.exec(path)
         const media = /^\/songs\/([^/]+)\/(audio|cover)$/.exec(path)

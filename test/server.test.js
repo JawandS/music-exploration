@@ -272,3 +272,25 @@ test('locked visitors get an unlock form without access to private features', as
   await post('/lock',{},auth)
   assert.equal((await (await send('/session',null,auth)).json()).session,null)
 })
+
+test('Unheard installs from the station root with correctly typed local assets',async t=>{
+  const {send}=await setup(t,assert.fail)
+  const response=await send('/manifest.webmanifest')
+  assert.match(response.headers.get('content-type'),/^application\/manifest\+json/)
+  const manifest=await response.json()
+  assert.deepEqual([manifest.id,manifest.scope,manifest.start_url],['/','/','/'])
+  assert.equal(manifest.name,'Unheard')
+  assert.equal(manifest.display,'standalone')
+  assert.deepEqual(manifest.icons.map(icon=>icon.purpose),['any','any','maskable'])
+  for (const {src,sizes} of [...manifest.icons,{src:'/apple-touch-icon.png',sizes:'180x180'}]){
+    const icon=await send(src)
+    assert.equal(icon.headers.get('content-type'),'image/png')
+    const data=Buffer.from(await icon.arrayBuffer())
+    assert.equal(data.readUInt32BE(16)+'x'+data.readUInt32BE(20),sizes)
+  }
+  for (const path of ['/sw.js','/install.js']){
+    const script=await send(path)
+    assert.match(script.headers.get('content-type'),/^text\/javascript/)
+    assert.match(script.headers.get('cache-control'),/no-store/)
+  }
+})

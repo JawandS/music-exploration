@@ -1,14 +1,14 @@
 # Personal AI radio
 
-The first listener is the owner, experimenting on a phone. Describe an original song, see it enter the station queue, and listen while requesting the next track. The question is whether this feels like directing a radio station worth staying with.
+Unheard is a personal AI radio for the owner on a phone. Describe the mood, tap Play and let the station choose saved recordings or create new ones. The listener should be able to settle in without managing a catalog or queue.
 
 ## Working hypothesis
 
-Test short generations first to learn cheaply. A complete song from a description is the goal. Make waiting visible, keep the current song playing and let the listener skip or recover. Favor listening over configuration. Keep requests private except for submission to the selected generator.
+Start a strong match promptly and compose ahead when needed. Prefer a short honest wait over a poor match. The owner authorizes multiple paid generations while an explicitly started station is active. Keep requests private except for the selected providers.
 
 ## Evidence
 
-Try two consecutive requests. Did the music match each description? Did the second start without another tap? Record time to first sound, any silence between tracks and whether the listener wanted a third. Manual notes suffice. No latency target yet.
+Check time to first sound, gaps, fit to mood, response to a change of direction and desire to keep listening. Compare against manually directing each song. Use private session observations, no passive listening log.
 
 ## Outside this experiment
 
@@ -36,11 +36,11 @@ Prefer familiar icons for common actions across the station. Keep visible words 
 
 ## Mobile design direction
 
-Afterglow has two destinations. Listen keeps the current song, request and queue together. Library is one tap away and keeps the listener's place. Use Paper and Ink, with artwork and audio carrying the character. Show fewer controls at once, keep frequent actions within reach and reveal secondary details on demand. The owner reviews the finished live experience. Keep mobile screenshots private.
+One radio screen with a cover-led player and one field to start or steer the music. Library lives under Settings. Keep advanced creation optional. Use Paper and Ink and review rendered mobile screens privately.
 
-Default new requests to Dynamic duration. OpenAI chooses a full song length between 2:30 and 4:00 to fit the music. Explicit duration controls always take precedence.
+Default to Dynamic 1:30–4:00. Favor shorter arrangements when the idea fits. Honor explicit duration controls.
 
-Give Library titles the width of the row between the playable cover and a three-dot menu. Group song actions in one bottom sheet. Keep Copy link beside visibility on Listen and in the sheet, dimmed and disabled for private songs.
+Give Library titles the width of the row between the playable cover and a three-dot menu. Group song actions in one bottom sheet. Keep Copy link beside visibility on Listen and in the sheet, dimmed and disabled for private songs. Show suggested genre and mood tags as read-only text. Keep creation details collapsed.
 
 A thumbs-up saves a private favorite and informs suggestions. Find favorites through Library filters without adding another action to each song.
 
@@ -49,3 +49,9 @@ For vocal songs, OpenAI writes original lyrics when the request calls for them. 
 Name new recordings from their own music, story or hook. Favor distinctive, concise titles safe to display publicly. Avoid repetitive naming templates.
 
 Confirm explicit sign-out before interrupting the station. Remember this browser for 90 days by default, with a session-only option.
+
+Keep Up next visible but secondary. Automatically manage the mix after Play. The current mood outranks historical taste. Thumbs rate recordings, skips and conversational adjustments steer this session. Manual choices take priority. The saved-only mix remains free of generation charges.
+
+Make song creation approachable without production knowledge. Let the listener describe a song, build it with plain-language choices, or combine both. Preserve their choices through prompt refinement and music submission.
+
+Unheard should launch from the phone home screen as a standalone radio. Prioritize Android Chrome, quiet installation through Settings and uninterrupted listening across updates.

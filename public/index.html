@@ -3,19 +3,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
-<title>Afterglow · Personal radio</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#fbf8ef">
+<script src="/install.js" defer></script>
+<title>Unheard · Personal radio</title>
 <link rel="stylesheet" href="/style.css">
 <body>
 <canvas id="wave" width="1" height="1" aria-hidden="true"></canvas>
 <header>
-  <strong><svg viewBox="0 0 30 28" aria-hidden="true"><path d="M2 11v6m6-12v18m7-21v24m7-19v14m6-10v6" stroke-width="3"/></svg>Afterglow</strong>
+  <strong><svg viewBox="0 0 30 28" aria-hidden="true"><path d="M2 11v6m6-12v18m7-21v24m7-19v14m6-10v6" stroke-width="3"/></svg>Unheard</strong>
   <button id="theme" aria-label="Switch to dark mode"></button>
-  <button id="access" aria-label="Lock station" hidden data-icon="exit"></button>
+  <button id="gear" hidden data-icon="gear" aria-label="Settings" aria-haspopup="dialog"></button>
 </header>
 <main id="gate">
   <div class="welcome">
     <div class="record"><canvas id="sleeve" width="960" height="960" aria-hidden="true"></canvas></div>
     <p id="gateMessage" role="status">Checking station access…</p>
+    <button id="retryLock" hidden>Retry lock</button>
     <button id="retryAccess" hidden>Retry access check</button>
     <form id="login" hidden>
       <input id="password" type="password" aria-label="Station password" placeholder="Password" required autocomplete="current-password">
@@ -123,6 +129,11 @@
     </nav>
   </footer>
 </main>
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <div class="row"><h2 id="settingsTitle">Settings</h2><button id="settingsClose" data-icon="close" aria-label="Close" autofocus></button></div>
+  <button id="install" hidden>Install Unheard</button>
+  <button id="access"><span data-icon="exit"></span>Sign out</button>
+</dialog>
 <dialog id="signOut" aria-labelledby="signOutHeading">
   <h2 id="signOutHeading">Sign out?</h2>
   <div class="row"><button id="cancelSignOut" autofocus>Cancel</button><button class="primary" id="confirmSignOut">Sign out</button></div>

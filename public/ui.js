@@ -1,5 +1,6 @@
 // Only fixed icon paths belong in this table. Song text always uses textContent.
 const paths = {
+  gear:'M9 3l.5-1h5l.5 2 2 1 2-.5 2.5 4-1.5 2v3l1.5 2-2.5 4-2-.5-2 1-.5 2h-5L9 20l-2-1-2 .5-2.5-4 1.5-2v-3l-1.5-2 2.5-4 2 .5 2-1zM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
   moon:'M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z',
   sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
   exit:'M14 7V3H2v17h12v-3M2 3l6 3v16l-6-2M11 12h11m-4-4 4 4-4 4',
@@ -55,10 +56,26 @@ export function setupViews() {
     $('play').focus({preventScroll:true})
   }
 
+  const settings=$('settings')
+  $('gear').onclick=()=>{
+    history.pushState({settings:true},'')
+    settings.showModal()
+  }
+  function closeSettings(back=false) {
+    if (!settings.open) return
+    settings.close()
+    if (!back && history.state?.settings) history.back()
+  }
+  settings.oncancel=e=>{e.preventDefault();closeSettings()}
+  settings.onclick=e=>{if(e.target===settings) closeSettings()}
+  $('settingsClose').onclick=()=>closeSettings()
   const signOut=$('signOut')
   function confirmExit() {
     if (signOut.open) return
-    history.pushState({signOut:true},'')
+    if (settings.open) {
+      settings.close()
+      history.replaceState({signOut:true},'')
+    } else history.pushState({signOut:true},'')
     signOut.showModal()
   }
   function cancelExit(back=false) {
@@ -90,7 +107,7 @@ export function setupViews() {
     else (document.querySelector('ul li:not([hidden]) .more') || document.querySelector('#resetFilters:not([hidden])') || $('search')).focus()
     opener = null
   }
-  window.addEventListener('popstate',()=>{ cancelExit(true); close(true) })
+  window.addEventListener('popstate',()=>{ closeSettings(true); cancelExit(true); close(true) })
   sheet.oncancel = event => { event.preventDefault(); close() }
   sheet.onclick = event => { if (event.target===sheet) close() }
   $('done').onclick = $('close').onclick = () => close()
@@ -103,6 +120,7 @@ export function setupViews() {
     if (start!==null && event.changedTouches[0].clientY-start>64) close()
   }
   return {open,close,confirmExit,reset(){
+    closeSettings()
     cancelExit()
     close()
     positions.clear()

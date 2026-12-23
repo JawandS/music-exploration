@@ -139,11 +139,11 @@ export function sharedPage(song) {
   return Buffer.from(`<!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · Afterglow</title><link rel="stylesheet" href="/style.css">
+<title>${title} · Unheard</title><link rel="stylesheet" href="/style.css">
 <body class="shared"><main>
 ${song.cover ? '<img src="'+base+'/cover" alt="">' : ''}
 <h1>${title}</h1>
 <audio controls controlslist="nodownload" preload="metadata" src="${base}/audio"></audio>
-<a href="/">Afterglow</a>
+<a href="/">Unheard</a>
 </main></body></html>`)
 }
