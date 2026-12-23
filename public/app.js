@@ -81,13 +81,14 @@ const playing = () => !audio.paused && !audio.error
 const notice = text => $(sessionId ? '#notice' : '#error').textContent = text
 
 function duration() {
+  if ($('#duration').value==='dynamic') return 'dynamic'
   return Number($('#duration').value === 'custom' ? $('#seconds').value : $('#duration').value)
 }
 
 function controls() {
   const time = audio.currentTime
   const loaded = Number.isFinite(audio.duration)
-  const length = loaded ? audio.duration : active?.seconds || Math.min(600,Math.max(3,duration() || 30))
+  const length = loaded ? audio.duration : active?.seconds || 0
   $('#seek').disabled = !active?.ready || !loaded
   $('#seek').max = length
   $('#seek').value = time
@@ -101,6 +102,8 @@ function controls() {
   $('#toggle').setAttribute('aria-label',playing() ? 'Pause' : 'Play')
   for (const button of [$('#play'),$('#toggle')]) icon(button,playing() ? 'pause' : 'play')
 }
+
+const trackTime = track => track.seconds==='dynamic' ? 'Dynamic' : timeText(track.seconds)
 
 function queueStatus(track) {
   if (track.ready) return 'Ready'
@@ -143,7 +146,7 @@ function render() {
       li.querySelector('.thumb').replaceWith(thumbnail(track))
     }
     li.querySelector(':scope > div > span').textContent = title
-    li.querySelector('small').textContent = (track.ready ? '' : queueStatus(track)+' · ') + timeText(track.seconds)
+    li.querySelector('small').textContent = (track.ready ? '' : queueStatus(track)+' · ') + trackTime(track)
     for (const button of li.querySelectorAll('button')) {
       button.setAttribute('aria-label',button.dataset.label + ' ' + title + ', position ' + (index+1))
     }
@@ -292,6 +295,7 @@ async function api(path, data, signal = AbortSignal.timeout(20000)) {
     const details = await result.json().catch(() => null)
     const error = new Error(details?.error || 'Station unavailable. Try again later.')
     error.refineFailed = details?.refineFailed
+    error.durationFallback = details?.durationFallback
     error.status = result.status
     error.gateway = result.status >= 500 && details?.failed !== true
     throw error
@@ -340,7 +344,7 @@ function draft() {
 function fillDraft(track) {
   $('#prompt').value = track.prompt
   $('#duration').value = track.durationChoice
-  $('#seconds').value = track.seconds
+  if (track.durationChoice==='custom') $('#seconds').value = track.seconds
   $('#duration').onchange()
   $('#prompt').oninput()
 }
@@ -354,7 +358,10 @@ $('#restoreRequest').onclick = () => {
   $('#prompt').focus()
 }
 
-const fallback = 'Refinement unavailable. The original request was used.'
+function fallbackMessage(result) {
+  if (result.refineFailed) return result.durationFallback ? 'Refinement unavailable. Using your original for 3:00.' : 'Refinement unavailable. Using your original.'
+  return result.durationFallback ? 'Duration unavailable. Using 3:00.' : ''
+}
 async function jobResponse(track, session, checkOnly, epoch) {
   let interrupted = 0
   let submit = !checkOnly
@@ -364,7 +371,12 @@ async function jobResponse(track, session, checkOnly, epoch) {
       const response = submit ? await api('/song',{prompt,seconds,requestId})
         : await api('/jobs/' + requestId)
       if (response.status !== 202) return await response.json()
-      if ((await response.json()).refineFailed && sessionId === session && epoch === revision) $('#fallback').textContent = fallback
+      const status = await response.json()
+      if (sessionId!==session || epoch!==revision) return
+      if (Number.isInteger(status.seconds)) track.seconds=status.seconds
+      if (status.title) track.title=status.title
+      $('#fallback').textContent=fallbackMessage(status)
+      render()
       interrupted = 0
     } catch (error) {
       if (error.status && !error.gateway) throw error
@@ -377,7 +389,7 @@ async function jobResponse(track, session, checkOnly, epoch) {
     }
     // Only the first attempt may submit. A lost reply always recovers via GET.
     submit = false
-    showJob(interrupted ? 'Reconnecting…' : 'In progress…')
+    showJob(interrupted ? 'Reconnecting…' : 'Composing · '+trackTime(track))
     await wait(2000)
   }
 }
@@ -392,12 +404,12 @@ async function generate(checkOnly = false) {
   track.reconnecting = false
   generating = track.pending = true
   if (!checkOnly) $('#fallback').textContent = ''
-  showJob(checkOnly ? 'Checking status…' : 'Submitting…')
+  showJob(checkOnly ? 'Checking status…' : 'Submitting · '+trackTime(track))
   render()
   try {
     const song = await jobResponse(track, originalSession, checkOnly, epoch)
     if (revision !== epoch || sessionId !== originalSession) return
-    if (song.refineFailed) $('#fallback').textContent = fallback
+    $('#fallback').textContent=fallbackMessage(song)
     showJob('')
     applySong(song)
     Object.assign(track,song,{ready:true})
@@ -408,7 +420,7 @@ async function generate(checkOnly = false) {
       notice('Station locked. Unlock again to continue.')
       return
     }
-    if (error.refineFailed) $('#fallback').textContent = fallback
+    if (fallbackMessage(error)) $('#fallback').textContent=fallbackMessage(error)
     if (!error.status) {
       pausedJob = track
       $('#checkJob').hidden = false
@@ -589,10 +601,13 @@ function resetStation() {
   started=false
   $('#fallback').textContent = $('#queueStatus').textContent = ''
   changing.clear()
+  sharingPending.clear()
   art.clear()
   views.reset()
   clearCatalog()
   $('#prompt').style.height=''
+  $('#duration').value='dynamic'
+  $('#duration').onchange()
   libraryVersion++
   creditsVersion++
   savedDraft = pausedJob = null
@@ -697,7 +712,14 @@ window.addEventListener('pagehide',()=>{
 window.addEventListener('pageshow', event => { if (event.persisted) restore(true) })
 window.addEventListener('online',revisit)
 
-$('#access').onclick = async () => {
+$('#access').onclick = () => {
+  if (retryLock) lockStation()
+  else if (sessionId) views.confirmExit()
+}
+$('#confirmSignOut').onclick = () => {
+  if ($('#signOut').open && sessionId) lockStation()
+}
+async function lockStation() {
   if (!sessionId && !retryLock) return
   notice('')
   resetStation()
@@ -807,10 +829,7 @@ function showVotes(container,song) {
     votes.dataset.song = song.id
     for (const vote of ['dislike','like']) {
       const button = element('button')
-      const label = vote === 'like' ? 'Like' : 'Dislike'
       button.type = 'button'
-      button.setAttribute('aria-label',label + ' ' + song.title)
-      button.title = label
       button.value = vote
       icon(button,'thumb')
       if (vote === 'dislike') button.querySelector('svg').setAttribute('transform','rotate(180)')
@@ -820,19 +839,36 @@ function showVotes(container,song) {
     container.replaceChildren(votes)
   }
   for (const button of container.querySelectorAll('button')) {
-    button.setAttribute('aria-pressed',String(song.rating === button.value))
+    const selected=song.rating===button.value
+    button.setAttribute('aria-pressed',String(selected))
+    button.title=button.value==='like' ? (selected ? 'Undo like and remove from favorites' : 'Like and save to favorites')
+      : selected ? 'Undo dislike' : 'Dislike'
+    button.setAttribute('aria-label',button.title+' · '+shortTitle(song))
   }
 }
 
 const changing = new Set()
+const sharingPending = new Set()
+function refreshSharing(id) {
+  const item=catalog.get(id)
+  if (!item) return
+  if (active?.id===id) sharing($('#visibility'),item.song)
+  if ($('#songBody').dataset.song===id) sharing($('#links'),item.song)
+}
 async function updateSong(song,path,change) {
   if (changing.has(song.id)) return
   changing.add(song.id)
+  if (path==='/share') {
+    sharingPending.add(song.id)
+    refreshSharing(song.id)
+  }
+  if ($('#songBody').dataset.song===song.id) $('#sheetError').textContent=''
   $('#playerAlert').textContent = ''
   const owner = sessionId, epoch = revision
   try {
     const updated = await ownerRequest(path,{id:song.id,...change})
     if (!updated) return
+    sharingPending.delete(song.id)
     applySong(updated)
     render()
     refreshLibrary()
@@ -856,7 +892,13 @@ async function updateSong(song,path,change) {
       }
     },5000)
     await refreshLibrary()
-  } finally { if (sessionId === owner && epoch === revision) changing.delete(song.id) }
+  } finally {
+    if (sessionId===owner && epoch===revision) {
+      changing.delete(song.id)
+      sharingPending.delete(song.id)
+      refreshSharing(song.id)
+    }
+  }
 }
 
 function promptNote(label,text) {
@@ -870,7 +912,8 @@ function sharing(container,song) {
     delete container.dataset.version
     return container.replaceChildren()
   }
-  const version = song.id + song.public
+  const pending=sharingPending.has(song.id)
+  const version = song.id + song.public + pending
   if (container.dataset.version === version) return
   container.dataset.version = version
   const focused = container.contains(document.activeElement)
@@ -882,41 +925,56 @@ function sharing(container,song) {
   share.title = song.public ? 'Make private' : 'Make public to anyone with the link'
   share.onclick = () => updateSong(song,'/share',{public:!song.public})
   container.replaceChildren(share)
-  if (song.public && !container.classList.contains('visibility')) {
-    const url = location.origin + '/s/' + song.id
-    const copy = element('button','','copy')
-    copy.setAttribute('aria-label','Copy public link for '+song.title)
-    copy.title = 'Copy link'
-    icon(copy,'copy')
-    copy.onclick = async () => {
+  const copy=element('button','','copy')
+  const label='Copy public link for '+shortTitle(song)
+  copy.disabled=pending || !song.public
+  copy.title=pending ? 'Updating visibility' : song.public ? 'Copy link' : 'Unavailable for private songs'
+  copy.setAttribute('aria-label',copy.disabled ? 'Copy link · '+copy.title : label)
+  icon(copy,'copy')
+  container.append(copy)
+  if (!copy.disabled) {
+    let timer
+    copy.onclick=async()=>{
+      const url=location.origin+'/s/'+song.id
+      const valid=()=>copy.isConnected && !copy.disabled && container.dataset.version===version
       try {
         await navigator.clipboard.writeText(url)
+        if (!valid()) return
         copy.setAttribute('aria-label','Copied')
-        copy.title = 'Copied'
+        copy.title='Copied'
         icon(copy,'check')
+        clearTimeout(timer)
+        timer=setTimeout(()=>{
+          if (!valid()) return
+          icon(copy,'copy')
+          copy.title='Copy link'
+          copy.setAttribute('aria-label',label)
+        },1400)
       } catch {
-        const link = element('input')
-        link.readOnly = true
+        if (!valid()) return
+        const link=container.querySelector('input') || element('input')
+        link.readOnly=true
+        link.onblur=()=>link.remove()
+        link.onkeydown=event=>{ if (event.key==='Escape') { event.preventDefault(); copy.focus() } }
         link.setAttribute('aria-label','Public song link')
-        link.value = url
-        copy.replaceWith(link)
+        link.value=url
+        container.append(link)
         link.focus({preventScroll:true})
         link.select()
       }
     }
-    container.append(copy)
   }
   if (focused) share.focus({preventScroll:true})
 }
 
 const catalog = new Map()
 const search = $('#search')
-const selections = () => Object.fromEntries(fields.map(field=>[field,$('#'+field).value]))
+const selections = () => ({genre:$('#genre').value,mood:$('#mood').value,favorites:$('#favorites').checked})
 
 function filterLibrary(rebuild=false) {
   const filters = selections()
   const query = search.value
-  const filtered = Boolean(query.trim() || filters.genre || filters.mood)
+  const filtered = Boolean(query.trim() || filters.genre || filters.mood || filters.favorites)
   let count=0
   for (const {entry,index} of catalog.values()) {
     entry.hidden = !matches(index,query,filters)
@@ -945,21 +1003,26 @@ function filterLibrary(rebuild=false) {
   if (chips.dataset.key !== JSON.stringify(filters)) {
     chips.dataset.key = JSON.stringify(filters)
     chips.replaceChildren()
-    for (const field of fields) if (filters[field]) {
+    for (const field of [...fields,'favorites']) if (filters[field]) {
       const select=$('#'+field)
-      const label=select.selectedOptions[0].textContent
+      const label=field==='favorites' ? 'Favorites' : select.selectedOptions[0].textContent
       const chip=element('button',label)
       chip.setAttribute('aria-label','Remove '+field+' filter '+label)
       const x=element('span')
       icon(x,'close')
       chip.append(x)
-      chip.onclick=()=>{ select.value=''; filterLibrary(); $('#filters').focus() }
+      chip.onclick=()=>{
+        if (field==='favorites') select.checked=false
+        else select.value=''
+        filterLibrary()
+        $('#filters').focus()
+      }
       chips.append(chip)
     }
   }
 }
 
-search.oninput = () => filterLibrary()
+search.oninput = $('#favorites').onchange = () => filterLibrary()
 for (const field of fields) $('#'+field).onchange = () => filterLibrary()
 $('#clearSearch').onclick = () => {
   search.value = ''
@@ -967,12 +1030,14 @@ $('#clearSearch').onclick = () => {
   search.focus({preventScroll:true})
 }
 $('#resetFilters').onclick = () => {
+  $('#favorites').checked=false
   for (const field of fields) $('#'+field).value = ''
   search.value = ''
   filterLibrary(true)
   search.focus({preventScroll:true})
 }
 function clearCatalog() {
+  $('#favorites').checked=false
   catalog.clear()
   search.value = ''
   $('#chips').replaceChildren()
@@ -1087,11 +1152,22 @@ function details(song,tags) {
   if (body.dataset.song!==song.id) {
     body.dataset.song=song.id
     body.innerHTML='<div class="summary"><div id="detailArt"></div><div><h2 id="sheetHeading"></h2><p id="date"></p><p id="cost"></p></div></div>'+
-      '<div class="row"><div id="ratings"></div><div id="links"></div></div><p id="sheetError" role="alert"></p>'
+      '<button class="enqueue">Add to queue</button><div class="row"><div id="ratings"></div><div id="links"></div></div><p id="sheetError" role="alert"></p>'
     $('#sheetHeading').textContent=song.title
+    $('.enqueue').onclick=()=>{
+      const row=catalog.get(song.id).entry
+      const more=row.querySelector('.more')
+      queue.push({...song,ready:true})
+      playFrontOrRender()
+      views.close()
+      $('#added').textContent='Added to queue · '+shortTitle(song)
+      icon(more,'check')
+      clearTimeout(more.feedback)
+      more.feedback=setTimeout(()=>icon(more,'more'),1200)
+    }
     const date=song.createdAt && new Date(song.createdAt)
     $('#date').textContent=timeText(song.seconds)+(date && Number.isFinite(date.getTime()) ? ' · '+date.toLocaleDateString() : '')
-    if (song.refineFailed) body.append(element('p',fallback,'warning'))
+    if (fallbackMessage(song)) body.append(element('p',fallbackMessage(song),'warning'))
     body.append(tagEditor(song,tags),promptNote('Original prompt',song.prompt))
     if (song.refinedPrompt) {
       const refined=element('details')
@@ -1124,24 +1200,14 @@ function libraryEntry(song) {
   const info=element('button','','trackInfo')
   info.append(element('b',shortTitle(song)),element('span','','sound'),element('small',timeText(song.seconds)))
   info.setAttribute('aria-label','Song details for '+shortTitle(song))
-  info.onclick=()=>{
+  const more=element('button','','more')
+  more.setAttribute('aria-label','More actions for '+shortTitle(song))
+  icon(more,'more')
+  info.onclick=more.onclick=()=>{
     details(song,catalog.get(song.id).index.tags)
     views.open(song)
   }
-  const add=element('button','','enqueue')
-  icon(add,'queue')
-  add.setAttribute('aria-label','Queue '+shortTitle(song))
-  let timer
-  add.onclick=()=>{
-    const track={...song,ready:true}
-    queue.push(track)
-    playFrontOrRender()
-    $('#added').textContent=(track===active ? 'Now playing ' : 'Queued ')+shortTitle(song)
-    icon(add,'check')
-    clearTimeout(timer)
-    timer=setTimeout(()=>icon(add,'queue'),1100)
-  }
-  li.append(playNow,info,add,element('div','','visibility'))
+  li.append(playNow,info,more)
   return li
 }
 
@@ -1167,7 +1233,6 @@ function applySong(update,batch=false) {
     playNow.prepend(thumbnail(song))
   }
   entry.querySelector('.sound').textContent=[index.tags.genre[0],index.tags.mood[0]].filter(Boolean).join(' · ')
-  sharing(entry.querySelector('.visibility'),song)
   if (!old) {
     const pane=$('#library')
     const top=pane.scrollTop

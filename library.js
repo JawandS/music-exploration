@@ -100,22 +100,49 @@ export function library(root) {
   }
 }
 
-// Never derive public titles from the owner's words.
-export function titleFor(id) {
-  const colors = ['Amber','Silver','Indigo','Violet','Emerald','Coral','Golden','Ruby']
-  const scenes = ['Horizon','Tide','Echo','Skyline','Dawn','Afterglow','Moon','Drift']
-  return colors[parseInt(id[0],16)%8]+' '+scenes[parseInt(id[1],16)%8]+' · '+id.slice(-4).toUpperCase()
+const normalize = text => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+
+// A rejected name must never discard an otherwise usable composition.
+export function titleFor(prompt,plan,songs) {
+  const used=new Set(songs.map(song=>normalize(shortTitle(song))))
+  const input=normalize(prompt)
+  // An arbitrary quoted phrase (including a dedication or a negative example)
+  // is private. Only a direct naming instruction can authorize a verbatim title.
+  const naming=/^(?:title\s*:|(?:please )?(?:title (?:this|the song|it)|call (?:this song|it))|(?:a |an |write (?:me )?a )?[\p{L} -]{0,36}\b(?:song|tune|track|piece|ballad) (?:titled|called))\s*["“]([^"”]+)["”]/iu
+  const sensitive=/\b(?:do not|don.t|never|avoid|not|private|secret|personal|name[ds]?|inspired by|in the style of|like|diagnosis|address|phone|email)\b/iu
+  const explicit=plan && !sensitive.test(prompt) ? prompt.match(naming)?.[1] : null
+  for (const candidate of [explicit,...(plan?.titles || [])]) {
+    if (typeof candidate!=='string' || candidate.length>72 ||
+        /[\p{C}\p{Zl}\p{Zp}<>@/\\]|\w\.\w{2,}|(?:\d\D*){6}|\b(?:https?|www|password|email|phone|address|private|secret|ignore|instructions?|prompt|generate|compose|lyrics|api key)\b/iu.test(candidate)) continue
+    const title=candidate.trim()
+    const name=normalize(title)
+    if (!name || name===input || used.has(name) || / · [0-9A-F]{4}$/i.test(title)) continue
+    if (candidate!==explicit && (input.includes(name) ||
+        (sensitive.test(prompt) && name.split(' ').some(word=>word.length>=3 && input.split(' ').includes(word))) ||
+        /^(?:amber|silver|indigo|violet|emerald|coral|golden|ruby) (?:horizon|tide|echo|skyline|dawn|afterglow|moon|drift)$/.test(name))) continue
+    if (/^(?:jazz|hip hop|pop|rock|phonk|classical|instrumental|house|ambient|rap|soul|folk|blues|dance|song|untitled)$/.test(name)) continue
+    if (candidate!==explicit && songs.slice(0,6).some(song=>{
+      const first=name.split(' ')[0]
+      return first.length>3 && normalize(shortTitle(song)).split(' ')[0]===first
+    })) continue
+    if (plan?.references?.some(ref=>(' '+name+' ').includes(' '+normalize(ref)+' '))) continue
+    return title
+  }
+  let number=songs.length+1
+  while (used.has('recording '+number)) number++
+  return 'Recording '+number
 }
 
 export function sharedPage(song) {
+  const title=shortTitle(song).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   const base = '/songs/'+song.id
   return Buffer.from(`<!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${shortTitle(song)} · Afterglow</title><link rel="stylesheet" href="/style.css">
+<title>${title} · Afterglow</title><link rel="stylesheet" href="/style.css">
 <body class="shared"><main>
 ${song.cover ? '<img src="'+base+'/cover" alt="">' : ''}
-<h1>${shortTitle(song)}</h1>
+<h1>${title}</h1>
 <audio controls controlslist="nodownload" preload="metadata" src="${base}/audio"></audio>
 <a href="/">Afterglow</a>
 </main></body></html>`)

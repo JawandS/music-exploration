@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { creative } from '../creative.js'
 
 const rewrite = (brief, lyrics='', references=[], hasNamedReferences=references.length>0) =>
-  answer(JSON.stringify({brief,lyrics,references,hasNamedReferences}))
+  answer(JSON.stringify({brief,lyrics,references,hasNamedReferences,lyricMode:lyrics?'supplied':'none'}))
 
 function answer(text, status = 'completed') {
   return Response.json({ status, output: [
@@ -19,7 +19,7 @@ test('refinement preserves exact lyrics and duration context in a bounded reques
     return rewrite('  Soft piano with muted brass on the reprise.  ', '“I sing of rain,\nunder the stars.”')
   })
   const original = 'Soft piano. Lyrics:\n“I sing of rain,\nunder the stars.”'
-  const result = await tools.refine(original, 120)
+  const {brief:result} = await tools.refine(original, 120)
   assert.ok(result.startsWith('Soft piano with muted brass'))
   assert.ok(result.endsWith(original.split('Lyrics:')[1]))
   assert.ok(result.length <= 500)
@@ -31,7 +31,7 @@ test('refinement preserves exact lyrics and duration context in a bounded reques
   const body = JSON.parse(sent.body)
   assert.equal(body.store, false)
   assert.equal(body.model, 'gpt-6.3-astra')
-  assert.equal(body.max_output_tokens, 2048)
+  assert.equal(body.max_output_tokens, 6144)
   assert.deepEqual(body.reasoning, {effort:'low'})
   assert.equal(body.temperature, undefined)
   assert.deepEqual(JSON.parse(body.input), { prompt: original, seconds: 120 })
@@ -134,9 +134,9 @@ test('oversized responses cancel the stream, timeouts abort the provider request
   assert.deepEqual(deadline.mock.calls.map(call => call.arguments[0]),[30000,240000])
 })
 
-test('fail before submission if original lyrics will not fit', async () => {
+test('provider brief can preserve long supplied lyrics beyond the owner input bound', async () => {
   const tools = creative('fixture', async () => rewrite('a'.repeat(100),'b'.repeat(410)))
-  await assert.rejects(tools.refine('b'.repeat(410), 45), failure)
+  assert.equal((await tools.refine('b'.repeat(410),45)).brief.length,520)
 })
 
 test('decoded JPEG bytes must fit the library reservation', async () => {
@@ -150,7 +150,7 @@ test('decoded JPEG bytes must fit the library reservation', async () => {
 test('sparse prompts leave room for several musical decisions in one request', async () => {
   const notes = 'Open with a brushed snare and low bass pulse. Layer tightly voiced horns over the second refrain. Let the brass fade into a quiet piano figure before the final verse returns to the original bass line.'
   const tools = creative('fixture',async()=>rewrite(notes))
-  const brief = await tools.refine('Quiet jazz',200)
+  const {brief} = await tools.refine('Quiet jazz',200)
   assert.ok(brief.endsWith(notes))
   assert.ok(brief.length <= 500)
 })
@@ -159,7 +159,7 @@ test('a standalone rewrite omits names, including at the input limit', async () 
   const original = 'Ambient dub inspired by Copper Harbor. '.padEnd(500,'x')
   const brief = 'Sparse ambient dub, submerged horns over a glacial pulse.'
   const tools = creative('fixture',async()=>rewrite(brief,'',['Copper Harbor']))
-  assert.equal(await tools.refine(original,60),brief)
+  assert.equal((await tools.refine(original,60)).brief,brief)
 })
 
 test('reject echoed names, altered lyrics, ambiguous and invalid briefs', async () => {
@@ -186,17 +186,17 @@ test('refuse lost or expanded lyric blocks', async () => {
   }
   const block='[Verse 1]\nMi cielo gira\n[Chorus]\nAquí sigo'
   const tools=creative('fixture',async()=>rewrite('Ska con metales y ritmo alegre.',block))
-  assert.ok((await tools.refine('Ska. '+block,30)).endsWith(block))
+  assert.ok((await tools.refine('Ska. '+block,30)).brief.endsWith(block))
 })
 
 test('ordinary inspirations need no named source, mixed requests still exclude names',async () => {
   const brief='Dusty dub, slow chords breaking into bright ripples of delay.'
   for (const prompt of ['Dub inspired by the tide','Dub that sounds like a fading memory',
     'Dub in the style of a sleepy parade','Dub inspired by Morning Mist']) {
-    assert.equal(await creative('fixture',async()=>rewrite(brief)).refine(prompt,60),brief)
+    assert.equal((await creative('fixture',async()=>rewrite(brief)).refine(prompt,60)).brief,brief)
   }
   const mixed='Dub inspired by the tide and the album Hidden Coast'
-  assert.equal(await creative('fixture',async()=>rewrite(brief,'',['Hidden Coast'])).refine(mixed,60),brief)
+  assert.equal((await creative('fixture',async()=>rewrite(brief,'',['Hidden Coast'])).refine(mixed,60)).brief,brief)
   for (const answer of [rewrite(brief,'',[],true),rewrite(brief,'',['Hidden Coast'],false),
     rewrite('Hidden-Coast dub with a broken pulse.','',['Hidden Coast'])]) {
     await assert.rejects(creative('fixture',async()=>answer).refine(mixed,60),failure)
@@ -206,7 +206,7 @@ test('ordinary inspirations need no named source, mixed requests still exclude n
 test('descriptive comparisons can survive, quoted title echoes cannot', async () => {
   const image='A brushed drum sounds like a soft summer shower under the reeds.'
   const tools=creative('fixture',async()=>rewrite(image))
-  assert.equal(await tools.refine('Quiet jazz inspired by warm weather',45),image)
+  assert.equal((await tools.refine('Quiet jazz inspired by warm weather',45)).brief,image)
   const echoed=creative('fixture',async()=>rewrite('Bright indigo-loft guitars in a mellow reggae groove.'))
   await assert.rejects(echoed.refine('Reggae inspired by the album Indigo Loft',45),failure)
   await assert.rejects(echoed.refine('Reggae inspired by "Indigo Loft"',45),failure)
@@ -217,5 +217,51 @@ test('inferred lyrics cannot smuggle a named title, explicit originals remain ve
   await assert.rejects(tools.refine('Swing after the album Hidden Coast',15),failure)
   const lyrics='The night sounds like a train'
   const own=creative('fixture',async()=>rewrite('Low brass with a syncopated swing.',lyrics))
-  assert.ok((await own.refine('Swing. Lyrics: '+lyrics,15)).endsWith(lyrics))
+  assert.ok((await own.refine('Swing. Lyrics: '+lyrics,15)).brief.endsWith(lyrics))
+})
+
+const makePlan=changes=>creative('fixture',async()=>answer(JSON.stringify({
+  brief:'Syncopated nylon guitar builds into a handclap break.',hasNamedReferences:false,
+  references:[],lyricMode:'none',lyrics:'',...changes
+})))
+
+test('dynamic time validates exact bounds while manual overrides any output',async()=>{
+  for (const seconds of [150,240,193,149,241,'154',170.2,null,undefined]) {
+    const plan=await makePlan({seconds}).refine('An upbeat acoustic song','dynamic')
+    const valid=[150,240,193].includes(seconds)
+    assert.equal(plan.seconds,valid ? seconds : 180)
+    assert.equal(plan.durationFallback,!valid)
+  }
+  for(const seconds of [3,52,600]) assert.equal((await makePlan({seconds:211}).refine('Guitar',seconds)).seconds,seconds)
+})
+
+test('new vocal lyrics, supplied lines, explicit continuation, reference and instrumental boundaries',async()=>{
+  const lyrics='[Coro]\nEn la plaza sin reloj\nnuestros pasos dan la hora'
+  const vocal=makePlan({lyrics,lyricMode:'original',seconds:210})
+  const result=await vocal.refine('Canta un coro sobre el tiempo en español','dynamic')
+  assert.ok(result.brief.endsWith(lyrics))
+  for(const input of ['Instrumental only','Wordless humming','No vocals','Without lyrics']) {
+    await assert.rejects(vocal.refine(input,20),failure)
+  }
+  for(const input of ['Distant synths','Wordless choir','Instrumental','Cold and misty']) {
+    assert.doesNotMatch((await makePlan({}).refine(input,30)).brief,/Lyrics:/)
+  }
+  const extension=makePlan({lyrics,lyricMode:'extend'})
+  await assert.rejects(extension.refine('Waltz. Lyrics: En la plaza sin reloj',20),failure)
+  assert.ok((await extension.refine('Extend my song. Lyrics: En la plaza sin reloj',20)).brief.endsWith(lyrics))
+  await assert.rejects(makePlan({lyrics:'Hidden Coast in my pocket',lyricMode:'original',hasNamedReferences:true,
+    references:['Hidden Coast']}).refine('Sing about time like Hidden Coast',25),failure)
+  const full='Rain\n'.repeat(720)
+  assert.ok((await makePlan({lyrics:full,lyricMode:'original'}).refine('Sing about rain',240)).brief.endsWith(full))
+  await assert.rejects(makePlan({lyrics:full+'x'.repeat(500),lyricMode:'original'}).refine('Sing about rain',240),failure)
+})
+
+test('only explicit extension requests authorize additions, instrumental sections can coexist with lyrics',async()=>{
+  const extension=makePlan({lyrics:'One\nTwo',lyricMode:'extend'})
+  for(const prompt of ['Write a song using exactly these lines. Lyrics: One','Add reverb. Lyrics: One']){
+    await assert.rejects(extension.refine(prompt,20),failure)
+  }
+  await assert.rejects(makePlan({lyrics:'Instrumental',lyricMode:'supplied'}).refine('Instrumental only',20),failure)
+  const sung=makePlan({lyrics:'One\nTwo',lyricMode:'original'})
+  assert.ok((await sung.refine('Sing a ballad with an instrumental bridge',45)).brief.endsWith('One\nTwo'))
 })

@@ -22,25 +22,47 @@ export function station(env = process.env, request = fetch, shutdown) {
   const readLibrary = accounting(store,key,request)
   const ai = env.OPENAI_API_KEY?.trim() ? creative(env.OPENAI_API_KEY, request) : null
   const failures = new Map()
-  let activeJob, usingOriginal = false, preview, suggestions = [], suggesting = false
+  let activeJob, progress, preview, suggestions = [], suggesting = false
 
   function jobResult(requestId) {
     if (!validId(requestId)) return [400,{error:'Invalid request ID.'}]
-    if (activeJob === requestId) return [202,{requestId,refineFailed:usingOriginal}]
+    if (activeJob === requestId) return [202,progress]
     const song = store.get(requestId)
     if (song) return [200,song]
     return failures.get(requestId) || [409,{error:'Status unknown. Check the library and credits before retrying.'}]
   }
 
-  async function generate({requestId,seconds},prompt,sessionId,refinedPrompt) {
+  function failureFlags() {
+    return {failed:true,refineFailed:progress.refineFailed,...(progress.durationFallback && {durationFallback:true})}
+  }
+
+  function availableTitle(prompt,plan) {
+    // Recheck after refinement. A pending review and an in-flight recording
+    // may have claimed a title while the provider was deciding.
+    const taken=store.list()
+    if (preview?.expires>Date.now()) taken.unshift(preview.plan)
+    if (activeJob && progress.title) taken.unshift(progress)
+    return titleFor(prompt,plan,taken)
+  }
+
+  async function prepare(prompt,mode) {
+    const recent=store.list().slice(0,12).map(song=>song.title)
+    const plan=await ai.refine(prompt,mode,recent)
+    return {brief:plan.brief,title:availableTitle(prompt,plan),seconds:plan.seconds,durationFallback:plan.durationFallback}
+  }
+
+  async function generate({requestId,seconds:mode},prompt,sessionId,plan) {
     try {
       if (shutdown?.aborted || revoked.has(sessionId)) return
-      if (!refinedPrompt && ai) {
-        try { refinedPrompt = await ai.refine(prompt,seconds) }
+      if (!plan && ai) {
+        try { plan = await prepare(prompt,mode) }
         catch { /* Store and surface fallback before submitting the original. */ }
       }
-      usingOriginal = !refinedPrompt
       if (shutdown?.aborted || revoked.has(sessionId)) return
+      const seconds=plan?.seconds ?? (mode==='dynamic' ? 180 : mode)
+      const title=plan?.title || availableTitle(prompt,null)
+      const refinedPrompt=plan?.brief ?? null
+      progress={requestId,title,seconds,refineFailed:!plan,durationFallback:plan ? plan.durationFallback : mode==='dynamic'}
       const description = refinedPrompt || prompt
       let submittedAt
       const result = await compose(description,seconds,key,(url, options) => {
@@ -49,24 +71,24 @@ export function station(env = process.env, request = fetch, shutdown) {
         return request(url,options)
       })
       const {cost} = result
-      const song = {id:requestId, title:titleFor(requestId), createdAt:new Date().toISOString(),
-        prompt, refinedPrompt, refineFailed:usingOriginal, seconds, submittedAt, cost, estimated:false,
+      const song = {id:requestId, title, createdAt:new Date().toISOString(),
+        prompt, refinedPrompt, refineFailed:!plan, durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
         costPending:cost === null, public:false, rating:null, cover:false}
       try {
         await store.record(song,result.audio)
       } catch {
-        failures.set(requestId,[507,{failed:true,refineFailed:usingOriginal,error:'Could not save the recording. Check storage and credits before retrying.'}])
+        failures.set(requestId,[507,{...failureFlags(),error:'Could not save the recording. Check storage and credits before retrying.'}])
         return
       }
       if (ai && !shutdown?.aborted && !revoked.has(sessionId)) {
         // The audio is already playable. Art failures leave the station artwork in place.
-        store.illustrate(requestId,()=>ai.cover(description)).catch(()=>{})
+        store.illustrate(requestId,()=>ai.cover(description.split('\n\nLyrics:')[0])).catch(()=>{})
       }
     } catch (error) {
       const details = error instanceof ProviderError
         ? {error:error.message,code:error.code}
         : {error:'Generation interrupted. Check your credits before trying again.'}
-      failures.set(requestId,[502,{failed:true,refineFailed:usingOriginal,...details}])
+      failures.set(requestId,[502,{...failureFlags(),...details}])
     } finally {
       if (failures.size > 100) failures.delete(failures.keys().next().value)
       activeJob = null
@@ -76,6 +98,7 @@ export function station(env = process.env, request = fetch, shutdown) {
   // Both credentials bind the cookie to this station across redeploys.
   const signingKey = configured ? createHmac('sha256', key).update(password).digest() : null
   const lifetime = 30*24*60*60
+  const rememberedLifetime = 90*24*60*60
   const revoked = new Set()
   const ledger = join(root,'.locks.json')
   function persistLocks(locks) {
@@ -110,7 +133,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     const name = secure ? '__Host-radio' : 'radio-local'
     const setCookie = (value,remember=false) => res.setHeader('Set-Cookie',
       name + '=' + value + '; Path=/; HttpOnly; SameSite=Strict' +
-      (secure ? '; Secure' : '') + (!value ? '; Max-Age=0' : remember ? '; Max-Age='+lifetime : ''))
+      (secure ? '; Secure' : '') + (!value ? '; Max-Age=0' : remember ? '; Max-Age='+rememberedLifetime : ''))
     const sign = id => createHmac('sha256', signingKey).update(origin + '/' + id).digest('hex')
     const cookie = req.headers.cookie?.split(/;\s*/).find(item => item.startsWith(name + '='))
     const match = cookie?.slice(name.length + 1).match(/^(([a-f0-9]{32})(?:\.(\d{13}))?)\.([a-f0-9]{64})$/)
@@ -201,7 +224,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         return fail(401, 'Incorrect station password.')
       }
       const id = randomBytes(16).toString('hex')
-      const payload = id + '.' + (now + lifetime*1000)
+      const payload = id + '.' + (now + (body.remember===false ? lifetime : rememberedLifetime)*1000)
       setCookie(payload + '.' + sign(payload),body.remember !== false)
       return send(200, { session: id })
     }
@@ -250,7 +273,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     if (!prompt || prompt.length > 500) return fail(400, 'Enter 1–500 characters.')
     const {requestId,seconds} = body
     if (req.url !== '/refine' && !validId(requestId)) return fail(400,'Invalid request ID.')
-    if (!Number.isInteger(seconds) || seconds < 3 || seconds > 600) return fail(400,'Choose 3–600 seconds.')
+    if (seconds!=='dynamic' && (!Number.isInteger(seconds) || seconds < 3 || seconds > 600)) return fail(400,'Choose 3–600 seconds.')
     // Optional owner review. Bind the approved brief to the exact input and unlock.
     if (req.url === '/refine') {
       if (!ai) return fail(503,refinementError)
@@ -259,27 +282,28 @@ export function station(env = process.env, request = fetch, shutdown) {
       suggesting = true
       suggestions.push(now)
       try {
-        const brief = await ai.refine(prompt,seconds)
+        const plan = await prepare(prompt,seconds)
         if (revoked.has(id)) return fail(401,'Station locked.')
         const token = randomBytes(16).toString('hex')
-        preview = {token,brief,prompt,seconds,session:id,expires:Date.now()+300000}
-        return send(200,{brief,token})
+        preview = {token,plan,prompt,seconds,session:id,expires:Date.now()+300000}
+        return send(200,{...plan,token})
       } catch { return fail(422,refinementError) }
       finally { suggesting = false }
     }
-    if (activeJob) return activeJob === requestId ? send(202,{requestId}) : fail(409,'Station is composing. Try again later.')
+    if (activeJob) return activeJob === requestId ? send(202,progress) : fail(409,'Station is composing. Try again later.')
     let approved = null
     if (body.preview !== undefined) {
       if (!preview || preview.token !== body.preview || preview.session !== id || preview.expires <= now ||
-          preview.prompt !== prompt || preview.seconds !== seconds) {
+          preview.prompt !== prompt || preview.seconds !== seconds ||
+          (body.resolvedSeconds!==undefined && preview.plan.seconds!==body.resolvedSeconds)) {
         return fail(409,'Check the library and review the request again before submitting.')
       }
-      approved = preview.brief
+      approved = preview.plan
     }
     jobs = jobs.filter(time => time > now - 3600000)
     if (jobs.length >= 12) return fail(429, 'Station limit reached. Try again in an hour.')
     try {
-      if (!store.reserve(requestId,audioLimit(seconds))) {
+      if (!store.reserve(requestId,audioLimit(seconds==='dynamic' ? 240 : seconds))) {
         return fail(409,'Already submitted. Check the library before retrying.')
       }
     } catch {
@@ -287,7 +311,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
     if (approved) preview = null
     jobs.push(now)
-    usingOriginal = false
+    progress={requestId,refineFailed:false,seconds}
     activeJob = requestId
     let timer
     await Promise.race([generate(body,prompt,id,approved),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])

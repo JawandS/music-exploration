@@ -87,7 +87,9 @@ strong svg { color:var(--rust); width:24px }
 #transport { margin-top:12px }
 .row { justify-content:space-between }
 #visibility,#links { width:88px; flex:none; gap:0 }
-#visibility input,#links input { width:44px; border:1px solid var(--rule) }
+#visibility,#links { position:relative }
+#visibility input,#links input { position:absolute; right:0; top:100%; z-index:2; width:min(250px,76vw); background:var(--paper); border:1px solid var(--rule); padding-inline:8px }
+.copy:disabled { opacity:.36 }
 #scrub { font-variant-numeric:tabular-nums; gap:12px }
 #seek { flex:1; min-width:0 }
 .identity { display:flex; align-items:center; flex-wrap:wrap; gap:0 12px }
@@ -106,7 +108,11 @@ strong svg { color:var(--rust); width:24px }
 .composer:focus-within, .search:focus-within { border-color:var(--ink) }
 #prompt { resize:none; flex:1; min-width:0; min-height:48px; max-height:min(144px,28dvh); padding:12px 8px; line-height:24px }
 #prompt::placeholder, input::placeholder { color:var(--muted); opacity:1 }
-#duration { padding:0 8px }
+#duration { padding:0 4px; min-width:0; font-size:.86rem }
+@media(max-width:370px) {
+  #duration { padding:0; font-size:.79rem }
+  #add { padding-inline:12px }
+}
 #custom { padding:4px 8px }
 #seconds { width:88px }
 .balance { padding:4px 8px 0; flex-wrap:wrap; gap:4px; font-size:.8rem }
@@ -128,7 +134,7 @@ ol li div span, .trackInfo > *, #return span:last-child { white-space:nowrap; te
 #chips button { overflow-wrap:anywhere; color:var(--rust) }
 #chips svg { width:16px }
 #libraryStatus { text-align:center; margin-top:32px }
-.track { display:grid; grid-template-columns:52px minmax(0,1fr) 44px 44px; align-items:center; min-height:80px; border-bottom:1px solid var(--line) }
+.track { display:grid; grid-template-columns:52px minmax(0,1fr) 44px; align-items:center; min-height:80px; border-bottom:1px solid var(--line) }
 .thumb { width:44px; aspect-ratio:1; position:relative; display:block; flex:none; overflow:hidden; border-radius:6px }
 .thumb img,.thumb canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
 .playSong { position:relative }
@@ -138,7 +144,10 @@ ol li div span, .trackInfo > *, #return span:last-child { white-space:nowrap; te
 .trackInfo {
   display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; text-align:left; padding:8px 8px 8px 12px; min-width:0;
 }
-.trackInfo b { grid-column:1/-1; font:bold 1.08rem/1.25 var(--serif); letter-spacing:-.02em }
+.more svg { stroke-width:3.5 }
+.trackInfo b {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  white-space:normal; overflow-wrap:anywhere; grid-column:1/-1; font:bold 1.08rem/1.25 var(--serif); letter-spacing:-.02em }
 .trackInfo small { font-variant-numeric:tabular-nums }
 footer { padding-bottom:env(safe-area-inset-bottom); border-top:1px solid var(--line) }
 nav { gap:0 }
@@ -159,9 +168,15 @@ dialog::backdrop { background:#101b1999 }
 #sheetBody { overflow:auto; overscroll-behavior:contain; padding:0 16px 24px }
 #filterBody, #songBody { display:grid; gap:16px }
 #songBody:empty { display:none }
-#filterBody label, .tags label { display:grid; min-width:0; gap:4px; font-size:.88rem }
+#filterBody label:not(.remember), .tags label { display:grid; min-width:0; gap:4px; font-size:.88rem }
 #filterBody select,.tags input { min-width:0; font-size:1rem }
 .summary { gap:12px }
+.summary > div:last-child { min-width:0 }
+#favorites { width:20px }
+#signOut { margin:auto; width:min(90%,320px); padding:24px; gap:24px; border-radius:20px }
+#signOut .row { justify-content:end; gap:24px }
+.enqueue { justify-self:start; text-decoration:underline; text-underline-offset:4px }
+#songBody { gap:8px }
 .summary .thumb { width:80px }
 #songBody > .row { border-block:1px solid var(--line) }
 .tags { display:flex; flex-wrap:wrap; gap:8px 12px }
@@ -171,8 +186,16 @@ dialog::backdrop { background:#101b1999 }
 #songBody p { white-space:pre-wrap; font-size:.91rem }
 #songBody b { display:block; color:var(--ink); margin-bottom:4px }
 summary { line-height:44px }
+#suggest[aria-busy=true] { color:var(--rust); opacity:1 }
+#suggest[aria-busy=true] path { fill:currentColor; fill-opacity:.35; transform-box:fill-box; transform-origin:center }
 @media (prefers-reduced-motion:no-preference) {
-  [aria-busy=true] svg { animation:spin 1.4s linear infinite }
+  #refresh[aria-busy=true] svg { animation:spin 1.4s linear infinite }
+  #suggest[aria-busy=true] path { animation:twinkle 1.5s ease-in-out infinite }
+  #suggest[aria-busy=true] path + path { animation-delay:.24s }
+  @keyframes twinkle {
+    0%, 70%, 100% { transform:scale(.92); fill-opacity:.15 }
+    35% { transform:scale(1.15); fill-opacity:.95 }
+  }
   @keyframes spin { to { transform:rotate(360deg) } }
 }
 @media (max-height:500px) {
@@ -209,4 +232,10 @@ body:has(#wave[data-active]) {
 #wave[data-active] ~ #station :is(#transport,#upnext,.balance,#job,.warning,#notice,#queueStatus,#resume,#playerAlert) {
   background:var(--veil); border-radius:16px;
   box-shadow:0 0 20px 12px var(--veil);
+}
+@media(max-height:680px) and (max-width:360px) {
+  #listen { gap:12px; padding-top:4px }
+  #player { padding-top:4px }
+  #transport { margin-top:8px }
+  #title { font-size:1.24rem }
 }
