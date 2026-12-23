@@ -20,8 +20,14 @@ Use standing authorization for useful local and live listening experiments witho
 
 - For chat follow the [owner client](../orchestrator/SKILL.md). Where a term must survive refinement, set private input `requiredCues` to groups of acceptable phrases, e.g. `[["double time","rapid verse"],["sub bass","808"]]`. Each group needs a match outside lyrics. This lexical check cannot judge negation, meaning or audio. A miss stops before music but refinement can cost money. Do not weaken a failed check just to submit.
 - For implementation test dropped cues, exact lyrics, an instrumental, a backing-only exclusion and a lost response with fixtures. Keep automated tests offline.
+## Run one take
+
+Use the [take runner](take.mjs) from the shared checkout. Pipe the private JSON described in the owner client skill, omitting requestId, to `node --env-file=.env skills/music-generation/take.mjs generate NAME`. Choose one stable lowercase name per approved take. It checks configuration, reserves a private UUID, refines, submits once, follows the job and runs the public recording review. Read the returned samples together. Private recordings skip guest checks.
+
+After any interruption or failure run `node --env-file=.env skills/music-generation/take.mjs status NAME`. It only looks up the original job and repeats the review if public. Never change names to bypass a reservation. Treat unknown spend as unresolved.
+
 ## Review a saved take
 
 Run `node skills/music-generation/review.mjs PUBLIC_UUID EXPECTED_SECONDS` from the shared checkout, or substitute a local MP3 path for a private experiment. The [review script](review.mjs) needs ffmpeg and ffprobe. It checks guest page and byte ranges for public IDs, decodes the recording, checks duration and returns format plus sample offsets in an ignored private folder. It never submits or publishes music. Keep the request UUID for separate status and cost reconciliation. A failed review only warrants a read retry.
 
-Listen to the WAV excerpts at the returned offsets, then check any missed transitions in the full recording. Separate sampled impressions from decode success. Compare vocal force, groove and fatigue. Report one recommendation, verified link, available costs and one useful listening question. Run `node --test skills/music-generation/review.test.mjs skills/orchestrator/song.test.mjs` after tooling changes.
+Listen to the WAV excerpts at the returned offsets, then check any missed transitions in the full recording. Separate sampled impressions from decode success. Compare vocal force, groove and fatigue. Report one recommendation, verified link, available costs and one useful listening question. Run `node --test skills/music-generation/*.test.mjs skills/orchestrator/song.test.mjs` after tooling changes.
