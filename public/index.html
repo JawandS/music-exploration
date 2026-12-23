@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/style.css">
 <header>
   <strong><svg width="30" height="28" viewBox="0 0 30 28" aria-hidden="true"><path d="M2 11v6m6-12v18m7-21v24m7-19v14m6-10v6" stroke="#ffac75" stroke-width="3" stroke-linecap="round"/></svg>Afterglow</strong>
-  <button id="access">Unlock station</button>
+  <button id="access" disabled>Unlock station</button>
 </header>
 <main>
   <section id="player" aria-label="Player">
@@ -29,8 +29,8 @@
     <form id="request">
       <label for="prompt">Request a song</label>
       <p id="mode">Silent demo · Try the queue without generating audio.</p>
-      <textarea id="prompt" maxlength="500" rows="3" required placeholder="A slow midnight drive, soft synths and a soaring chorus…"></textarea>
-      <button class="primary" id="add">Add to queue</button>
+      <textarea id="prompt" disabled maxlength="500" rows="3" required placeholder="A slow midnight drive, soft synths and a soaring chorus…"></textarea>
+      <button class="primary" id="add" disabled>Add to queue</button>
     </form>
     <p id="notice" role="alert"></p>
     <button id="resume" hidden>Resume generation</button>
