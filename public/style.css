@@ -304,10 +304,19 @@ body:has(#wave[data-active]) {
 #cueRow { margin-top:4px }
 #createToggle { gap:4px }
 #createToggle svg { width:20px }
-.queueSleeve { position:relative; flex:none }
-.queueSleeve .playReady { position:absolute; inset:0; background:#101a1990; color:white }
-#listen[data-playing] .playReady { background:transparent }
-#listen[data-playing] .playReady svg { display:none }
+.composer:has(#prompt:focus-visible), .search:has(#search:focus-visible), .writing:has(#description:focus-visible) {
+  outline:2px solid var(--rust); outline-offset:-2px;
+}
+#prompt:focus-visible,#search:focus-visible,#description:focus-visible { outline:none }
+ol li { position:relative; min-height:76px }
+ol li div { grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto 44px; align-items:center }
+ol li div > span,ol li small { grid-column:1/-1 }
+.playReady { background:var(--action); color:var(--on-action); border-radius:24px; padding:0 12px; font-size:.84rem }
+#listen:not([data-playing]) ol li small:has(+ .playReady:not([hidden])) { grid-column:1 }
+#listen:not([data-playing]) .playReady::before { content:""; position:absolute; left:52px; top:calc(50% - 22px); width:44px; height:44px }
+#listen[data-playing] .playReady {
+  position:absolute; left:52px; top:calc(50% - 22px); width:44px; font-size:0; padding:0; background:transparent;
+}
 .playReady:focus-visible { outline:2px solid var(--ink); outline-offset:2px }
 #upnext h2 { font-size:1.2rem }
 #seek,output,#total,#credits,.trackInfo small { font-variant-numeric:tabular-nums }

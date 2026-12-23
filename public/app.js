@@ -165,7 +165,7 @@ function render() {
     }
     li.querySelector(':scope > div > span').textContent = title
     li.querySelector('.playReady').hidden=!track.ready
-    li.querySelector('small').textContent = (track.auto ? 'Auto · ' : track.ready ? '' : queueStatus(track)+' · ') + trackTime(track)
+    li.querySelector('small').textContent = (track.ready ? '' : queueStatus(track)+' · ') + trackTime(track)
     for (const button of li.querySelectorAll('button')) {
       button.setAttribute('aria-label',button.dataset.label + ' ' + title + ', position ' + (index+1))
     }
@@ -248,18 +248,16 @@ function createQueueRow(track) {
       move(target<0 ? rows.length-1 : target)
     }
   }
-  const ready=element('button','', 'playReady')
-  icon(ready,'play')
-  ready.dataset.label='Play'
+  const ready=element('button','Play now','playReady')
+  ready.dataset.label='Play now ·'
   ready.onclick=()=>{
     const index=queue.indexOf(track)
     if (index<0 || !track.ready) return
     queue.splice(index,1)
     advance(track)
   }
-  const sleeve=element('span','','queueSleeve')
-  sleeve.append(thumbnail(track),ready)
-  li.append(handle,sleeve,text,remove)
+  text.append(ready)
+  li.append(handle,thumbnail(track),text,remove)
   return li
 }
 
