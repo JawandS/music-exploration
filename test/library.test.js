@@ -45,7 +45,7 @@ http('private media, range playback, restart, ratings, selective publication and
   const {post,get,list,restart}=await fixture(t,async(url,opts)=>{
     if(url.endsWith('/subscription')) return Response.json({character_count:200,character_limit:1000})
     const body=JSON.parse(opts.body)
-    if(url.endsWith('/responses')) { inputs.push(JSON.parse(body.input)); return answer(body.text ? JSON.stringify({brief:'Amber keys and bright horns over a steady pulse',lyrics:'',references:[]}) : 'bright horns') }
+    if(url.endsWith('/responses')) { inputs.push(JSON.parse(body.input)); return answer(body.text ? JSON.stringify({brief:'Amber keys and bright horns over a steady pulse',lyrics:'',hasNamedReferences:false,references:[]}) : 'bright horns') }
     if(url.endsWith('/generations')) { await wait; return cover() }
     tracks.push(body)
     return audio(127)
@@ -247,7 +247,7 @@ http('review is bound to a single unchanged request without paying twice for ref
   const {post}=await fixture(t,async(url,opts)=>{
     if(url.endsWith('/responses')){
       calls++
-      return answer(JSON.stringify({brief,lyrics:'',references:['Plum Festival']}))
+      return answer(JSON.stringify({brief,lyrics:'',hasNamedReferences:true,references:['Plum Festival']}))
     }
     if(url.endsWith('/generations'))return cover()
     submissions.push(JSON.parse(opts.body).prompt)
@@ -269,4 +269,23 @@ http('review is bound to a single unchanged request without paying twice for ref
   assert.equal((await post('/song',{...job,requestId:randomUUID()})).status,409)
   assert.deepEqual(submissions,[brief])
   assert.equal(calls,1)
+})
+
+http('Generate sends the refined imagery brief to compose with no fallback or retry',async t=>{
+  const prompt='A slow waltz inspired by rain on stone'
+  const brief='Slow waltz with pizzicato strings, soft low piano and a rippling finish.'
+  const music=[]
+  const {post}=await fixture(t,async(url,options)=>{
+    if(url.endsWith('/responses')) return answer(JSON.stringify({hasNamedReferences:false,references:[],brief,lyrics:''}))
+    if(url.endsWith('/generations')) return cover()
+    music.push(JSON.parse(options.body))
+    return audio(10)
+  },{OPENAI_API_KEY:'mock'})
+  const result=await (await post('/song',song({prompt,seconds:60}))).json()
+  assert.equal(result.refineFailed,false)
+  assert.equal(result.prompt,prompt)
+  assert.equal(result.refinedPrompt,brief)
+  assert.equal(music.length,1)
+  assert.equal(music[0].prompt,brief)
+  assert.equal(music[0].music_length_ms,60000)
 })

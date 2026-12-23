@@ -56,34 +56,43 @@ export function creative(key, request = fetch) {
       if (!validPrompt(prompt) || !Number.isInteger(seconds) || seconds < 3 || seconds > 600) throw unavailable()
       const format = {
         type:'json_schema',name:'music_brief',strict:true,
-        schema:{type:'object',additionalProperties:false,required:['brief','references','lyrics'],
-          properties:{brief:{type:'string'},references:{type:'array',items:{type:'string'}},lyrics:{type:'string'}}}
+        schema:{type:'object',additionalProperties:false,required:['hasNamedReferences','references','brief','lyrics'],
+          properties:{hasNamedReferences:{type:'boolean'},references:{type:'array',items:{type:'string'}},
+            brief:{type:'string'},lyrics:{type:'string'}}}
       }
       const raw = await text(
+        'Classify inspiration by meaning. Set hasNamedReferences true only for specific artists, bands or works, ' +
+        'including when mixed with imagery. List their exact names or titles in references. For scenes, emotions, ' +
+        'ordinary comparisons and musical styles alone, use false and an empty array. Descriptive imagery is valid ' +
+        'even when vague. Convey it through musical choices. Interpret obvious spelling errors in musical context. ' +
         'Write a complete standalone original music brief in the request language, under 450 characters. ' +
         'Keep genre, mood, vocal intent, language and ALL contrasting traits. Reconcile opposing ' +
         'traits musically, e.g. downbeat yet energetic can use a moody half-time pulse and rapid subdivisions. Translate inspirations into ' +
         'specific timbres, groove, sonic space, production and an arrangement arc scaled to the exact seconds. ' +
         'Preserve psychedelic and spatial qualities where relevant. Never name artists, works or samples ' +
-        'in brief, copy melodies, supply lyrics or refer to the request. List all referenced names and titles ' +
-        'separately in references. Put only the listener’s own supplied lyric block verbatim including line breaks ' +
+        'in brief, copy melodies, supply lyrics or refer to the request. Put only the listener’s own supplied lyric block verbatim including line breaks ' +
         'in lyrics, including bracketed section tags but omitting a leading Lyrics: label, otherwise an empty string. Leave room for it within 500 characters including a Lyrics: label. ' +
         'If ambiguous, impossible or asking to copy an existing work, return an empty brief.',
         {prompt,seconds}, 4096, format)
       try {
-        const {brief,references,lyrics} = JSON.parse(raw)
+        const {brief,references,lyrics,hasNamedReferences} = JSON.parse(raw)
         if (!validPrompt(brief) || brief.trim().length < 20 || !Array.isArray(references) ||
             typeof lyrics !== 'string' || !prompt.includes(lyrics)) throw unavailable()
         const marked = prompt.match(/(?:\b(?:lyrics|verse|chorus|letra|paroles)\s*:\s*|(?=\[(?:verse|chorus|hook|bridge|lyrics)\b[^\]]*\]))([\s\S]+)/iu)
         if (marked && lyrics.trim() !== marked[1].trim()) throw unavailable()
-        const inspiration = /\b(?:inspired by|in the style of|sounds? like)\b/i
-        if (inspiration.test(prompt) && !references.length) throw unavailable()
+        if (hasNamedReferences !== (references.length > 0)) throw unavailable()
         const result = brief.trim() + (lyrics ? '\n\nLyrics:\n' + lyrics : '')
         const normalize = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
-        const plain = ' ' + normalize(result) + ' '
+        const plain = ' ' + normalize(marked ? brief : result) + ' '
+        // Catch explicit title echoes even if classification missed one.
+        const quoted = [...prompt.matchAll(/(?:inspired by|in the style of|sounds? like|album|song|band)\s+["“]([^"”]+)["”]/giu)]
+          .map(match=>match[1])
+        const titled = [...prompt.matchAll(/\b(?:[Aa]lbum|[Ss]ong|[Bb]and|[Aa]rtist|[Tt]rack)\s+(\p{Lu}[\p{L}\p{N}]+(?:\s+\p{Lu}[\p{L}\p{N}]+)+)/gu)]
+          .map(match=>match[1])
         if (!validPrompt(result) || normalize(brief) === normalize(prompt) ||
-            references.some(name => !normalize(name) || plain.includes(' ' + normalize(name) + ' ')) ||
-            inspiration.test(result)) throw unavailable()
+            (!marked && lyrics && /\b(?:inspired by|in the style of|sounds? like)\b/i.test(lyrics)) ||
+            [...references,...quoted,...titled].some(name => !normalize(name) || plain.includes(' ' + normalize(name) + ' ')) ||
+            (hasNamedReferences && /\b(?:inspired by|in the style of|sounds? like)\b/i.test(brief))) throw unavailable()
         return result
       } catch { throw unavailable() }
     },

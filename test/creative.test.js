@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { creative } from '../creative.js'
 
-const rewrite = (brief, lyrics='', references=[]) => answer(JSON.stringify({brief,lyrics,references}))
+const rewrite = (brief, lyrics='', references=[], hasNamedReferences=references.length>0) =>
+  answer(JSON.stringify({brief,lyrics,references,hasNamedReferences}))
 
 function answer(text, status = 'completed') {
   return Response.json({ status, output: [
@@ -174,10 +175,9 @@ test('reject echoed names, altered lyrics, ambiguous and invalid briefs', async 
   }
 })
 
-test('refuse missing references and lost or expanded lyric blocks', async () => {
+test('refuse lost or expanded lyric blocks', async () => {
   const source = 'Ska inspired by Copper Harbor. Lyrics: Mi cielo gira'
   for (const [prompt,lyrics,refs] of [
-    [source,'Mi cielo gira',[]],
     [source,source,['Copper Harbor']],
     ['Ska. [Verse 1]\nMi cielo gira','',[]]
   ]) {
@@ -187,4 +187,35 @@ test('refuse missing references and lost or expanded lyric blocks', async () => 
   const block='[Verse 1]\nMi cielo gira\n[Chorus]\nAquí sigo'
   const tools=creative('fixture',async()=>rewrite('Ska con metales y ritmo alegre.',block))
   assert.ok((await tools.refine('Ska. '+block,30)).endsWith(block))
+})
+
+test('ordinary inspirations need no named source, mixed requests still exclude names',async () => {
+  const brief='Dusty dub, slow chords breaking into bright ripples of delay.'
+  for (const prompt of ['Dub inspired by the tide','Dub that sounds like a fading memory',
+    'Dub in the style of a sleepy parade','Dub inspired by Morning Mist']) {
+    assert.equal(await creative('fixture',async()=>rewrite(brief)).refine(prompt,60),brief)
+  }
+  const mixed='Dub inspired by the tide and the album Hidden Coast'
+  assert.equal(await creative('fixture',async()=>rewrite(brief,'',['Hidden Coast'])).refine(mixed,60),brief)
+  for (const answer of [rewrite(brief,'',[],true),rewrite(brief,'',['Hidden Coast'],false),
+    rewrite('Hidden-Coast dub with a broken pulse.','',['Hidden Coast'])]) {
+    await assert.rejects(creative('fixture',async()=>answer).refine(mixed,60),failure)
+  }
+})
+
+test('descriptive comparisons can survive, quoted title echoes cannot', async () => {
+  const image='A brushed drum sounds like a soft summer shower under the reeds.'
+  const tools=creative('fixture',async()=>rewrite(image))
+  assert.equal(await tools.refine('Quiet jazz inspired by warm weather',45),image)
+  const echoed=creative('fixture',async()=>rewrite('Bright indigo-loft guitars in a mellow reggae groove.'))
+  await assert.rejects(echoed.refine('Reggae inspired by the album Indigo Loft',45),failure)
+  await assert.rejects(echoed.refine('Reggae inspired by "Indigo Loft"',45),failure)
+})
+
+test('inferred lyrics cannot smuggle a named title, explicit originals remain verbatim',async () => {
+  const tools=creative('fixture',async()=>rewrite('Low brass with a syncopated swing.','Hidden Coast',['Hidden Coast']))
+  await assert.rejects(tools.refine('Swing after the album Hidden Coast',15),failure)
+  const lyrics='The night sounds like a train'
+  const own=creative('fixture',async()=>rewrite('Low brass with a syncopated swing.',lyrics))
+  assert.ok((await own.refine('Swing. Lyrics: '+lyrics,15)).endsWith(lyrics))
 })
