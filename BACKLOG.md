@@ -34,10 +34,6 @@ Pair with R39. Opening the vertical dots or title should show a compact action s
 - Use automatic tags consistently for library rows, sheet, filters and Auto Queue. Preserve old manual values on disk without overriding suggestions. Remove obsolete editing paths. No paid backfill or public tags. This does not remove song builder choices.
 - Check small phones at 320 and 390 with long and missing metadata, previously tagged songs, both themes, guest privacy and stable actions. Review private renders and verify live with no owner edits.
 
-## R41 · Name the station Unheard · Music Dev Agent
-
-Replace Afterglow branding with Unheard in the header, browser titles, public song pages and Media Session metadata. Keep the waveform mark, Paper and Ink styles and existing URLs. No tagline. Preserve historical song titles, title checks, sessions, storage, links, repository and service names. Verify the rendered login, Listen, Library, shared page and media metadata. Batch with UI changes and report live revision.
-
 ## R42 · Give positive ratings a distinct green state · Music Dev Agent
 
 The generic pressed style turns both ratings rust. Scope a filled green selected thumbs-up to ratings on Listen and the Library song sheet. Use a deep green on Paper and lighter mint on Ink. Keep selected thumbs-down rust, unselected ratings neutral outlines, and preserve pressed semantics and undo. Check contrast against moving artwork and both sheet themes, including saved favorites and switching votes. Do not recolor unrelated toggles. Use fixture votes only. Bundle with R40.
@@ -66,15 +62,6 @@ Owner observed a previous title in Up next during a new Sparkle-generated song. 
 - Trace two distinct consecutive requests through Sparkle, Generate, submitted draft, server refinement, title assignment, polling and rendered queue. Check submitting while a new suggestion is pending, earlier track still playing or composing, and multiple queued songs. Keep legitimate previous tracks and Now Playing intact.
 - Each new row must immediately reflect its own submitted idea, with a concise pending label if needed. Replace with its own generated title as soon as known. Keep title, accessible labels, audio and saved recording consistent. Guard stale suggestion, progress, completion and refresh responses by request identity. No duplicate submissions, late overwrites or restoring cleared drafts.
 - Add browser regression coverage with controlled response delays through actual taps, a refresh of the library, reorder and reconnect. Assert the second row never displays the first title and gets the correct title before playback. Use distinct fixtures and existing authorized generation checks without replaying owner jobs. Report observed cause vs preventive coverage, release and verify.
-
-## R47 · High priority · Install Unheard as a progressive web app · Music Dev Agent
-
-Prioritize before remaining feature work, coordinating with R41 and R43. Ship independently if quicker. Primary install origin https://radio.jawand.dev/ on Android Chrome.
-
-- Serve and link a same-origin manifest with stable root id, start URL and scope, Unheard name and short name, standalone display, theme and background colors. Supply crisp 192 and 512 PNG icons, separate maskable artwork with safe margins and Apple touch icon using the waveform mark. Verify correct MIME types, CSP and direct launch to the station, never a private track.
-- Add a discreet Install Unheard action to Settings when the browser offers installation. No popups or player clutter. Handle dismissal and hide when installed. Browser menu installation must work independently of Settings. Respect theme, safe areas, Android Back, keyboard and remembered login. Keep shared links working for guests.
-- Network first. Show a minimal private-data-free offline fallback with Retry for unavailable station navigation. Restrict service worker handling to that purpose. No caching or replay of owner content, session responses, media/range requests, API calls, POSTs or shared pages. No offline generation, downloads or push. Preserve real HTTP failures. New releases should appear on next online launch without forced reload, lost playback, duplicate jobs or stale shell.
-- Review and verify Chromium manifest and installability diagnostics, actual icon rendering, standalone layout at 320/390, offline/reconnect, update behavior, playback and lock/privacy including guest links. Verify exact revision and assets on both hosts, no paid calls. Report Android installation steps and separate physical-device gaps from browser evidence.
 
 ## R48 · Generate a song from a photo · Music Dev Agent
 
