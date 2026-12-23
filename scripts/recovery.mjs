@@ -56,10 +56,12 @@ try {
         store.reserve(requestId,200000)
         await store.record({id:requestId,title:'Song '+posts.length,seconds:20,createdAt:new Date().toISOString(),prompt:'New music'},recording())
         sent.resolve()
+        if (mode==='unknown') return route.abort('connectionreset')
         return route.fulfill({status:202,json:{requestId}})
       }
       if (path.startsWith('/jobs/')) {
         reads.push(path.slice(6))
+        if (mode==='unknown' && reads.length===1) return route.fulfill({status:409,json:{reason:'status_unknown'}})
         if ((mode==='hidden' && reads.length===1) || (mode==='offline' && reads.length<=3)) return route.abort('connectionreset')
         return route.fulfill({json:store.get(path.slice(6))})
       }
@@ -92,6 +94,11 @@ try {
       await page.waitForTimeout(500)
       await hide(false)
       if (mode==='stop') await tap('#stopRadio')
+    }
+    if (mode==='unknown') {
+      await page.waitForSelector('#checkRadio')
+      assert(await page.isHidden('#resumeRadio'))
+      await tap('#checkRadio')
     }
     if (mode==='offline') {
       await page.waitForSelector('#checkRadio')
@@ -159,7 +166,7 @@ try {
     console.log(mode,'passed',posts.length,'POST',reads.length,'GET')
     await page.close()
   }
-  for (const group of [['hidden','paused','active','manual','blocked','startup'],['stop','removed','saved','offline','repeat','exhausted']]) {
+  for (const group of [['hidden','paused','active','manual','blocked','startup'],['stop','removed','saved','offline','repeat','exhausted','unknown']]) {
     await Promise.all(group.map(run))
   }
 } finally {

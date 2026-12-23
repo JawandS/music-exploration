@@ -1,3 +1,5 @@
+// Keep cold SDK imports outside the four-second fixture response window.
+import '@elevenlabs/elevenlabs-js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'

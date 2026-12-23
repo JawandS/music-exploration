@@ -1,3 +1,5 @@
+// Keep cold SDK imports outside the four-second fixture response window.
+import '@elevenlabs/elevenlabs-js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -177,7 +179,10 @@ test('stop, takeover, pause, lock, disconnect, expiry or abandonment during refi
     else if(reason==='expiry') tick(91*86400000)
     else await radio({action:reason})
     resolve(new Response(null,{status:503}))
-    assert.equal((await pending).status,409)
+    const result=await pending
+    assert.equal(result.status,409)
+    assert.equal(result.data.reason,'radio_cancelled')
+    assert.equal(result.data.stage,'refinement')
     assert.equal(calls.audio.length,0)
     assert.equal(calls.covers,0)
   })
@@ -211,7 +216,9 @@ test('known exhausted balance prevents refinement and composition',async t=>{
   await radio({action:'start'})
   const first=plan({mood:''})
   const {data}=await radio(first)
-  assert.equal((await post('/song',song(radioId,first.turn,data.prompt))).status,429)
+  const refused=await post('/song',song(radioId,first.turn,data.prompt))
+  assert.equal(refused.status,429)
+  assert.equal(refused.data.reason,'budget')
   assert.equal(calls.refines,0)
   assert.equal(calls.audio.length,0)
 })
@@ -259,4 +266,61 @@ test('job polling extends an initial composition only while the session is live'
     assert.equal((await pending).status,expired?409:200)
     assert.equal(calls.audio.length,expired?0:1)
   })
+})
+
+test('an expired playback grant at balance is recoverable only by a fresh selection',async t=>{
+  const {radio,radioId,post,provider,tick,calls,add}=await fixture(t)
+  const id=await add()
+  const sample=position=>({id,position})
+  const gate=Promise.withResolvers(),entered=Promise.withResolvers()
+  const balance=provider.balance
+  provider.balance=()=>{ entered.resolve();return gate.promise }
+  await radio({action:'start',playback:sample(0)})
+  tick(3000)
+  const first=plan({playback:sample(3)})
+  const {data}=await radio(first)
+  const original=song(radioId,first.turn,data.prompt)
+  const pending=post('/song',original)
+  await entered.promise
+  tick(16000)
+  gate.resolve(balance())
+  const denied=await pending
+  assert.equal(denied.status,409)
+  assert.equal(denied.data.reason,'radio_cancelled')
+  assert.equal(denied.data.stage,'balance')
+  assert.deepEqual((await post('/jobs/'+first.turn)).data,denied.data)
+  assert.equal((await post('/song',original)).status,409)
+  assert.equal(calls.audio.length,0)
+  assert.equal(calls.refines,0)
+  const fresh=randomUUID()
+  await radio({radioId:fresh,action:'start',playback:sample(19)})
+  assert.equal((await radio(plan({radioId:fresh,playback:sample(19)}))).status,409)
+  tick(3000)
+  const next=plan({radioId:fresh,playback:sample(22)})
+  const approved=await radio(next)
+  provider.balance=balance
+  assert.equal((await post('/song',song(fresh,next.turn,approved.data.prompt))).status,200)
+  assert.equal(calls.audio.length,1)
+})
+
+test('unknown, busy and failed provider work are never diagnosed as cancelled before dispatch',async t=>{
+  const {radio,radioId,post,provider,calls}=await fixture(t)
+  const missing=await post('/jobs/'+randomUUID())
+  assert.equal(missing.data.reason,'status_unknown')
+  const gate=Promise.withResolvers(),entered=Promise.withResolvers()
+  provider.music=()=>{ entered.resolve();return gate.promise }
+  await radio({action:'start'})
+  const first=plan()
+  const {data}=await radio(first)
+  const pending=post('/song',song(radioId,first.turn,data.prompt))
+  await entered.promise
+  const busy=await post('/song',{requestId:randomUUID(),prompt:'Manual',seconds:15})
+  assert.equal(busy.data.reason,'busy')
+  await radio({action:'pause'})
+  gate.resolve(new Response(null,{status:503}))
+  const result=await pending
+  assert.equal(result.status,502)
+  assert.equal(result.data.reason,'provider')
+  assert.equal(result.data.stage,'music')
+  assert.equal(calls.audio.length,1)
 })

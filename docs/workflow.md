@@ -92,5 +92,6 @@ node scripts/sparkle.mjs
 ```
 
 The journey prints a private temporary directory containing viewport PNGs. Compare both themes, especially 320 and 390 pixels, against the prior release. Verify the radio transport, direct Create song sheet, aligned Settings rows, Library, navigation focus, keyboard and ready queue action. The recovery test interrupts startup, playback and submitted jobs. Check that status reads use the same ID and do not submit music again. A simulated visibility change cannot establish whether a physical speaker remains audible.
+Run `node scripts/interrupt.mjs` to gate planning, balance, refinement and dispatch on loopback. It checks that cancellation retains the mood and requires an explicit restart, while a submitted song completes once. The server returns a fixed reason and stage for interrupted work. Never infer a canceled submission from a timeout or response size alone.
 
 Follow [phone review](ui-review.md) for the independent walkthrough and reviewer record. Commit the candidate and send its SHA, fixture frames, verdict and device gaps to the orchestrator. Under the planning hold after the final fetch run `python3 scripts/review_ui.py check origin/main HEAD` from the clean candidate before merging its PR. Recheck any changed candidate. Verify both deployed hosts with existing recordings and check the served revision.
