@@ -5,7 +5,7 @@ A personal music player for one listener on a phone. For now calibrate taste one
 ## The listening experience
 
 - Open directly to the player. Create one song or play saved music. Never simulate playback.
-- Current instructions outweigh history. Favorites and dislikes are private and reversible. Creation indicates curiosity. Offer ideas on demand even with no history.
+- Current instructions outrank explicit feedback, which outranks listening patterns. Learn privately across sessions from intentional replays, deliberate skips and optional one-tap feedback. Use broad local time of day only with enough evidence. Preserve discovery across styles and vocal deliveries. Creating a song or letting autoplay run does not imply approval. Offer ideas even with no history.
 - Keep Up next visible and secondary. Manual choices take priority. Show each pending request through readiness or recovery. Keep one obvious way to resume the intended recording without paying again.
 - Only an explicit Generate can commission one song. Never generate ahead. Tapping the idle cover starts a saved favorite or another likely match. Auto queue uses saved tracks only, yields to manual choices and can be switched off beside Up next.
 
@@ -29,4 +29,4 @@ Use the sanitized input photo as the private cover when provided. Otherwise gene
 
 Start with one-handed Android Chrome and installed PWA use, then desktop. Keep Paper and Ink typography, common controls, consistent back navigation and predictable touch targets. Prefer familiar icons and short labels over instructions. Preserve listening through navigation, app switching, screen lock and updates. Review complete phone journeys privately before the owner sees the release.
 
-Minimize time from Generate to the first audible music without sacrificing musical intent, audio fidelity or playback continuity. Include refinement and delivery. Measure this time, silence between songs, response to steering, obvious next actions and recovery without repeat spend. Report device limitations. Keep observations private. No passive history, external catalog search, accounts platform, public broadcast or social network.
+Minimize time from Generate to the first audible music without sacrificing musical intent, audio fidelity or playback continuity. Include refinement and delivery. Measure this time, silence between songs, response to steering, obvious next actions and recovery without repeat spend. Report device limitations. Keep observations private. Judge learning by voluntary replays, fewer early skips, positive ratings and sustained listening to discoveries. Keep only bounded, resettable musical preference summaries. No raw listening timeline, external catalog search, accounts platform, public broadcast or social network.
