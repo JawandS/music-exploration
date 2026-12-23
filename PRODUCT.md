@@ -5,9 +5,9 @@ A personal music player for one listener on a phone. For now calibrate taste one
 ## The listening experience
 
 - Open directly to the player. Create one song or play saved music. Never simulate playback.
-- Current instructions outrank explicit feedback, which outranks listening patterns. Learn privately across sessions from intentional replays, deliberate skips and optional one-tap feedback. Use broad local time of day only with enough evidence. Preserve discovery across styles and vocal deliveries. Creating a song or letting autoplay run does not imply approval. Offer ideas even with no history.
+- Current instructions outrank explicit feedback, which outranks listening patterns. Learn privately across sessions from intentional replays, deliberate skips and optional one-tap feedback. Offer optional feedback as queued tracks play. Learn separate preferences for broad local times of day, revisit familiar tracks, and let recent answers outweigh older ones. Keep global defaults for sparse evidence. Preserve discovery across styles and vocal deliveries. Creating a song or letting autoplay run does not imply approval. Offer ideas even with no history.
 - Keep Up next visible and secondary. Manual choices take priority. Show each pending request through readiness or recovery. Keep one obvious way to resume the intended recording without paying again.
-- Only an explicit Generate tap or direct owner request to generate a song in chat can commission one song. Never generate ahead. Tapping the idle cover starts a saved favorite or another likely match. Auto queue uses saved tracks only, yields to manual choices and can be switched off beside Up next.
+- Generate commissions one song. The owner may explicitly request a set of experiments in chat or start a finite listening quiz. Never generate on app open, playback, auto queue or feedback alone. Tapping the idle cover starts a saved favorite or another likely match. Auto queue uses saved tracks only, yields to manual choices and can be switched off beside Up next.
 
 ## Where actions belong
 
