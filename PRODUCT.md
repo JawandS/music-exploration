@@ -17,3 +17,5 @@ No catalog search, continuous public broadcast, social network, accounts platfor
 ## Owner direction · December 2026
 
 Save generated songs in a private library. Let the owner choose which recordings to share. Make duration and credit use visible. Use OpenAI to refine requests, illustrate songs and suggest the next idea from prior creations. The owner controls what is generated. Borrow WhatMatches.me Paper and Ink styling while the station develops its own visual identity.
+
+Start discovery before the first request. Offer a small range of different musical starting points, then use explicit likes and dislikes to guide the next suggestions. Treat a creation as evidence of curiosity, not necessarily approval. Keep ratings private and reversible. Favor quality for writing and cover art while keeping the player responsive.
