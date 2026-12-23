@@ -33,3 +33,7 @@ Keep touch targets stable as content changes, especially when adding songs from 
 Design for one-handed phone use first, with desktop support secondary. Help the owner rediscover and queue saved songs by the sound or request they remember, even when they forget the generated title.
 
 Prefer familiar icons for common actions across the station. Keep visible words where the meaning or current state would otherwise be unclear.
+
+## Mobile design direction
+
+Afterglow has two destinations. Listen keeps the current song, request and queue together. Library is one tap away and keeps the listener's place. Use Paper and Ink, with artwork and audio carrying the character. Show fewer controls at once, keep frequent actions within reach and reveal secondary details on demand. The owner reviews the finished live experience. Keep mobile screenshots private.

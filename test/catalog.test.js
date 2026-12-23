@@ -22,3 +22,11 @@ test('private overrides can be empty, removed, or used for search',()=>{
     assert.throws(()=>cleanTags({genre:value,mood:[]}))
   }
 })
+
+import {shortTitle} from '../public/ui.js'
+test('presentation hides only the generated suffix and retains the original title',()=>{
+  const song={title:'Ruby Echo · 4FA0'}
+  assert.equal(shortTitle(song),'Ruby Echo')
+  assert.equal(song.title,'Ruby Echo · 4FA0')
+  assert.equal(shortTitle({title:'Side A · Blue Moon'}),'Side A · Blue Moon')
+})

@@ -1,11 +1,19 @@
 ---
 name: design-ui
-description: Explore interaction and visual direction for listening, requests and playback.
+description: Design and check a listening experience on real rendered screens.
 ---
-Lead with the audible outcome. Balance curiosity with clear status. Give one action visual priority. Remove details without a job and simplify even secondary views. Use familiar controls, stable positions, consistent type and spacing. Reveal complexity progressively. Preserve momentum, easy exits, undo and recovery. Personalize only from useful signals with sane defaults. Aim for calm delight without urgency. Make loading responsive with honest fallbacks.
+## Principles
 
-Iterate directly on the live preview for approved changes. When the owner requests alternatives, compare two or three private interactive alternatives using the same plausible requests. Try contrasting music-specific ideas such as a tuning dial versus a printed running order. Show phone and desktop, empty, waiting, playing, personalized where relevant and failed states. Check touch, keyboard, contrast and reduced motion. Share private browser links with a recommendation and tradeoffs. Keep mockups outside deploys.
+Start with listening. Sketch the whole 390px screen and the next tap, then check 320px before widening. Give each view one purpose and one clear primary action. Ask of every element “What would the listener lose if we removed this?” Remove before adding. Let music and artwork provide character.
 
-When a preview is chosen, reference it in approved work. Retire temporary redesign flags, old UI and review entry together after approval. Preserve safety controls.
+Use familiar icons with accessible names, generous targets and visible focus. Keep words for ambiguous actions and states. Cut repeated copy and provider mechanics. Reveal secondary choices and details on demand. Keep controls, focus, drafts and scroll stable through updates. Preserve playback through navigation.
 
-Start with the one-handed phone layout at 390 and 320 pixels, then check desktop. Use consistent icons for familiar actions, including a circular arrow for library refresh. Keep text for ambiguous choices and states. Give icon buttons accessible names, visible keyboard focus and at least 44-pixel touch targets. Verify loading, errors and asynchronous updates leave tapped controls in place.
+Show waiting where the action happened. Keep progress honest and recovery reachable. Preserve privacy, prevent accidental repeat spending and make it easy to back out.
+
+## Review
+
+Judge complete rendered screens with realistic titles, costs, missing art, empty and busy lists, delays and failures. Inspect both themes on small and large phones and desktop. Measure what fits and what moves. Try touch, keyboard, reduced motion, contrast, background return and interrupted playback. Correct problems and inspect the result again.
+
+## Station practice
+
+Read PRODUCT.md and the approved backlog for current layout decisions. Iterate on the live preview within approved scope. Keep mockups, fixture screens and screenshots private and outside deployments. When asked for alternatives, compare private interactive versions with the same plausible requests and explain tradeoffs. Retire obsolete previews and flags after approval. Keep access and spending safeguards.
