@@ -36,7 +36,7 @@ Prefer familiar icons for common actions across the station. Keep visible words 
 
 ## Mobile design direction
 
-One radio screen with a cover-led player and one field to start or steer the music. Library lives under Settings. Keep advanced creation optional. Use Paper and Ink and review rendered mobile screens privately.
+Unheard opens on one radio screen. The mood field starts or steers a station. Create song opens a separate single-step composer. Settings and Library are secondary pages with consistent back navigation and uninterrupted playback. Use one visual hierarchy and shared controls throughout Paper and Ink. Review complete phone journeys privately.
 
 Default to Dynamic 1:30–4:00. Favor shorter arrangements when the idea fits. Honor explicit duration controls.
 
