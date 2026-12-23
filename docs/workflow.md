@@ -1,6 +1,6 @@
 # Fast preview workflow
 
-Use Node 24. Run `npm test` without keys, then `npm start` and open http://localhost:3000 (check PORT). No dependency install, database or local provider secrets required. One Railway preview instance serves the UI and proxies music generation. A browser session owns the queue. Refresh or redeployment can lose state. Keep the service single-instance until continuity matters.
+Use Node 24 and install dependencies with `npm ci`. Run `npm test` without keys, then `npm start` and open http://localhost:3000 (check PORT). The silent demo needs no database or credentials. Only `npm start` loads an optional local `.env`. Existing environment variables take precedence. Keep credentials out of Git. Tests use mock providers. One Railway preview instance serves the UI and proxies music generation. A browser session owns the queue. Refresh or redeployment can lose state. Keep the service single-instance until continuity matters.
 
 ## Handoff
 
