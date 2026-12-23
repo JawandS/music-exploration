@@ -2,6 +2,12 @@
 name: music-generation
 description: Translate listener feedback into a brief, review an ElevenLabs integration or evaluate an authorized recording.
 ---
+## Feedback loop
+
+For each new round of song feedback in chat, record the reaction and generate one follow-up without asking for confirmation. Act on the most useful change while retaining what worked. Combine comments about multiple songs into one take. Respect pauses, spending limits, requests for discussion only and explicit timing. A product bug, app rating or unrelated comment alone never initiates a take.
+
+Use one stable take name per feedback round. On a repeated message, handoff or resumed session, recover the existing request by name before considering a new submission. Lead with the verified listening link and one change to listen for. Let ordinary reactions drive the next iteration without requiring a questionnaire.
+
 ## Choose the next experiment
 
 - Before a take, read the latest private listener notes and active profile in the shared checkout under `private/earlab/` when available. Update the notes after feedback with the track, accepted traits, fatigue point and one open question. Distinguish repeat favorites from occasional variety. A saved brief describes intent. Only listening establishes what came through. Never infer a vote, genre ban or permanent preference from one reaction.
