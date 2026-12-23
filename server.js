@@ -96,7 +96,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
   }
 
-  async function generate({requestId,seconds:mode,slot,public:visibility},prompt,choices,sessionId,plan,photo) {
+  async function generate({requestId,seconds:mode,slot,public:visibility,enhance},prompt,choices,sessionId,plan,photo) {
     const live = () => !shutdown?.aborted && !revoked.has(sessionId)
     // Only the provider boundary can establish that music was never sent.
     let stage='permission', submittedAt, refinement
@@ -107,9 +107,9 @@ export function station(env = process.env, request = fetch, shutdown) {
       if (!live()) return interrupted()
       // Load local SDK code alongside refinement. No provider work is
       // scheduled until the request has passed the checks below.
-      if (ai && !plan) import('@elevenlabs/elevenlabs-js').catch(()=>{})
+      if (enhance && ai && !plan) import('@elevenlabs/elevenlabs-js').catch(()=>{})
       stage='refinement'
-      if (!plan && ai) {
+      if (enhance && !plan && ai) {
         try { plan = await prepare(prompt,mode,choices,photo,slot) }
         catch (error) {
           const reason=refinementReason(error)
@@ -126,8 +126,9 @@ export function station(env = process.env, request = fetch, shutdown) {
       const seconds=plan?.seconds ?? (mode==='dynamic' ? 180 : mode)
       const title=plan?.title || availableTitle(prompt,null)
       const refinedPrompt=plan?.brief ?? null
-      progress={requestId,title,seconds,refineFailed:!plan,...(refinement && {refinement}),durationFallback:plan ? plan.durationFallback : mode==='dynamic'}
-      const description = refinedPrompt || withDirection(choices,prompt)
+      const refineFailed=enhance && !plan
+      progress={requestId,title,seconds,refineFailed,...(refinement && {refinement}),durationFallback:plan ? plan.durationFallback : mode==='dynamic'}
+      const description = enhance ? refinedPrompt || withDirection(choices,prompt) : prompt
       stage='dispatch'
       const result = await compose(description,seconds,key,(url, options) => {
         if (!live()) throw new Error()
@@ -139,7 +140,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       const {cost} = result
       const song = {id:requestId, title, createdAt:new Date().toISOString(),
         ...(choices && {choices,submittedPrompt:description}),
-        prompt, refinedPrompt, refineFailed:!plan,...(refinement && {refinement}), durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
+        prompt, refinedPrompt, refineFailed, ...(!enhance && {enhance:false}),...(refinement && {refinement}), durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
         costPending:cost === null, public:visibility, rating:null, cover:false}
       try {
         await store.record(song,result.audio,photo && Buffer.from(photo.split(',')[1],'base64'))
@@ -149,7 +150,8 @@ export function station(env = process.env, request = fetch, shutdown) {
       }
       if (!photo && ai && live()) {
         // The audio is already playable. Art failures retain the local sleeve.
-        const art = choices ? description.slice(0,lyricBlock(description)?.index).trim() : description.split('\n\nLyrics:')[0]
+        const art = !enhance ? description.slice(0,lyricBlock(description)?.index).trim().slice(0,500) || 'An abstract sleeve for a vocal recording'
+          : choices ? description.slice(0,lyricBlock(description)?.index).trim() : description.split('\n\nLyrics:')[0]
         store.illustrate(requestId,()=>ai.cover(choices && art.length>500 ? direction(choices) : art)).catch(()=>console.warn('Illustration unavailable'))
       }
     } catch (error) {
@@ -229,7 +231,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       const path = req.url.split('?')[0]
       if (path === '/session') {
         const id = session()
-        return send(200, { session:id, configured, openai:Boolean(id && ai) })
+        return send(200, { session:id, configured, openai:Boolean(id && ai), ...(id && {directBrief:true}) })
       }
       if (path === '/health') {
         const health = {revision:env.RAILWAY_GIT_COMMIT_SHA || 'local',configured}
@@ -407,15 +409,25 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(502,'Suggestion unavailable. Enter your own request.') }
       finally { suggesting = false }
     }
-    const {public:visibility=true}=body ?? {}
+    const {public:visibility=true,enhance=true,requestId,seconds,slot}=body ?? {}
+    if (typeof enhance!=='boolean') return fail(400,'Check the enhancement setting.')
     if (typeof visibility !== 'boolean') return fail(400,'Check song visibility.')
     if (body?.prompt !== undefined && typeof body.prompt !== 'string') return fail(400,'Check your song description.')
     const prompt = body?.prompt?.trim() || ''
     let choices
-    try { choices = readChoices(body?.choices,prompt) }
-    catch (error) { return fail(400,error.message) }
-    if ((!prompt && !choices && body?.photo===undefined) || prompt.length > 500) return fail(400,'Enter 1–500 characters or choose a song trait.')
-    const {requestId,seconds} = body
+    if (!enhance) {
+      if (req.url!=='/song' || seconds==='dynamic' ||
+          ['choices','photo','preview','resolvedSeconds'].some(field=>Object.hasOwn(body,field))) {
+        return fail(400,'Use a finished text brief with a fixed duration and no preview or additional inputs.')
+      }
+      if (!prompt || prompt.length>4100) return fail(400,'Enter a finished brief of 1–4100 characters.')
+      if (slot!==undefined && !['morning','afternoon','evening','night'].includes(slot)) return fail(400,'Check the listening period.')
+      if (body.progressive!==undefined && typeof body.progressive!=='boolean') return fail(400,'Check the streaming setting.')
+    } else {
+      try { choices = readChoices(body?.choices,prompt) }
+      catch (error) { return fail(400,error.message) }
+      if ((!prompt && !choices && body?.photo===undefined) || prompt.length > 500) return fail(400,'Enter 1–500 characters or choose a song trait.')
+    }
     if (req.url !== '/refine' && !validId(requestId)) return fail(400,'Invalid request ID.')
     if (seconds!=='dynamic' && (!Number.isInteger(seconds) || seconds < 3 || seconds > 600)) return fail(400,'Choose 3–600 seconds.')
     let photo,photoId
@@ -475,7 +487,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     measured=clock ? {requestId,owner:id,clock} : null
     if (body.progressive===true) feed=progressive(id,clock)
     let timer
-    await Promise.race([...(feed ? [feed.ready] : []),generate({requestId,seconds,slot:body.slot,public:visibility},prompt,choices,id,approved,photo),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
+    await Promise.race([...(feed ? [feed.ready] : []),generate({requestId,seconds,slot,public:visibility,enhance},prompt,choices,id,approved,photo),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
     clearTimeout(timer)
     timing(res,clock)
     try { return send(...jobResult(requestId)) }

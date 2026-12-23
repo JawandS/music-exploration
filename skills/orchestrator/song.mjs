@@ -44,13 +44,20 @@ export async function ownerAPI(password) {
   async function check() {
     const {data,status}=await call('/session')
     requireValue(status===200 && data.session===login.data.session,'Session check failed')
-    return {configured:data.configured,refinement:data.openai}
+    return {configured:data.configured,refinement:data.openai,directBrief:data.directBrief===true}
   }
-  async function generate({requestId,prompt='',seconds='dynamic',choices,slot=period(),public:visibility,requiredCues=[]}) {
+  async function generate(job) {
+    const {requestId,prompt='',seconds='dynamic',choices,slot=period(),public:visibility,requiredCues=[],enhance=true}=job
+    requireValue(typeof enhance==='boolean','Invalid enhancement flag')
+    if(!enhance) {
+      requireValue(!['choices','photo','preview','resolvedSeconds'].some(key=>Object.hasOwn(job,key)),
+        'Invalid direct brief options')
+      requireValue(Number.isInteger(seconds),'Direct briefs require fixed seconds')
+    }
     requireValue(validId(requestId),'Provide a stable request UUID')
-    requireValue(typeof prompt==='string' && prompt.trim().length<=500,'Invalid prompt')
+    requireValue(typeof prompt==='string' && prompt.trim().length<=(enhance?500:4100),'Invalid prompt')
     const sound=readChoices(choices,prompt)
-    requireValue(prompt.trim() || sound,'Empty song request')
+    requireValue(prompt.trim() || sound,'Invalid empty song request')
     requireValue(seconds==='dynamic'||(Number.isInteger(seconds)&&seconds>=3&&seconds<=600),'Invalid duration')
     requireValue(['morning','afternoon','evening','night'].includes(slot),'Invalid time period')
     requireValue(visibility===undefined || typeof visibility==='boolean','Invalid visibility')
@@ -61,18 +68,26 @@ export async function ownerAPI(password) {
     const prior=await status(requestId)
     if (prior.state!=='unknown' || prior.status!==409) return prior
     const input={prompt:prompt.trim(),seconds,choices:sound,slot,public:visibility}
-    const plan=await call('/refine',input)
-    const {token,brief,seconds:resolvedSeconds,durationFallback}=plan.data
-    requireValue(plan.status===200 && token && typeof brief==='string' && brief.trim() && !durationFallback &&
-      Number.isInteger(resolvedSeconds) && (seconds==='dynamic'?resolvedSeconds>=90 && resolvedSeconds<=240:seconds===resolvedSeconds),
-      'Refinement failed. No music submitted.')
+    let brief=input.prompt,submission
+    if(enhance){
+      const plan=await call('/refine',input)
+      const {token,seconds:resolvedSeconds,durationFallback}=plan.data
+      brief=plan.data.brief
+      requireValue(plan.status===200 && token && typeof brief==='string' && brief.trim() && !durationFallback &&
+        Number.isInteger(resolvedSeconds) && (seconds==='dynamic'?resolvedSeconds>=90 && resolvedSeconds<=240:seconds===resolvedSeconds),
+        'Refinement failed. No music submitted.')
+      submission={...input,requestId,preview:token,resolvedSeconds}
+    } else {
+      requireValue((await check()).directBrief,'Direct brief unavailable. No music submitted.')
+      submission={requestId,prompt:brief,seconds,slot,public:visibility,enhance:false}
+    }
     const direction=' '+normalize(brief.split(/^\s*lyrics\s*:/im,1)[0])+' '
     requiredCues.forEach((group,index)=>requireValue(
       group.some(term=>direction.includes(' '+normalize(term)+' ')),
       'Missing cue group '+(index+1)+'. No music submitted.'))
     // Server binds preview to this session and exact inputs, and reserves the UUID on disk.
     try {
-      return summary(requestId,await call('/song',{...input,requestId,preview:token,resolvedSeconds}))
+      return summary(requestId,await call('/song',submission))
     } catch {
       return {requestId,state:'unknown'}
     }
