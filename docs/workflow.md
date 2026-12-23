@@ -64,3 +64,9 @@ Pending requests remain in Up next until the first item is playable. Reordering 
 ## Phone review
 
 Inspect both themes at 390×844, 320×640, 430×932 and a desktop width. Use disposable fixture recordings. Compare the tapped queue button coordinates across repeated adds, visibility changes and refresh. Play from Library, open a song by its title, and return through the small player. Listen and Library share one audio element. Verify independent scroll and draft restoration. Drag Up next by the handle or focus it and use the arrow keys. Check sheet dismissal by swipe, Escape and Back. Simulate slow jobs and a lost response with the keyboard open. Confirm one submission and status checks against the original job. Keep screenshots outside Git.
+
+## Installing Unheard
+
+Open https://radio.jawand.dev/ in Android Chrome and choose Install app or Add to Home screen from the browser menu. When Chrome offers installation, station Settings also shows Install Unheard. Launch opens the station root. Installation on another hostname uses separate browser storage. The worker only supplies Retry when a station navigation fails to reach the network. It does not store a shell, songs or requests. Normal launches fetch the current release without reloading a playing tab.
+
+To compare screen-off audio privately, play a saved recording for 30 seconds with the screen locked. Repeat at the same point and volume on the same device and output route from https://radio.jawand.dev/?audio-check. In that tab tapping a Library cover opens the same recording directly in the browser player. This leaves the station and its temporary queue. Use the normal root URL to return. Do not share the media URL. Report sound, return position and any interruptions for each player separately.

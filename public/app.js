@@ -52,6 +52,7 @@ try {
 } catch {}
 function updateThemeButton() {
   const dark = theme.dataset.mode ? theme.dataset.mode==='dark' : systemDark.matches
+  $('meta[name=theme-color]').content=dark ? '#1b1b1a' : '#fbf8ef'
   const button = $('#theme')
   icon(button,dark ? 'sun' : 'moon')
   button.setAttribute('aria-label',dark ? 'Switch to light mode' : 'Switch to dark mode')
@@ -503,7 +504,7 @@ function updateMedia() {
   if (key === metadataKey) return
   metadataKey = key
   if (window.MediaMetadata) media.metadata = song ? new MediaMetadata({
-    title:shortTitle(song),artist:'Afterglow',
+    title:shortTitle(song),artist:'Unheard',
     artwork:song.cover ? [{src:location.origin+'/songs/'+song.id+'/cover',type:'image/jpeg'}] : []
   }) : null
   const seek = seconds => {
@@ -565,10 +566,9 @@ function setMode(id, ai = false) {
   checking = false
   $('#gate').hidden = Boolean(id)
   $('#station').hidden = !id
-  $('#access').hidden = !id
+  $('#gear').hidden = !id
+  $('#retryLock').hidden = true
   $('#access').disabled = false
-  icon($('#access'),$('#access').dataset.icon)
-  $('#access').setAttribute('aria-label','Lock station')
   $('#login').hidden = Boolean(id) || !configured
   $('#gateMessage').textContent = configured === null ? 'Refresh to check station access.' : configured
     ? ''
@@ -712,7 +712,7 @@ window.addEventListener('pagehide',()=>{
 window.addEventListener('pageshow', event => { if (event.persisted) restore(true) })
 window.addEventListener('online',revisit)
 
-$('#access').onclick = () => {
+$('#retryLock').onclick = $('#access').onclick = () => {
   if (retryLock) lockStation()
   else if (sessionId) views.confirmExit()
 }
@@ -733,10 +733,7 @@ async function lockStation() {
   } catch {
     retryLock = true
     $('#gateMessage').textContent = 'Station lock incomplete.'
-    $('#access').hidden = false
-    $('#access').textContent = 'Retry lock'
-    $('#access').setAttribute('aria-label','Retry lock')
-    $('#access').disabled = false
+    $('#retryLock').hidden = false
     notice('Lock not confirmed. Retry before leaving this browser.')
   }
 }
@@ -1196,7 +1193,12 @@ function libraryEntry(song) {
   const playNow=element('button','','playSong')
   icon(playNow,'play')
   playNow.setAttribute('aria-label','Play '+shortTitle(song))
-  playNow.onclick=()=>advance({...song,ready:true})
+  // Opt-in device comparison. Use Chrome's player in this tab with the same
+  // authenticated media endpoint. No publishing, upload or persisted setting.
+  playNow.onclick=()=>{
+    if (location.search==='?audio-check') location.assign('/songs/'+song.id+'/audio')
+    else advance({...song,ready:true})
+  }
   const info=element('button','','trackInfo')
   info.append(element('b',shortTitle(song)),element('span','','sound'),element('small',timeText(song.seconds)))
   info.setAttribute('aria-label','Song details for '+shortTitle(song))

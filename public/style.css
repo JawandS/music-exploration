@@ -239,3 +239,5 @@ body:has(#wave[data-active]) {
   #transport { margin-top:8px }
   #title { font-size:1.24rem }
 }
+#settings { padding:12px 20px max(20px,env(safe-area-inset-bottom)); overflow:auto }
+#settings > button { justify-content:start; min-height:56px; border-top:1px solid var(--line) }
