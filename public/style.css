@@ -91,9 +91,8 @@ strong svg { color:var(--rust); width:24px }
 #visibility input,#links input { width:44px; border:1px solid var(--rule) }
 #scrub { font-variant-numeric:tabular-nums; gap:12px }
 #seek { flex:1; min-width:0 }
-.controls { justify-content:center; gap:clamp(8px,4vw,24px) }
-#vote, #vote .votes { display:contents }
-#vote button[value=like] { order:1 }
+.controls { justify-content:center; gap:12px }
+#vote { margin-inline-end:16px }
 #play { width:60px; height:60px; border-radius:50% }
 #play svg { width:28px; height:28px }
 [data-shape=play], [data-shape=pause], [data-shape=skip] { fill:currentColor }
