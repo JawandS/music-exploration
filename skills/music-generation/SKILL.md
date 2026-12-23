@@ -16,6 +16,8 @@ Use text for fast iteration. For timing or repeated arrangement misses, evaluate
 
 ## Verify one handoff
 
+Use standing authorization for useful local and live listening experiments without repeated approval. Separate private comparisons from the one recommended song. Keep lyrics, model, length and format fixed where possible. Compare the same time points and actual hook returns. Record changes in voice or groove that complicate attribution. Stop once the question is answered. Explicit spend limits or pauses override this.
+
 - For chat follow the [owner client](../orchestrator/SKILL.md). Where a term must survive refinement, set private input `requiredCues` to groups of acceptable phrases, e.g. `[["double time","rapid verse"],["sub bass","808"]]`. Each group needs a match outside lyrics. This lexical check cannot judge negation, meaning or audio. A miss stops before music but refinement can cost money. Do not weaken a failed check just to submit.
-- For implementation test dropped cues, exact lyrics, an instrumental, a backing-only exclusion and a lost response with fixtures. Do not spend the listener's reserved generation on QA.
-- On authorized delivery verify the saved recording and intended access. Compare opening, middle and return for voice, groove and fatigue when audio is available. Distinguish sampled listening from full playback and transport checks. Report the link, evidence, costs and one useful listening question. Wait for feedback before another take.
+- For implementation test dropped cues, exact lyrics, an instrumental, a backing-only exclusion and a lost response with fixtures. Keep automated tests offline.
+- On authorized delivery verify the saved recording and intended access. Compare opening, middle and return for voice, groove and fatigue when audio is available. Distinguish sampled listening from full playback and transport checks. Report the link, evidence, costs and one useful listening question. Present one recommendation at a time.
