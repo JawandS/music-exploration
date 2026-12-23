@@ -53,3 +53,5 @@ Confirm explicit sign-out before interrupting the station. Remember this browser
 Keep Up next visible but secondary. Automatically manage the mix after Play. The current mood outranks historical taste. Thumbs rate recordings, skips and conversational adjustments steer this session. Manual choices take priority. The saved-only mix remains free of generation charges.
 
 Make song creation approachable without production knowledge. Let the listener describe a song, build it with plain-language choices, or combine both. Preserve their choices through prompt refinement and music submission.
+
+Unheard should launch from the phone home screen as a standalone radio. Prioritize Android Chrome, quiet installation through Settings and uninterrupted listening across updates.
