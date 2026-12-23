@@ -1,0 +1,96 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { station } from '../server.js'
+
+const password = 'not-a-real-password'
+const config = { RADIO_PASSWORD:password, ELEVENLABS_API_KEY:'fake', RAILWAY_GIT_COMMIT_SHA:'abc' }
+const audio = () => new Response('audio',{headers:{'content-type':'audio/mpeg'}})
+
+async function setup(t, provider, env = config) {
+  const server = station(env, provider)
+  const [handler] = server.listeners('request')
+  const send = async (url, data, token = '') => {
+    const chunks = data ? [Buffer.from(JSON.stringify(data))] : []
+    const req = Object.assign(chunks, {url, method:data ? 'POST' : 'GET',
+      headers:{'content-type':'application/json', authorization:'Bearer '+token}})
+    const headers = new Headers()
+    let response, status
+    await handler(req,{
+      setHeader: (key,value) => headers.set(key,value),
+      writeHead(code,values) {
+        status = code
+        for (const [key,value] of Object.entries(values)) headers.set(key,value)
+      },
+      end(body) { response = new Response(body,{status,headers}) }
+    })
+    return response
+  }
+  const post = send
+  const login = async () => (await (await post('/unlock',{password})).json()).token
+  return {send,post,login}
+}
+
+test('demo serves static files but cannot spend credits', async t => {
+  const {send,post} = await setup(t, assert.fail, {})
+  for (const path of ['/','/app.js','/style.css']) assert.equal((await send(path)).status,200)
+  assert.equal((await send('/server.js')).status,404)
+  assert.equal((await post('/unlock',{password})).status,503)
+  assert.equal((await post('/song',{prompt:'rain'})).status,503)
+})
+
+test('access checks and rotation happen before generation', async t => {
+  let called = 0
+  const {send,post,login} = await setup(t, () => {called++})
+  assert.deepEqual(await (await send('/health')).json(),{configured:true,revision:'abc'})
+  assert.equal((await post('/unlock',{password:'bad'})).status,401)
+  const first = await login()
+  const current = await login()
+  for (const token of ['',first]) assert.equal((await post('/song',{prompt:'sun'},token)).status,401)
+  for (const prompt of [' ','a'.repeat(501)]) assert.equal((await post('/song',{prompt},current)).status,400)
+  assert.equal(called,0)
+})
+
+test('serialized jobs, provider error privacy, recovery and hourly bound', async t => {
+  let finish, started
+  const ready = new Promise(resolve => {started=resolve})
+  const prompts = []
+  const {post,login} = await setup(t, (url,options) => {
+    assert.equal(url,'https://api.elevenlabs.io/v1/music')
+    assert.equal(options.headers['xi-api-key'],'fake')
+    const body = JSON.parse(options.body)
+    assert.equal(body.music_length_ms,30000)
+    prompts.push(body.prompt)
+    if (prompts.length === 1) {
+      started()
+      return new Promise(resolve => {finish=resolve})
+    }
+    return audio()
+  })
+  const token = await login()
+  const song = prompt => post('/song',{prompt},token)
+  const first = song('rain')
+  await ready
+  assert.equal((await song('blocked')).status,409)
+  finish(new Response('sensitive error',{status:403}))
+  const failed = await first
+  assert.equal(failed.status,502)
+  assert.doesNotMatch(await failed.text(),/sensitive/)
+  for (let i=0;i<11;i++) assert.equal(await (await song('track '+i)).text(),'audio')
+  assert.deepEqual(prompts.slice(0,3),['rain','track 0','track 1'])
+  assert.equal((await song('extra')).status,429)
+  assert.equal(prompts.length,12)
+})
+
+test('real HTTP request and audio response', {skip: !process.env.CI}, async t => {
+  const server = station(config,audio)
+  await new Promise((resolve,reject) => server.once('error',reject).listen(0,'127.0.0.1',resolve))
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + server.address().port
+  const headers = { 'Content-Type':'application/json' }
+  const login = await fetch(base+'/unlock',{method:'POST', headers, body:JSON.stringify({password})})
+  headers.Authorization = 'Bearer ' + (await login.json()).token
+  const song = await fetch(base+'/song',{method:'POST', headers, body:JSON.stringify({prompt:'jazz'})})
+  assert.equal(song.status,200)
+  assert.equal(song.headers.get('content-type'),'audio/mpeg')
+  assert.equal(await song.text(),'audio')
+})

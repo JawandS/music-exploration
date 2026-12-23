@@ -1,0 +1,10 @@
+.env*
+node_modules/
+private/
+experiments/
+mockups/
+*.log
+*.mp3
+*.wav
+*.dat
+coverage/
