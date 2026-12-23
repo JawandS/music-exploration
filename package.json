@@ -11,6 +11,7 @@
     "test": "node --check public/app.js && node --test"
   },
   "dependencies": {
-    "@elevenlabs/elevenlabs-js": "^2.86.0"
+    "@elevenlabs/elevenlabs-js": "^2.86.0",
+    "jpeg-js": "0.4.4"
   }
 }

@@ -1,5 +1,7 @@
 // Only fixed icon paths belong in this table. Song text always uses textContent.
 const paths = {
+  camera:'M3 6h4l2-3h6l2 3h4v14H3zM16 13a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
+  mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-3 0h6',
   gear:'M9 3l.5-1h5l.5 2 2 1 2-.5 2.5 4-1.5 2v3l1.5 2-2.5 4-2-.5-2 1-.5 2h-5L9 20l-2-1-2 .5-2.5-4 1.5-2v-3l-1.5-2 2.5-4 2 .5 2-1zM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
   moon:'M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z',
   sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
@@ -9,7 +11,7 @@ const paths = {
   play:'M6 4l13 8-13 8z', pause:'M6 4h4v16H6zM14 4h4v16h-4z',
   skip:'M5 5l11 7-11 7zM19 5v14',
   spark:'M10 4q1 9 8 9-7 1-8 9-1-8-8-9 7 0 8-9',
-  more:'M5 12h.1M12 12h.1M19 12h.1',
+  more:'M12 5v.1M12 12v.1M12 19v.1',
   search:'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14m5 12 6 6',
   filters:'M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z',
   refresh:'M20 10a8 8 0 1 0-.5 6M20 4v6h-6',
@@ -37,10 +39,10 @@ export function setupViews() {
     if (previous===next) return
     positions.set(previous,previous.scrollTop)
     previous.hidden = true
-    $(previous.id+'Tab').removeAttribute('aria-current')
+
     previous = next
     next.hidden = false
-    $(next.id+'Tab').setAttribute('aria-current','page')
+
     next.scrollTop = positions.get(next) || 0
     const focus = next.lastFocus
     if (focus?.isConnected && focus.getClientRects().length) focus.focus({preventScroll:true})
@@ -58,6 +60,7 @@ export function setupViews() {
 
   const settings=$('settings')
   $('gear').onclick=()=>{
+    $('libraryTab').hidden=!$('library').hidden
     history.pushState({settings:true},'')
     settings.showModal()
   }
@@ -69,6 +72,7 @@ export function setupViews() {
   settings.oncancel=e=>{e.preventDefault();closeSettings()}
   settings.onclick=e=>{if(e.target===settings) closeSettings()}
   $('settingsClose').onclick=()=>closeSettings()
+  $('libraryTab').onclick=()=>{closeSettings();switchTo(panes[1])}
   const signOut=$('signOut')
   function confirmExit() {
     if (signOut.open) return
@@ -89,17 +93,20 @@ export function setupViews() {
 
   const sheet = $('sheet')
   let opener
-  function open(song) {
+  function open(song,building=false) {
     opener = document.activeElement
-    $('filterBody').hidden = Boolean(song)
-    sheet.setAttribute('aria-labelledby',song ? 'sheetHeading' : 'filterHeading')
+    $('buildBody').hidden = $('buildActions').hidden = !building
+    $('filterBody').hidden = building || Boolean(song)
+    sheet.setAttribute('aria-labelledby',building ? 'buildHeading' : song ? 'sheetHeading' : 'filterHeading')
     history.pushState({sheet:true},'')
     sheet.showModal()
     $('sheetBody').scrollTop=0
   }
   function close(back=false) {
     if (!sheet.open) return
+    if (!$('buildBody').hidden) sheet.dispatchEvent(new Event('dismissbuild'))
     sheet.close()
+    $('buildActions').hidden = $('buildBody').hidden = true
     $('songBody').replaceChildren()
     delete $('songBody').dataset.song
     if (!back && history.state?.sheet) history.back()
@@ -130,4 +137,50 @@ export function setupViews() {
     }
     switchTo(panes[0])
   }}
+}
+
+// Local, opt-in output troubleshooting. The media clock cannot tell us whether
+// a phone speaker is audible. Record transitions only, never titles or URLs.
+export function playbackLog(audio) {
+  const button=document.getElementById('traceToggle')
+  const output=document.getElementById('traceOutput')
+  const panel=document.getElementById('tracePanel')
+  let controller
+  const entries=[]
+  function record(event) {
+    const state=audio.error ? 'error '+audio.error.code : audio.ended ? 'ended' : audio.paused ? 'paused' : 'running'
+    const visibility=document.hidden ? 'hidden' : 'visible'
+    const time=new Date().toTimeString().slice(0,8)
+    entries.push(time+' '+event.type+' '+visibility+' '+state+' '+audio.currentTime.toFixed(1)+'s ready='+audio.readyState+
+      (audio.muted ? ' muted' : ''))
+    if (entries.length>80) entries.shift()
+    output.textContent=entries.join('\n')
+    output.scrollTop=output.scrollHeight
+  }
+  function reset() {
+    controller?.abort()
+    controller=null
+    entries.length=0
+    output.textContent=''
+    button.textContent='Start log'
+  }
+  button.onclick=()=>{
+    if (controller) return reset()
+    controller=new AbortController()
+    const signal=controller.signal
+    button.textContent='Stop and clear'
+    for (const [target,events] of [
+      [audio,'play playing pause waiting stalled volumechange error ended emptied seeking seeked'],
+      [document,'visibilitychange freeze resume'],[window,'focus blur pageshow']]) {
+      for (const type of events.split(' ')) target.addEventListener(type,record,{signal})
+    }
+    for (const id of ['play','toggle']) {
+      document.getElementById(id).addEventListener('click',event=>{
+        if (event.isTrusted) record({type:audio.paused?'tap-play':'tap-pause'})
+      },{capture:true,signal})
+    }
+    panel.addEventListener('toggle',()=>{if(panel.open) record({type:'check'})},{signal})
+    record({type:'start'})
+  }
+  return ()=>{reset();panel.open=false}
 }

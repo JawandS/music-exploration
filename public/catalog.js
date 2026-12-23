@@ -5,24 +5,6 @@ export function words(text) {
     .replace(/[^\p{L}\p{N}]+/gu,' ').trim()
 }
 
-export function cleanTags(tags) {
-  if (tags === null) return null
-  const result = {}
-  for (const field of fields) {
-    const list = tags?.[field]
-    if (!Array.isArray(list) || list.length>8) throw new Error('Use up to eight tags per field.')
-    const values = new Map()
-    for (const value of list) {
-      if (typeof value !== 'string' || !words(value) || value.length>32 || /[,\p{C}]/u.test(value)) {
-        throw new Error('Use tags of 1–32 characters separated by commas.')
-      }
-      values.set(words(value),value.trim())
-    }
-    result[field] = [...values.values()]
-  }
-  return result
-}
-
 // Infer only terms present in the request or brief. Never guess from titles.
 const terms = {
   genre:['Ambient','Bluegrass','Blues','Bossa nova','Breakbeat','Classical','Country','Disco',
@@ -38,11 +20,11 @@ const terms = {
 const vocabulary = Object.fromEntries(fields.map(field=>[field,terms[field].map(label=>[label,words(label)])]))
 
 export function indexSong(song) {
-  const source = [song.prompt,song.refinedPrompt].filter(Boolean)
+  const source = [song.prompt,song.submittedPrompt || song.refinedPrompt].filter(Boolean)
   const description = words(source.map(value=>value.split(/\blyrics\s*:|\[(?:verse|chorus)\b/i)[0]).join(' '))
     .replace(/\b(?:hiphop|lofi|rnb)\b/g,word=>({hiphop:'hip hop',lofi:'lo fi',rnb:'r b'})[word])
-  const tags = song.tags ?? {}
-  if (!song.tags) for (const field of fields) {
+  const tags = {}
+  for (const field of fields) {
     tags[field] = vocabulary[field].filter(([,key])=>{
       const at = (' '+description+' ').indexOf(' '+key+' ')
       return at>=0 && !/\b(?:no|not|without|avoid|exclude|less)$/.test(description.slice(0,at).trim())

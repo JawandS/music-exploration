@@ -226,9 +226,9 @@ const makePlan=changes=>creative('fixture',async()=>answer(JSON.stringify({
 })))
 
 test('dynamic time validates exact bounds while manual overrides any output',async()=>{
-  for (const seconds of [150,240,193,149,241,'154',170.2,null,undefined]) {
+  for (const seconds of [90,150,240,193,149,89,241,'154',170.2,null,undefined]) {
     const plan=await makePlan({seconds}).refine('An upbeat acoustic song','dynamic')
-    const valid=[150,240,193].includes(seconds)
+    const valid=[90,150,240,193,149].includes(seconds)
     assert.equal(plan.seconds,valid ? seconds : 180)
     assert.equal(plan.durationFallback,!valid)
   }
@@ -264,4 +264,34 @@ test('only explicit extension requests authorize additions, instrumental section
   await assert.rejects(makePlan({lyrics:'Instrumental',lyricMode:'supplied'}).refine('Instrumental only',20),failure)
   const sung=makePlan({lyrics:'One\nTwo',lyricMode:'original'})
   assert.ok((await sung.refine('Sing a ballad with an instrumental bridge',45)).brief.endsWith('One\nTwo'))
+})
+
+test('selected dimensions reject direct reversals while allowing contrasting musical details',async()=>{
+  for (const [choices,brief] of [
+    [{bass:'light'},'A heavy bass powers each verse.'],
+    [{pace:'medium'},'Use a very fast tempo and snappy drums.'],
+    [{energy:'intense'},'Low-energy strings and delicate piano.'],
+    [{voice:'instrumental'},'Female vocals float above hand percussion.'],
+    [{voice:'instrumental'},'A large choir echoes the bridge.']
+  ]) await assert.rejects(makePlan({brief}).refine('',90,[],choices),failure)
+  const brief='A slow pulse with fast snare patterns and booming bass, no vocals.'
+  const plan=await makePlan({brief}).refine('',90,[],{bass:'heavy',pace:'slow',energy:'intense',voice:'instrumental'})
+  assert.ok(plan.brief.endsWith(brief))
+})
+
+test('reserve the full builder direction and lyrics without truncation at the provider limit',async()=>{
+  const choices={bass:'balanced',energy:'steady',pace:'medium',voice:'sung',mood:'a'.repeat(50),style:'b'.repeat(50)}
+  const tune=lyrics=>makePlan({lyrics,lyricMode:'original'}).refine('Sing a lullaby',180,[],choices)
+  const {brief}=await tune('X')
+  const full='x'.repeat(4100-brief.length+1)
+  const plan=await tune(full)
+  assert.equal(plan.brief.length,4100)
+  assert.ok(plan.brief.endsWith(full))
+  await assert.rejects(tune(full+'!'),failure)
+})
+
+test('sung and rap directions reject reversed vocal delivery even with valid lyrics',async()=>{
+  for(const [voice,brief] of [['sung','Rapped verses with a fast hip hop beat.'],['rap','Sung verses over a mellow beat.']]) {
+    await assert.rejects(makePlan({brief,lyricMode:'original',lyrics:'Every penny in the sink'}).refine('',30,[],{voice}),failure)
+  }
 })

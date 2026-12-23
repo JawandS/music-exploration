@@ -1,15 +1,19 @@
-import { cleanTags } from './public/catalog.js'
+import { dictation } from './dictation.js'
+import { cleanPhoto } from './photo.js'
+import { createRadio } from './radio.js'
+import { direction, lyricBlock, readChoices, withDirection } from './public/choices.js'
 import { accounting } from './billing.js'
 import { library, sharedPage, titleFor, validId } from './library.js'
 import { audioLimit, compose, ProviderError, balance } from './music.js'
 import { creative } from './creative.js'
 import { createServer } from 'node:http'
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 
+const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
 const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
-const assets = new Map(['index.html', 'style.css', 'app.js','art.js','catalog.js','ui.js','install.js','sw.js'].map(name => [
+const assets = new Map(['index.html', 'style.css', 'app.js','art.js','catalog.js','ui.js','build.js','mix.js','choices.js','radio.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
@@ -26,8 +30,10 @@ export function station(env = process.env, request = fetch, shutdown) {
   const store = library(root)
   const readLibrary = accounting(store,key,request)
   const ai = env.OPENAI_API_KEY?.trim() ? creative(env.OPENAI_API_KEY, request) : null
+  const radio = createRadio(store,ai)
   const failures = new Map()
-  let activeJob, progress, preview, suggestions = [], suggesting = false
+  let recordings=[], microphone
+  let activeJob, progress, preview, suggestions = [], suggesting = false, processingPhoto = false
 
   function jobResult(requestId) {
     if (!validId(requestId)) return [400,{error:'Invalid request ID.'}]
@@ -50,33 +56,51 @@ export function station(env = process.env, request = fetch, shutdown) {
     return titleFor(prompt,plan,taken)
   }
 
-  async function prepare(prompt,mode) {
+  async function prepare(prompt,mode,choices,photo) {
     const recent=store.list().slice(0,12).map(song=>song.title)
-    const plan=await ai.refine(prompt,mode,recent)
-    return {brief:plan.brief,title:availableTitle(prompt,plan),seconds:plan.seconds,durationFallback:plan.durationFallback}
+    const plan=await ai.refine(prompt,mode,recent,choices,photo)
+    const title=availableTitle([prompt,direction(choices)].filter(Boolean).join(' '),plan)
+    return {brief:plan.brief,title,seconds:plan.seconds,durationFallback:plan.durationFallback}
   }
 
-  async function generate({requestId,seconds:mode},prompt,sessionId,plan) {
+  async function generate({requestId,seconds:mode},prompt,choices,sessionId,plan,permission,photo) {
+    const live = () => !shutdown?.aborted && !revoked.has(sessionId) && (!permission || permission())
+    const interrupted = () => failures.set(requestId,[409,{failed:true,error:'Radio stopped. No music submitted.'}])
     try {
-      if (shutdown?.aborted || revoked.has(sessionId)) return
-      if (!plan && ai) {
-        try { plan = await prepare(prompt,mode) }
-        catch { /* Store and surface fallback before submitting the original. */ }
+      if (!live()) return interrupted()
+      if (permission) {
+        const account=await balance(key,request)
+        if (!live()) return interrupted()
+        if (account && account.used>=account.limit) {
+          failures.set(requestId,[429,{failed:true,error:'No ElevenLabs credits remaining.'}])
+          return
+        }
       }
-      if (shutdown?.aborted || revoked.has(sessionId)) return
+      if (!plan && ai) {
+        try { plan = await prepare(prompt,mode,choices,photo) }
+        catch {
+          // A visual request cannot safely fall back to text alone.
+          if (photo) {
+            failures.set(requestId,[422,{failed:true,error:photoError}])
+            return
+          }
+        }
+      }
+      if (!live()) return interrupted()
       const seconds=plan?.seconds ?? (mode==='dynamic' ? 180 : mode)
       const title=plan?.title || availableTitle(prompt,null)
       const refinedPrompt=plan?.brief ?? null
       progress={requestId,title,seconds,refineFailed:!plan,durationFallback:plan ? plan.durationFallback : mode==='dynamic'}
-      const description = refinedPrompt || prompt
+      const description = refinedPrompt || withDirection(choices,prompt)
       let submittedAt
       const result = await compose(description,seconds,key,(url, options) => {
-        if (shutdown?.aborted || revoked.has(sessionId)) throw new Error()
+        if (!live()) throw new Error()
         submittedAt = Date.now()
         return request(url,options)
       })
       const {cost} = result
       const song = {id:requestId, title, createdAt:new Date().toISOString(),
+        ...(choices && {choices,submittedPrompt:description}),
         prompt, refinedPrompt, refineFailed:!plan, durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
         costPending:cost === null, public:false, rating:null, cover:false}
       try {
@@ -85,9 +109,10 @@ export function station(env = process.env, request = fetch, shutdown) {
         failures.set(requestId,[507,{...failureFlags(),error:'Could not save the recording. Check storage and credits before retrying.'}])
         return
       }
-      if (ai && !shutdown?.aborted && !revoked.has(sessionId)) {
+      if (ai && live()) {
         // The audio is already playable. Art failures leave the station artwork in place.
-        store.illustrate(requestId,()=>ai.cover(description.split('\n\nLyrics:')[0])).catch(()=>{})
+        const art = choices ? description.slice(0,lyricBlock(description)?.index).trim() : description.split('\n\nLyrics:')[0]
+        store.illustrate(requestId,()=>ai.cover(choices && art.length>500 ? direction(choices) : art)).catch(()=>{})
       }
     } catch (error) {
       const details = error instanceof ProviderError
@@ -121,7 +146,7 @@ export function station(env = process.env, request = fetch, shutdown) {
   }
   let attempts = [], jobs = []
   return createServer({ requestTimeout: 10000 }, async (req, res) => {
-    res.setHeader('Content-Security-Policy', "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('Referrer-Policy', 'no-referrer')
@@ -185,11 +210,14 @@ export function station(env = process.env, request = fetch, shutdown) {
           const account = await balance(key,request)
           return send(200,{remaining:account ? Math.max(0,account.limit-account.used) : null})
         }
-        if (path.startsWith('/jobs/')) return send(...jobResult(path.slice(6)))
+        if (path.startsWith('/jobs/')) {
+          radio.poll(session(),path.slice(6))
+          return send(...jobResult(path.slice(6)))
+        }
       } catch { return fail(503,'Library unavailable.') }
       return fail(404,'Not found')
     }
-    if (req.method !== 'POST' || !['/unlock', '/lock', '/song', '/share', '/rate', '/tags', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
+    if (req.method !== 'POST' || !['/unlock', '/lock', '/transcribe', '/radio', '/song', '/share', '/rate', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
     if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
     if (req.url === '/lock') {
       const id = session()
@@ -199,6 +227,8 @@ export function station(env = process.env, request = fetch, shutdown) {
         try { persistLocks(state) }
         catch { return fail(503,'Could not confirm the lock. Retry before leaving.') }
         revoked.add(id)
+        radio.lock(id)
+        if (microphone?.owner===id) microphone.controller.abort()
       }
       if (preview?.session === id) preview = null
       setCookie('')
@@ -206,13 +236,16 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
     if (!configured) return fail(503, 'Station setup incomplete. Check Railway variables.')
     if (req.headers['content-type'] !== 'application/json') return fail(415, 'Expected JSON')
+    const authorizedUpload = session() && req.headers['x-radio-session']===session()
+    const maxBody = !authorizedUpload ? 8192 : req.url==='/transcribe' ? 2670000 :
+      ['/refine','/song'].includes(req.url) ? 1060000 : 8192
     let body
     try {
       let length = 0
       const chunks = []
       for await (const part of req) {
         length += part.length
-        if (length > 8192) return fail(413, 'Request too long')
+        if (length > maxBody) return fail(413, 'Request too long')
         chunks.push(part)
       }
       body = JSON.parse(Buffer.concat(chunks))
@@ -236,16 +269,33 @@ export function station(env = process.env, request = fetch, shutdown) {
     // The public ID binds queued work to the original unlock. Only the cookie authorizes it.
     const id = session()
     if (!id || req.headers['x-radio-session'] !== id) return fail(401, 'Unlock again to continue.')
-    if (req.url === '/tags') {
-      let tags
-      try { tags = cleanTags(body.tags) }
-      catch { return fail(400,'Check the number and length of the tags.') }
+    let abandoned=false
+    if (req.url==='/radio' || body?.radioId!==undefined) {
+      res.once?.('close',()=>{ if(!res.writableFinished) abandoned=true })
+    }
+    if (req.url==='/transcribe') {
+      if (!ai) return fail(503,'Dictation unavailable. Type your request.')
+      recordings=recordings.filter(time=>time>now-3600000)
+      if (microphone || recordings.length>=30) return fail(429,'Dictation busy. Try again later.')
+      let clip
+      try { clip=dictation(body?.clip) }
+      catch { return fail(400,'Record a short WebM voice clip, up to 30 seconds and 2 MB.') }
+      const controller=new AbortController()
+      microphone={owner:id,controller}
+      res.once?.('close',()=>{ if(!res.writableFinished) controller.abort() })
+      recordings.push(now)
       try {
-        const song = store.get(body.id)
-        if (!song) return fail(404,'Not found')
-        if (body.version !== (song.tagVersion ?? 0)) return fail(409,'Tags changed elsewhere. Check the latest tags before saving.')
-        return send(200,store.update(body.id,{tags,tagVersion:body.version+1}))
-      } catch { return fail(507,'Could not save tags. Check the library.') }
+        const text=await ai.transcribe(clip,controller.signal)
+        if (!session() || controller.signal.aborted) return fail(401,'Station locked.')
+        return send(200,{text})
+      } catch { return fail(422,'Could not hear a request. Try again or type it.') }
+      finally { microphone=null }
+    }
+    if (req.url==='/radio') {
+      const authorized=()=>!abandoned && !shutdown?.aborted && !revoked.has(id) && expiry>Date.now()
+      try {
+        return send(200,await radio.command(body,id,authorized,activeJob || suggesting))
+      } catch { return fail(409,'Radio unavailable. Check playback or choose a saved song.') }
     }
     if (req.url === '/share' || req.url === '/rate') {
       const share = req.url === '/share'
@@ -260,7 +310,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     if (req.url === '/suggest') {
       if (!ai) return fail(503,'OpenAI is not configured.')
       suggestions = suggestions.filter(time => time > now - 3600000)
-      if (suggesting || suggestions.length >= 12) return fail(429,'Suggestion limit reached. Try later.')
+      if (radio.planning || suggesting || suggestions.length >= 12) return fail(429,'Suggestion limit reached. Try later.')
       suggesting = true
       suggestions.push(now)
       try {
@@ -269,37 +319,64 @@ export function station(env = process.env, request = fetch, shutdown) {
           ...songs.slice(0,2),
           ...songs.filter(song=>song.rating === 'like').slice(0,2),
           ...songs.filter(song=>song.rating === 'dislike').slice(0,2)
-        ])].map(({prompt,rating})=>({prompt,rating}))
+        ])].map(({prompt,rating,choices,refinedPrompt})=>({
+          prompt:prompt || direction(choices) || refinedPrompt?.split('\n\nLyrics:')[0],rating
+        }))
         return send(200,{prompt:await ai.suggest(sample)})
       } catch { return fail(502,'Suggestion unavailable. Enter your own request.') }
       finally { suggesting = false }
     }
-    const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : ''
-    if (!prompt || prompt.length > 500) return fail(400, 'Enter 1–500 characters.')
+    if (body?.prompt !== undefined && typeof body.prompt !== 'string') return fail(400,'Check your song description.')
+    const prompt = body?.prompt?.trim() || ''
+    let choices
+    try { choices = readChoices(body?.choices,prompt) }
+    catch (error) { return fail(400,error.message) }
+    if ((!prompt && !choices && body?.photo===undefined) || prompt.length > 500) return fail(400,'Enter 1–500 characters or choose a song trait.')
     const {requestId,seconds} = body
     if (req.url !== '/refine' && !validId(requestId)) return fail(400,'Invalid request ID.')
     if (seconds!=='dynamic' && (!Number.isInteger(seconds) || seconds < 3 || seconds > 600)) return fail(400,'Choose 3–600 seconds.')
+    let photo,photoId
+    if (body.photo!==undefined) {
+      if (body.radioId!==undefined || !ai) return send(422,{failed:true,error:photoError})
+      if (processingPhoto) return fail(409,'A photo is already being processed.')
+      processingPhoto=true
+      try {
+        photo=await cleanPhoto(body.photo)
+        photoId=createHash('sha256').update(body.photo).digest('hex')
+        delete body.photo
+      } catch { return send(400,{failed:true,error:'Choose a valid JPEG up to 1024 pixels and 768 KiB.'}) }
+      finally { processingPhoto=false }
+      if (!session() || res.destroyed) return fail(401,'Station locked.')
+    }
     // Optional owner review. Bind the approved brief to the exact input and unlock.
     if (req.url === '/refine') {
       if (!ai) return fail(503,refinementError)
       suggestions = suggestions.filter(time => time > now - 3600000)
-      if (suggesting || suggestions.length >= 12) return fail(429,'Creative limit reached. Try later.')
+      if (radio.planning || suggesting || suggestions.length >= 12) return fail(429,'Creative limit reached. Try later.')
       suggesting = true
       suggestions.push(now)
       try {
-        const plan = await prepare(prompt,seconds)
+        const plan = await prepare(prompt,seconds,choices,photo)
         if (revoked.has(id)) return fail(401,'Station locked.')
         const token = randomBytes(16).toString('hex')
-        preview = {token,plan,prompt,seconds,session:id,expires:Date.now()+300000}
+        preview = {token,plan,prompt,seconds,choices,photoId,session:id,expires:Date.now()+300000}
         return send(200,{...plan,token})
-      } catch { return fail(422,refinementError) }
+      } catch { return fail(422,photo ? photoError : refinementError) }
       finally { suggesting = false }
     }
     if (activeJob) return activeJob === requestId ? send(202,progress) : fail(409,'Station is composing. Try again later.')
+    if (radio.planning) return fail(409,'Radio is still tuning. Try again later.')
+    let permission
+    if (body.radioId!==undefined || radio.owns(requestId)) {
+      try {
+        const allowed=radio.redeem(id,body,prompt,choices)
+        permission=()=>!abandoned && allowed()
+      } catch { return send(409,{failed:true,error:'This radio selection is no longer active.'}) }
+    }
     let approved = null
     if (body.preview !== undefined) {
       if (!preview || preview.token !== body.preview || preview.session !== id || preview.expires <= now ||
-          preview.prompt !== prompt || preview.seconds !== seconds ||
+          preview.photoId!==photoId || preview.prompt !== prompt || preview.seconds !== seconds || JSON.stringify(preview.choices)!==JSON.stringify(choices) ||
           (body.resolvedSeconds!==undefined && preview.plan.seconds!==body.resolvedSeconds)) {
         return fail(409,'Check the library and review the request again before submitting.')
       }
@@ -319,7 +396,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     progress={requestId,refineFailed:false,seconds}
     activeJob = requestId
     let timer
-    await Promise.race([generate(body,prompt,id,approved),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
+    await Promise.race([generate(body,prompt,choices,id,approved,permission,photo),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
     clearTimeout(timer)
     try { return send(...jobResult(requestId)) }
     catch { return fail(503,'Library unavailable. Check credits before retrying.') }
