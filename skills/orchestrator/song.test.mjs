@@ -41,3 +41,26 @@ test('chat song uses the exact preview once and recovers a lost response by read
   assert.equal((await api.generate(input)).state,'saved')
   assert.equal(submitted,1)
 })
+
+test('private cue checks run before spend and never reach the server',async t=>{
+  let calls=0,paid=0,brief='Solo flute\n\nLyrics:\nDouble time'
+  const input={requestId:crypto.randomUUID(),prompt:'Quick verse',seconds:100,requiredCues:[['double time','rapid verse']]}
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    calls++
+    const path=new URL(url).pathname
+    if(path==='/unlock') return Response.json({session:'fixture'},{headers:{'set-cookie':'token=fake'}})
+    if(path.startsWith('/jobs/')) return Response.json({},{status:409})
+    if(path==='/song') paid++
+    if(options.body.includes('requiredCues')) throw Error('private data')
+    if(path==='/refine') return Response.json({brief,token:'valid',seconds:100})
+    return Response.json({requestId:input.requestId},{status:202})
+  })
+  const api=await ownerAPI('fixture password')
+  await assert.rejects(api.generate({...input,requiredCues:[['']]}),/Invalid cue/)
+  assert.equal(calls,1)
+  await assert.rejects(api.generate(input),/Missing cue group 1/)
+  assert.equal(paid,0)
+  brief='Precise DOUBLE-TIME flow'
+  assert.equal((await api.generate(input)).state,'pending')
+  assert.equal(paid,1)
+})
