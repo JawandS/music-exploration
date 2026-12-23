@@ -75,10 +75,9 @@ main { display: grid; gap: 14px }
 section { min-width: 0; border-radius: 10px }
 #desk { padding: clamp(16px,4.5vw,28px); border-radius: 24px; align-self: center }
 #player { text-align: center; align-self: center }
-#player .record { width: min(58%,230px); margin: 0 auto 18px; transform: translateX(-9%); isolation: isolate }
+#player .record { width: min(58%,230px); margin: 0 auto 26px; transform: translateX(-9%); isolation: isolate }
 #player .record::before { inset: 4% -19% 4% 27%; z-index: -1 }
-#player canvas, #cover { border-radius: 8px; box-shadow: 0 14px 24px #231a102b }
-#title { font-size: clamp(1.9rem,4vw,2.75rem) }
+#player canvas { border-radius: 8px; box-shadow: 0 14px 24px #231a102b }
 .remember { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer }
 #remember { width: 19px; height: 19px; flex-shrink: 0 }
 #login p { margin-bottom: 14px; font-size: .84rem }
@@ -92,7 +91,7 @@ section { min-width: 0; border-radius: 10px }
   background: repeating-radial-gradient(#242927 0 2px,#3a423d 2.5px,#1f2723 3.5px);
   box-shadow: 1px 3px 5px #180c0426;
 }
-canvas, #cover {
+canvas {
   display: block;
   width: 100%;
   height: auto;
@@ -101,7 +100,7 @@ canvas, #cover {
   box-shadow: 0 3px 8px #180c0433;
   position: relative;
 }
-#cover { position: absolute; inset: 0; object-fit: cover }
+
 #state {
   display: block;
   font-size: .72rem;
@@ -111,7 +110,7 @@ canvas, #cover {
   text-transform: uppercase;
   margin-bottom: 6px;
 }
-#title, ol li span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2 }
+ol li span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2 }
 #scrub { max-width: 390px; margin: 8px auto 0; display: flex; align-items: center; gap: 10px; font-size: .8rem; font-variant-numeric: tabular-nums; color: var(--muted) }
 #seek { min-width: 0; flex: 1; height: 38px }
 output { order: -1 }
@@ -122,12 +121,35 @@ output { order: -1 }
 #vote button[value=dislike] { order: -1 }
 #vote button[value=like] { order: 1 }
 #skip { position: absolute; left: calc(50% + 104px); border: none }
-#visibility, .visibility, .order { display: flex; align-items: center; justify-content: center; gap: 4px }
-#visibility:not(:empty) { margin-top: 6px }
+#visibility, .visibility { display: grid; grid-template-columns: 108px 86px; justify-content: center; align-items: center; gap: 2px }
+.order { display: flex; align-items: center }
+#visibility { margin-top: 6px; height: 44px; position: relative }
+#visibility:empty { visibility: hidden }
+.share, .copy { white-space: nowrap; height: 44px; padding: 0 6px; font-size: .85rem; touch-action: manipulation }
+#visibility input, .track .visibility input { width: 86px; min-width: 0; height: 44px; padding: 4px; font-size: 16px }
+#visibility .share, .visibility .share { transform: none; justify-content: start }
+#playerAlert:not(:empty) + #state { display: none }
+#playerAlert:not(:empty) { display: block; color: var(--rust); font-weight: bold; font-size: .72rem; margin-bottom: 6px; text-transform: uppercase }
+#art { position: absolute; inset: 0; overflow: hidden; border-radius: 8px }
+#player #art canvas { position: absolute; inset: 0; border-radius: 0; box-shadow: none }
+#pin { position: absolute; right: 6px; bottom: 6px; border-radius: 50%; color: white; background: #121a18cc; font: 700 16px system-ui; border: 1px solid #ffffff69 }
+#artTitle { position: absolute; bottom: 100%; margin-bottom: 2px; left: 0; right: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: .75rem }
+.details { position: relative }
+#title { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; display: block; font-size: clamp(1.55rem,6.7vw,2.35rem) }
+#libraryStatus, #queueStatus { display: block !important; height: 1.5rem; line-height: 1.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#empty { margin: 0 }
+#queueStatus { margin: 0 }
+#station { overflow-anchor: none }
+@media (prefers-reduced-motion:no-preference) {
+  #art canvas { animation: drift 18s ease-in-out alternate infinite }
+  #art.still canvas { animation-play-state: paused }
+}
+@keyframes drift { to { transform: scale(1.045) translate(-.4%,.4%) } }
+
 .share { display: inline-flex; align-items: center; gap: 8px }
 .share::before { content: ''; width: 30px; height: 18px; border-radius: 14px; background: radial-gradient(circle at 9px, var(--paper) 5px,transparent 6px),var(--muted) }
 .share[aria-checked=true]::before { background: radial-gradient(circle at 21px, var(--paper) 5px,transparent 6px),var(--rust) }
-.visibility input, #visibility input { min-width: 0; width: 9rem; max-width: 43vw }
+
 #desk { background: var(--sage) }
 #request > .row:first-child { min-height: 44px; margin-top: -6px }
 #mode { text-wrap: pretty }
@@ -147,7 +169,7 @@ textarea, #password { width: 100%; resize: vertical; padding: 12px; margin-block
 .warning, li .warning { color: var(--rust); font-weight: 650 }
 #suggest, #refresh, #resume, .copy { text-decoration: underline; text-underline-offset: 3px }
 #suggest, #refresh { margin-right: -6px }
-#add, [role=alert]:not(:empty), #resume { margin-top: 14px }
+#add, [role=alert]:not(:empty):not(#playerAlert):not(small), #resume { margin-top: 14px }
 [role=alert]:not(:empty) { color: var(--rust) }
 #upnext, #library { padding-top: 8px }
 h2 { font-size: 1.42rem }
@@ -229,7 +251,7 @@ details button { margin-bottom: 8px; background: var(--sage) }
 @media (min-width: 760px) {
   body { width: min(90%,1000px) }
   main { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px }
-  #player .record { width: 67%; margin-bottom: 26px }
+  #player .record { width: 67%; margin-bottom: 30px }
   #station { gap: 38px }
   #request { display: flex; flex-direction: column; justify-content: center; min-height: 100% }
   #desk:has(#notice:not(:empty),#resume:not([hidden])) #request { min-height: 0 }
@@ -250,17 +272,27 @@ details button { margin-bottom: 8px; background: var(--sage) }
 .votes svg { vertical-align: middle }
 .votes button[aria-pressed=true] { background: var(--action); color: var(--on-action) }
 .track { flex-wrap: wrap }
+.track small { min-height: 2.8em }
+.track .visibility { width: 196px }
+#library .track .copy { margin: 0 }
+#library .track .share { padding: 0 5px }
+#library .track .visibility input { margin: 0 }
+@media (min-width:760px) {
+  #library .track { display:grid; grid-template-columns: auto minmax(0,1fr) auto auto auto 196px }
+}
+
 .track .votes button, .track .copy { border: 0 }
 .track .visibility { flex-wrap: wrap }
 .order { flex-shrink: 0; gap: 0 }
 .order button { padding: 0 }
 .order button:disabled { opacity: .35 }
-#queueStatus:not(:empty) { margin-top: 10px }
+
 @media (max-width: 759px) {
   header { height: 60px; margin-bottom: 20px }
   .track { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto }
-  .track > div:nth-last-child(2) { grid-column: 1/3 }
-  .track .visibility { grid-column: 3/-1; justify-content: end }
+  .track > div:nth-last-child(2) { grid-column: 1/-1; grid-row: 2; width: 88px }
+  .track .votes { gap: 0 }
+  .track .visibility { grid-column: 1/-1; grid-row: 2; justify-self: end }
   .track button { padding: 0 6px }
   .row #suggest { padding: 0 4px; font-size: .8rem }
   #request > .row:first-child { gap: 4px }
@@ -269,7 +301,7 @@ details button { margin-bottom: 8px; background: var(--sage) }
 }
 @media (max-width: 365px) {
   #skip { left: calc(50% + 94px) }
-  .track .visibility { grid-column: 1/-1; justify-content: start }
+  .track .visibility { grid-template-columns: 103px 86px }
   .order button { min-width: 44px }
 }
 #job {
@@ -284,15 +316,4 @@ details button { margin-bottom: 8px; background: var(--sage) }
 #job[data-failed] { border-color: var(--rust) }
 #job[data-failed] p { color: var(--rust) }
 #job button { text-decoration: underline; text-underline-offset: 3px; padding-inline: 0 }
-#jobJump {
-  position: fixed;
-  z-index: 2;
-  inset-inline: 0;
-  bottom: max(12px,env(safe-area-inset-bottom));
-  margin-inline: auto;
-  width: fit-content;
-  max-width: 90vw;
-  background: var(--action);
-  color: var(--on-action);
-  box-shadow: 0 2px 10px #0002;
-}
+.track button:not(:disabled):active, #visibility button:not(:disabled):active { transform: none }

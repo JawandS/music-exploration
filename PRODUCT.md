@@ -23,3 +23,9 @@ Start discovery before the first request. Offer personalized ideas on demand onl
 The station plays real music. Locked visitors can unlock or listen to explicitly shared songs. Never simulate playback or accept a silent request.
 
 Use the Listen concept’s cover-led player. Put song visibility and queue actions within easy reach. Always refine requests with OpenAI, falling back to the original with a visible warning if refinement fails. Iterate on the live preview without another mockup gate.
+
+Artwork is a central part of listening. Use a changing selection of real song covers on the unlocked station, with priority for new artwork. Keep playback, ratings and sharing tied to the actual song. Respect privacy and reduced motion.
+
+Keep the player usable without explanatory paragraphs. Changing visibility must not move controls. Listening should continue when switching apps or locking the phone, with media controls for the actual track.
+
+Keep touch targets stable as content changes, especially when adding songs from the library. Keep playback and queue feedback inline. Background listening means switching apps with the radio tab open.

@@ -48,3 +48,11 @@ If the report is missing, inaccessible or ambiguous, the cost stays pending for 
 The station attempts refinement for every new song when OpenAI is configured. The original stays in the private library on success. Mark original lyrics with a trailing Lyrics: block to preserve line breaks. If refinement fails or is unavailable, the station uses the original once and shows a warning near the request and on the saved track. Only known provider codes select specific guidance. An unknown 400 does not establish why a request was declined.
 
 For a manual check before spending music credits, an unlocked owner can POST the prompt and seconds to /refine with the same session header as /song. This uses one OpenAI request and shares the suggestions limit. Review the returned brief privately. Submit the same prompt and seconds with the returned token in the preview field of /song. The latest preview is single-use, tied to that session and valid for five minutes. Check the original job ID after an uncertain submission. Never automatically resubmit.
+
+## Artwork and background audio
+
+The unlocked station rotates saved artwork about every 15 seconds. Pause the sleeve with its corner button. Reduced motion keeps it still. The art caption identifies the picture. Ratings, sharing, the title and Media Session controls always follow the playing recording. Returning to a tab refreshes the library without requesting music.
+
+Leave the tab open and start playback before switching apps. Browser and device policies can interrupt audio or restrict lock-screen controls. Closing or discarding a tab stops playback. Station Lock stops audio and clears the queue, metadata and private artwork. Verify lock-screen controls, audio focus and battery-saving behavior on the intended Android device.
+
+Pending requests remain in Up next until the first item is playable. Reordering changes playback order. Removing a submitted request only removes it from playback. A completed recording still saves to the library. If a status check fails, use Check status to look up the original job without paying for a second submission.

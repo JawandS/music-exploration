@@ -30,25 +30,26 @@
       <button class="primary">Unlock station</button>
     </form>
     <p id="error" role="alert"></p>
-    <p id="sharedHint">Have a song link? Open it directly to listen without a password.</p>
+    <p id="sharedHint">Shared links open without a password.</p>
   </div>
 </main>
 <main id="station" hidden>
   <section id="player" aria-label="Player">
     <div class="record">
       <canvas width="960" height="960" aria-hidden="true"></canvas>
-      <img id="cover" alt="" hidden>
+      <div id="art" hidden aria-hidden="true"></div>
+      <button id="pin" hidden></button>
     </div>
     <div class="details">
-      <span id="state" role="status">Station idle</span>
+      <span id="artTitle"></span>
+      <span id="playerAlert" role="alert"></span><span id="state" role="status">Station idle</span>
       <h1 id="title">Your airwaves.</h1>
-
     </div>
-      <div id="scrub">
-        <input type="range" step=".01" value="0" max="30" id="seek" aria-label="Seek" disabled>
-        <output>0:00</output>
-        <span id="total">0:30</span>
-      </div>
+    <div id="scrub">
+      <input type="range" step=".01" value="0" max="30" id="seek" aria-label="Seek" disabled>
+      <output>0:00</output>
+      <span id="total">0:30</span>
+    </div>
     <div class="controls">
       <div id="vote"></div>
       <button id="play" aria-label="Play" disabled>
@@ -57,8 +58,6 @@
       <button id="skip" aria-label="Skip track" disabled><svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M2 3L14 10L2 17ZM14 3H17V17H14Z"/></svg></button>
     </div>
     <div id="visibility"></div>
-    <p id="playerWarning" class="warning"></p>
-    <p id="playerAlert" role="alert"></p>
   </section>
 
   <section id="desk" aria-label="Song request">
@@ -89,13 +88,13 @@
       </div>
       <p id="noAI" class="warning" hidden>Refinement unavailable. Your original goes to ElevenLabs.</p>
       <p class="warning" id="fallback" role="status"></p>
+      <button class="primary" id="add" disabled>Generate &amp; queue</button>
       <div id="job" hidden>
         <p id="jobStatus" tabindex="-1" role="status" aria-atomic="true"></p>
         <button type="button" id="checkJob" hidden>Check status</button>
         <button type="button" id="restoreRequest" hidden>Swap with failed request</button>
       </div>
-      <button class="primary" id="add" disabled>Generate &amp; queue</button>
-      <p id="creative" hidden>OpenAI refines requests, illustrates songs and uses ratings for ideas. Charges may apply.</p>
+      <p id="creative" hidden>OpenAI refines requests, creates art and personalizes ideas.</p>
     </form>
     <p id="notice" role="alert"></p>
     <button id="resume" hidden>Resume generation</button>
@@ -105,7 +104,7 @@
     <h2>Up next <span id="count">0</span></h2>
     <p id="queueStatus" role="status"></p>
     <ol></ol>
-    <p id="empty">Queue saved songs or request something new.</p>
+    <p id="empty">Queue is empty.</p>
   </section>
   <section id="library" hidden>
     <div class="row">
@@ -117,6 +116,6 @@
   </section>
 </main>
 
-<button id="jobJump" hidden></button>
+
 <script type="module" src="/app.js"></script>
 </html>
