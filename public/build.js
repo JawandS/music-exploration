@@ -1,24 +1,25 @@
 const options = {
+  groove:['Bouncy','Driving','Loose'],
   bass:['Light','Balanced','Heavy'],
+  voice:['Instrumental','Chopped','Sung','Rap'],
   pace:['Slow','Medium','Fast'],
-  energy:['Calm','Steady','Intense'],
-  voice:['Instrumental','Sung','Rap']
+  energy:['Calm','Steady','Intense']
 }
 const capital = text => text[0].toUpperCase()+text.slice(1)
 export function describe(choices={}) {
-  const {bass,pace,energy,voice,style,mood,instruments} = choices
+  const {bass,pace,energy,voice,style,mood,instruments,groove,texture} = choices
   return [bass && capital(bass)+' bass',pace && capital(pace)+' pace',energy && capital(energy)+' energy',
-    voice && capital(voice),style,mood,instruments].filter(Boolean).join(' · ')
+    voice && capital(voice),style,mood,instruments,groove,texture].filter(Boolean).join(' · ')
 }
 
 export function builder() {
   const $ = id => document.getElementById(id)
-  const fields = {style:$('style'), mood:$('moodText'), instruments:$('instruments')}
+  const fields = {texture:$('texture'),style:$('style'), mood:$('moodText'), instruments:$('instruments')}
   let editing={}, selected, version=0
   function showPhoto(photo) {
     selected=photo
     $('preview').hidden=$('removePhoto').hidden=!photo
-    $('attach').lastElementChild.textContent=photo ? 'Replace photo' : 'Add photo'
+    $('attach').setAttribute('aria-label',photo ? 'Replace photo' : 'Add photo')
     if (photo) $('preview').src=photo
     else $('preview').removeAttribute('src')
     $('photoStatus').textContent=photo ? 'OpenAI uses this photo for the music. It becomes your private cover.' : ''
@@ -61,11 +62,20 @@ export function builder() {
       $('add').removeAttribute('data-preparing')
     }
   }
+  let manual=new Set(), chosen, undo, palette=[]
+  function remember() {
+    $('buildBody').dispatchEvent(new Event('soundedit'))
+    undo={editing:{...editing},manual:new Set(manual),chosen}
+  }
   function update() {
-    for (const button of $('options').querySelectorAll('button')) {
+    $('undoSound').hidden=!undo
+    $('resetChoices').disabled=!Object.keys(editing).length
+    for (const node of $('starters').children) node.setAttribute('aria-pressed',chosen===node.value)
+
+    for (const button of document.querySelectorAll('#options button,#extras button')) {
       button.setAttribute('aria-pressed',editing[button.name]===button.value)
     }
-    $('readback').textContent = describe(editing)
+    $('readback').textContent = describe({...editing,bass:null,voice:null,groove:null})
   }
   function load(choices) {
     editing = {...choices}
@@ -75,34 +85,83 @@ export function builder() {
   for (const [key,labels] of Object.entries(options)) {
     const group = document.createElement('fieldset')
     const legend = document.createElement('legend')
-    legend.textContent = capital(key)
+    legend.textContent = key==='voice' ? 'Vocals' : capital(key)
     group.append(legend)
     for (const label of labels) {
       const button = document.createElement('button')
-      button.textContent = label
+      button.textContent = label==='Instrumental'?'None':label
+      if (label==='Instrumental') button.setAttribute('aria-label','None (instrumental)')
       button.name = key
       button.value = label.toLowerCase()
       button.onclick = () => {
+        remember()
+        manual.add(key)
         if (editing[key]===button.value) delete editing[key]
         else editing[key] = button.value
         update()
       }
       group.append(button)
     }
-    $('options').append(group)
+    $(['pace','energy'].includes(key)?'extras':'options').append(group)
   }
   for (const [key,input] of Object.entries(fields)) {
     input.oninput = () => {
+      $('buildBody').dispatchEvent(new Event('soundedit'))
+      manual.add(key)
+      undo=null
       if (input.value.trim()) editing[key] = input.value.trim()
       else delete editing[key]
       update()
     }
   }
-  $('resetChoices').onclick=()=>load()
+  $('resetChoices').onclick=()=>{remember();manual=new Set();chosen=null;load()}
+  $('undoSound').onclick=()=>{
+    if (!undo) return
+    const prior=undo
+    undo=null
+    manual=prior.manual
+    chosen=prior.chosen
+    load(prior.editing)
+  }
+  update()
   return {
+    reconcile(text){
+      if (!chosen || manual.has('voice')) return
+      // A preset cannot silence words the listener types or dictates later.
+      if (/lyrics|verse|chorus|[“”]|\b(?:sung|sing|rap)\b/i.test(text) && ['chopped','instrumental'].includes(editing.voice)) {
+        delete editing.voice
+        update()
+      }
+    },
+    clearPalette(){
+      palette=[]
+      $('starters').replaceChildren()
+    },
+    palette(next) {
+      if (!next?.length || chosen || !$('buildBody').hidden && palette.length) return
+      palette=next
+      $('starters').replaceChildren(...palette.map(({name,...preset})=>{
+        const node=document.createElement('button')
+        node.textContent=name
+        node.value=name
+        node.onclick=()=>{
+          remember()
+          chosen=chosen===name ? null : name
+          const values=chosen ? {...preset} : {}
+          for (const key of manual) {
+            if (editing[key]) values[key]=editing[key]
+            else delete values[key]
+          }
+          if (!manual.has('voice') && /lyrics|verse|chorus|[“”]/i.test($('description').value)) delete values.voice
+          load(values)
+        }
+        return node
+      }))
+      update()
+    },
     get:()=>Object.keys(editing).length ? {...editing} : undefined,
     photo:()=>selected,
-    set(choices,photo){ version++; load(choices); showPhoto(photo) },
+    set(choices,photo){ version++; manual=new Set(Object.keys(choices||{}));chosen=undo=null; load(choices); showPhoto(photo) },
     reset(){
       this.set()
       $('description').value=''

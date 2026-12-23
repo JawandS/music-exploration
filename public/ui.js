@@ -38,12 +38,16 @@ export function setupViews() {
   $('suggest').querySelector('svg').insertAdjacentHTML('beforeend','<path d="M19 2v6m-3-3h6"/>')
   // A reload always starts on Radio, even if the old document was in Settings.
   history.replaceState({page:'listen'},'')
-  const panes=['listen','settings','library','tracePanel'].map($)
+  const panes=['listen','settings','library','tracePanel','tastePanel'].map($)
   const sheet=$('sheet'), signOut=$('signOut')
   let current=$('listen'), opener
   const depth=()=>current===$('listen') ? 0 : current===$('settings') ? 1 : 2
   function show(next) {
     if (current===next) return
+    if (current===$('tastePanel')) {
+      $('confirmForget').hidden=true
+      $('tasteStatus').textContent=''
+    }
     current.position=current.scrollTop
     current.hidden=true
     current=next
@@ -66,6 +70,7 @@ export function setupViews() {
   }
   $('gear').onclick=()=>visit('settings')
   $('libraryTab').onclick=()=>visit('library')
+  $('tasteTab').onclick=()=>visit('tastePanel')
   $('diagnostics').onclick=()=>visit('tracePanel')
   $('back').onclick=()=>history.back()
   $('return').onclick=()=>{

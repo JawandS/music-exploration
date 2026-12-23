@@ -1,3 +1,4 @@
+import {preferences,hints,palette} from './taste.js'
 import pkg from './package.json' with {type:'json'}
 import { progressive } from './progressive.js'
 import { dictation } from './dictation.js'
@@ -14,7 +15,7 @@ import { join } from 'node:path'
 
 const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
 const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
-const assets = new Map(['index.html', 'style.css', 'app.js','art.js','sleeve.js','catalog.js','ui.js','build.js','mix.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
+const assets = new Map(['index.html', 'style.css', 'app.js','art.js','sleeve.js','catalog.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
@@ -43,6 +44,13 @@ export function station(env = process.env, request = fetch, shutdown) {
   const configured = Boolean(password.length >= 16 && key?.trim())
   const root = env.RAILWAY_ENVIRONMENT_ID ? '/data' : (env.RADIO_DATA_DIR || 'private/radio')
   const store = library(root)
+  const taste=preferences(root)
+  let ideas=0, drafts=0
+  function musicalDefaults(songs,slot,turn) {
+    let summary={}
+    try { summary=hints(songs,taste.read(),slot) } catch {}
+    return {...summary,turn}
+  }
   const readLibrary = accounting(store,key,request)
   const ai = env.OPENAI_API_KEY?.trim() ? creative(env.OPENAI_API_KEY,request,env.MUSIC_PREFERENCES) : null
   const failures = new Map()
@@ -70,13 +78,14 @@ export function station(env = process.env, request = fetch, shutdown) {
     return titleFor(prompt,plan,taken)
   }
 
-  async function prepare(prompt,mode,choices,photo) {
+  async function prepare(prompt,mode,choices,photo,slot) {
     const start=Date.now()
     let stage='history'
     try {
-      const recent=store.list().slice(0,12).map(song=>song.title)
+      const songs=store.list()
+      const recent=songs.slice(0,12).map(song=>song.title)
       stage='refinement'
-      const plan=await ai.refine(prompt,mode,recent,choices,photo)
+      const plan=await ai.refine(prompt,mode,recent,choices,photo,musicalDefaults(songs,slot,++drafts))
       stage='title'
       const title=availableTitle([prompt,direction(choices)].filter(Boolean).join(' '),plan)
       return {brief:plan.brief,title,seconds:plan.seconds,durationFallback:plan.durationFallback}
@@ -88,7 +97,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
   }
 
-  async function generate({requestId,seconds:mode},prompt,choices,sessionId,plan,photo) {
+  async function generate({requestId,seconds:mode,slot},prompt,choices,sessionId,plan,photo) {
     const live = () => !shutdown?.aborted && !revoked.has(sessionId)
     // Only the provider boundary can establish that music was never sent.
     let stage='permission', submittedAt, refinement
@@ -102,7 +111,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       if (ai && !plan) import('@elevenlabs/elevenlabs-js').catch(()=>{})
       stage='refinement'
       if (!plan && ai) {
-        try { plan = await prepare(prompt,mode,choices,photo) }
+        try { plan = await prepare(prompt,mode,choices,photo,slot) }
         catch (error) {
           const reason=refinementReason(error)
           refinement=['timeout','transport','provider','internal'].includes(reason) ? 'unavailable' : 'rejected'
@@ -242,7 +251,9 @@ export function station(env = process.env, request = fetch, shutdown) {
         if (path === '/library') {
           const songs = await readLibrary()
           if (!session()) return fail(401,'Station locked.')
-          return send(200,{songs})
+          let learning
+          try { learning=taste.read() } catch {}
+          return send(200,{songs,learning,...(learning && {palette:palette(songs,learning,env.MUSIC_PREFERENCES,ideas)})})
         }
         if (path === '/credits') {
           const account = await balance(key,request)
@@ -262,7 +273,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(503,'Library unavailable.') }
       return fail(404,'Not found')
     }
-    if (req.method !== 'POST' || !['/unlock', '/lock', '/transcribe', '/radio', '/song', '/share', '/rate', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
+    if (req.method !== 'POST' || !['/unlock', '/lock', '/transcribe', '/radio', '/song', '/share', '/rate', '/taste', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
     if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
     if (req.url === '/lock') {
       const id = session()
@@ -336,6 +347,12 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(422,'Could not hear a request. Try again or type it.') }
       finally { microphone=null }
     }
+    if (req.url==='/taste') {
+      try {
+        const learning=taste.update(body,validId(body?.id) ? store.get(body.id) : null)
+        return learning ? send(200,learning) : fail(400,'Invalid preference.')
+      } catch { return fail(507,'Could not save preferences.') }
+    }
     if (req.url === '/share' || req.url === '/rate') {
       const share = req.url === '/share'
       if (share ? typeof body?.public !== 'boolean' : !['like','dislike',null].includes(body?.rating)) {
@@ -361,7 +378,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         ])].map(({prompt,rating,choices,refinedPrompt})=>({
           prompt:prompt || direction(choices) || refinedPrompt?.split('\n\nLyrics:')[0],rating
         }))
-        return send(200,{prompt:await ai.suggest(sample)})
+        return send(200,{prompt:await ai.suggest(sample,musicalDefaults(songs,body?.slot,++ideas))})
       } catch { return fail(502,'Suggestion unavailable. Enter your own request.') }
       finally { suggesting = false }
     }
@@ -395,7 +412,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       suggesting = true
       suggestions.push(now)
       try {
-        const plan = await prepare(prompt,seconds,choices,photo)
+        const plan = await prepare(prompt,seconds,choices,photo,body.slot)
         if (revoked.has(id)) return fail(401,'Station locked.')
         const token = randomBytes(16).toString('hex')
         preview = {token,plan,prompt,seconds,choices,photoId,session:id,expires:Date.now()+300000}

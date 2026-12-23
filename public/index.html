@@ -55,6 +55,7 @@
           <button id="play" aria-label="Play" disabled data-icon="play"></button>
           <button id="skip" aria-label="Next track" disabled data-icon="skip"></button>
         </div>
+        <div id="question" role="group" aria-label="For future songs" hidden></div>
       </div>
       <span id="playerAlert" role="alert"></span>
     </section>
@@ -84,6 +85,7 @@
   <section id="settings" class="pane" hidden tabindex="-1" aria-label="Settings">
     <h2>Music</h2>
     <button id="libraryTab"><span data-icon="library"></span>Library<span data-icon="right"></span></button>
+    <button id="tasteTab"><span data-icon="filters"></span>Listening preferences<span data-icon="right"></span></button>
     <div><span data-icon="coins"></span>Credits<span id="credits"></span></div>
     <h2>App</h2>
     <button id="theme" aria-haspopup="dialog"><span id="themeIcon"></span>Theme<span id="themeValue"></span><span data-icon="right"></span></button>
@@ -91,6 +93,18 @@
     <button id="diagnostics"><span data-icon="pulse"></span>Playback log<span data-icon="right"></span></button>
     <p id="version">Version <!--build--></p>
     <button id="access" hidden><span data-icon="exit"></span>Sign out</button>
+  </section>
+  <section id="tastePanel" class="pane" hidden tabindex="-1" aria-label="Listening preferences">
+    <label class="remember">Learn from listening<input id="learn" type="checkbox" role="switch" disabled></label>
+    <p>Use replays, skips and time of day to guide future music. Switch off to pause learning.</p>
+    <label class="remember">Occasional questions<input id="questions" type="checkbox" role="switch" disabled></label>
+    <p>Give feedback on bass or vocals while you listen.</p>
+    <button id="forget" disabled>Reset listening preferences</button>
+    <div id="confirmForget" hidden>
+      <p>Clear learned preferences and answers? Songs and ratings stay.</p>
+      <div class="row"><button id="keep">Cancel</button><button id="clearTaste">Reset</button></div>
+    </div>
+    <p id="tasteStatus" role="status"></p>
   </section>
   <section id="tracePanel" class="pane" hidden tabindex="-1" aria-label="Playback log">
     <p>Only on this screen. Clears on sign-out or reload.</p>
@@ -134,28 +148,38 @@
     </div>
     <div id="buildBody" hidden>
       <div class="writing">
-        <textarea id="description" aria-label="Song description" placeholder="Describe your song…" rows="3" maxlength="500"></textarea>
-        <div class="row"><button id="undoIdea" hidden>Undo</button><button id="dictateDescription" data-icon="mic"></button><button id="suggest" aria-label="Suggest ideas" data-icon="spark" hidden></button></div>
+        <textarea id="description" aria-label="Song description" placeholder="Describe your song…" rows="2" maxlength="500"></textarea>
+        <div class="row">
+          <button id="suggest" aria-label="Suggest ideas" data-icon="spark" hidden></button>
+          <button id="undoIdea" hidden>Undo</button>
+          <button id="attach" aria-label="Add photo"><span data-icon="camera"></span></button>
+          <button id="dictateDescription" data-icon="mic"></button>
+        </div>
       </div>
       <div id="voiceDescription"></div>
       <div class="row" id="photoRow">
         <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" hidden>
         <img id="preview" alt="Selected photo" hidden>
-        <button id="attach"><span data-icon="camera"></span><span>Add photo</span></button>
         <button id="removePhoto" hidden>Remove</button>
       </div>
       <p id="photoStatus" role="status"></p>
-      <details id="soundChoices"><summary>Sound <span id="readback"></span></summary>
+      <div id="starters" role="group" aria-label="Starting points"></div>
       <div id="options"></div>
+      <div id="moreSound">
+      <details id="soundChoices"><summary>More sound</summary>
+      <span id="readback"></span>
+      <div id="extras"></div>
       <div id="flavor">
         <label>Style<input id="style" maxlength="50" placeholder="Pop, jazz…" list="styles" autocomplete="off"></label>
         <label>Mood<input id="moodText" maxlength="50" placeholder="Dreamy…" list="moods" autocomplete="off"></label>
         <label>Instruments<input id="instruments" maxlength="50" placeholder="Lead cello, no guitar…" autocomplete="off"></label>
+        <label>Texture<input id="texture" maxlength="50" placeholder="Distortion, tape hiss…"></label>
         <datalist id="styles"><option>Pop</option><option>Jazz</option><option>Rock</option><option>Hip-hop</option></datalist>
         <datalist id="moods"><option>Dreamy</option><option>Happy</option><option>Dark</option><option>Hopeful</option></datalist>
       </div>
-      <button id="resetChoices">Reset sound</button>
       </details>
+      <div id="adjust"><button id="resetChoices" aria-label="Reset sound">Reset</button><button id="undoSound" aria-label="Undo sound" hidden>Undo</button></div>
+      </div>
     </div>
     <div id="filterBody" hidden>
       <label class="remember">Favorites only<input id="favorites" type="checkbox" role="switch"></label>

@@ -26,4 +26,4 @@ Verify reported evidence against the current scope before closing IDs. Distingui
 
 On every delivery or owner decision, review all three lists. Remove verified batches, resolved or superseded reviews and deferred ideas that were promoted, delivered or dropped. Keep still-open items even when related work shipped. Git holds the history. Leave empty lists idle.
 
-Notify the owner once with the relevant link, material limitations and outstanding decisions. A completion message alone never starts another batch.
+In every release notice include the live link and exact Settings version label, including the short revision. Verify the served label against /health before recommending a build for testing. If they differ, flag the mismatch. Include material limitations and outstanding decisions once. A completion message alone never starts another batch.

@@ -1,10 +1,11 @@
 // Fixed order also gives equivalent selections a stable preview identity.
 const traits = {
+  groove:{bouncy:'springy syncopation with a buoyant bounce',driving:'insistent forward motion',loose:'laid-back swing behind the beat'},
   bass: {light:'subtle low end', balanced:'even low end', heavy:'prominent low end'},
   pace: {slow:'unhurried tempo', medium:'moderate tempo', fast:'quick tempo'},
   energy: {calm:'gentle attack', steady:'consistent drive', intense:'powerful attack'},
-  voice: {instrumental:'no vocals or lyrics', sung:'melodic singing', rap:'rhythmic rap delivery'},
-  style: null, mood: null, instruments: null
+  voice: {instrumental:'no vocals or lyrics', sung:'melodic singing', rap:'rhythmic rap delivery',chopped:'processed wordless vocal chops as percussion, no verses'},
+  texture:null, style: null, mood: null, instruments: null
 }
 
 export function lyricBlock(prompt) {
@@ -23,8 +24,8 @@ export function readChoices(value = {}, prompt = '') {
     if (item.trim()) choices[field] = item.trim()
   }
   const words = /\b(?:hook|bridge)\s*:\s*\S|\[coro\b[^\]]*\]\s*\S|\b(?:(?:sing|rap|singing|rapping)(?:\s+(?:these|the|my|this|following))*(?:\s+(?:words?|lines?|lyrics?))?|lyrics\s+are)\s*[:“"'‘]\s*\S/iu
-  if (choices.voice === 'instrumental' && (lyricBlock(prompt) || words.test(prompt))) {
-    throw new Error('Remove the lyrics or choose a voice other than Instrumental.')
+  if (['instrumental','chopped'].includes(choices.voice) && (lyricBlock(prompt) || words.test(prompt))) {
+    throw new Error('Remove the lyrics or choose a voice that uses words.')
   }
   return Object.keys(choices).length ? choices : undefined
 }

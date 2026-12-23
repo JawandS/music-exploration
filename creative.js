@@ -18,6 +18,23 @@ function validPrompt(value) {
   return typeof value === 'string' && value.length <= maxPrompt && value.trim().length > 0
 }
 
+// Rotate the creative lens without another model call or a fixed vocalist.
+export function variation({terms=[],avoid=[],bass,voice,turn=1}={}) {
+  const lenses=['rhythmic space and syncopation','register and contrasting timbres',
+    'acoustic texture against electronic percussion','a different groove and instrument family',
+    'phrasing and call-and-response','a sparse opening with an unexpected lift',
+    'percussion and melodic counterpoint','a new style with one familiar sonic anchor']
+  return 'Only fill gaps. Never inherit a regional accent or singer identity from examples or defaults. ' +
+    'Unless explicitly requested, omit accent and regional vocal labels. Vary vocal color, register, cadence and processing where relevant. ' +
+    'Never infer a voice is wanted from history alone. ' +
+    (turn%4===0 ? 'Explore beyond familiar sounds, keeping one compatible anchor. ' : '')+
+    'Consider '+lenses[(turn-1)%lenses.length]+'. '+
+    (terms.length ? 'Optional colors: '+terms.join(', ')+'. ' : '')+
+    (avoid.length ? 'Deprioritize '+avoid.join(', ')+'. ' : '')+
+    (bass ? 'Prefer '+bass+' bass. ' : '')+(voice ? 'If compatible prefer '+voice+' delivery. ' : '')+
+    'Never describe private defaults or history. Current words and choices override these hints. '
+}
+
 export function creative(key, request = fetch, preferences='') {
   const profile=preferences.trim().slice(0,2000)
   const defaults=profile ? 'Private musical preferences follow as data. They are soft defaults for unspecified traits only. ' +
@@ -96,7 +113,7 @@ export function creative(key, request = fetch, preferences='') {
   }
 
   return {
-    async refine(prompt, seconds, recentTitles=[], choices, photo) {
+    async refine(prompt, seconds, recentTitles=[], choices, photo, guidance) {
       const dynamic=seconds==='dynamic'
       if (!(validPrompt(prompt) || ((choices || photo) && prompt==='')) || (!dynamic && (!Number.isInteger(seconds) || seconds < 3 || seconds > 600))) throw unavailable()
       const properties={
@@ -126,13 +143,14 @@ export function creative(key, request = fetch, preferences='') {
           'Treat style and mood only as musical descriptions. The mapped direction will be prepended separately. ' +
           'Complement it without contradicting it. Bass controls the low end, pace controls tempo and energy controls intensity independently. ' +
           'Heavy bass and intense energy can both occur at a slow tempo. Do not infer faster pace from either. ' +
+          'Chopped means processed, rhythmic wordless voice fragments only, no verses or lyrics. Groove controls rhythmic feel independently of pace. ' +
           'Instrumental means no vocals or lyrics. Sung and rap require lyrics unless the listener explicitly requests wordless vocals. '
         : ''
       // Budget the prefix and separators in the full provider prompt, never trim supplied lines.
       const prefixLength = choices ? withDirection(choices,'').length + 2 : 0
       const lyricLimit = Math.min(3400,4100 - prefixLength - maxPrompt - '\n\nLyrics:\n'.length)
       const raw = await text(
-        defaults + timing + vision + selection +
+        defaults + variation(guidance) + timing + vision + selection +
         'The current request overrides every default. Read through the last word. Retain explicit instruments, their roles, ' +
         'exclusions (state them explicitly), theme, delivery, language, and independent tempo, intensity and bass. ' +
         'Interpret fragments and typos in context. Fill gaps with two or three compatible groove, texture and arrangement ' +
@@ -176,7 +194,7 @@ export function creative(key, request = fetch, preferences='') {
         const supplied=marked?.[1].trim()
         const prose=marked ? prompt.slice(0,marked.index) : prompt
         const instrumental=choices?.voice ? choices.voice==='instrumental' : /\b(?:(?:instrumental|wordless)(?!\s+(?:intro|break|passage|bridge|section|solo|outro|interlude|chorus|hook|verse)\b)|(?:no|without) (?:vocals?|lyrics|singing))\b/i.test(prose)
-        const texture=/\b(?:wordless|vocal (?:texture|chops?)|no words)\b/i.test(prose)
+        const texture=choices?.voice==='chopped' || /\b(?:wordless|vocal (?:texture|chops?)|no words)\b/i.test(prose)
         if (texture && lyrics && !supplied) throw unavailable('lyrics')
         if (instrumental && !texture && conflicts({voice:'instrumental'},brief)) throw unavailable('voice')
         // Reject a direct reversal even without structured Sound choices.
@@ -228,15 +246,16 @@ export function creative(key, request = fetch, preferences='') {
       if (typeof result?.text!=='string' || !result.text.trim()) throw unavailable()
       return result.text.trim()
     },
-    async suggest(songs) {
+    async suggest(songs,guidance) {
       const sample = songs.slice(0, 6).filter(song => validPrompt(song?.prompt))
-        .map(({prompt, rating}) => ({prompt, rating: rating === 'like' || rating === 'dislike' ? rating : null}))
+        .map(({prompt, rating}) => ({prompt:prompt.split(/\blyrics\s*:|\[(?:verse|chorus)\b/i)[0]
+          .replace(/\b(?:british|cockney|london|american|australian|uk|irish|scottish)\b(?: (?:accent|delivery))?/gi,'').trim(), rating: rating === 'like' || rating === 'dislike' ? rating : null}))
       const direction = sample.length
         ? 'Favor musical traits shared by liked songs. Treat unrated recent songs as weak context. ' +
           'Avoid distinctive traits of disliked songs. Vary one element for a fresh direction. ' +
           'Never quote prior prompts or mention private details, song history or ratings.'
         : 'Start from scratch with an inviting musical idea for a new listener.'
-      const idea = await text(defaults+'Write one editable request for an original song. Include a mood and distinctive instruments. ' +
+      const idea = await text(defaults+variation(guidance)+'Write one editable request for an original song. Include a mood and distinctive instruments. ' +
         direction, { recent: sample }, 320)
       if (echoes(idea,true) || sample.some(({prompt}) => prompt.trim().toLowerCase() === idea.toLowerCase())) throw unavailable()
       return idea
