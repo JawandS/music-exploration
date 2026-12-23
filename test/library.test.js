@@ -1059,3 +1059,115 @@ http('new links survive restart and revocation wins over delayed art and retries
   }
   assert.equal((await get('/s/'+shared.id,false)).status,200)
 })
+
+http('direct briefs reach music unchanged, keep a neutral public title and use only the image provider for art',async t=>{
+  const tracks=[],images=[],unexpected=[]
+  const {post,get,list,restart}=await fixture(t,async(url,options)=>{
+    if(url.endsWith('/generations')) {images.push(JSON.parse(options.body));return cover()}
+    if(url.includes('/music')) {tracks.push(JSON.parse(options.body));return audio(41)}
+    unexpected.push(url)
+    throw new Error()
+  },{OPENAI_API_KEY:'mock',MUSIC_PREFERENCES:'Synthetic preference sentinel'})
+  assert.equal((await (await get('/session')).json()).directBrief,true)
+  assert.equal((await (await get('/session',false)).json()).directBrief,undefined)
+  const text='Title: "Private specimen"\r\n\r\n'+('Clipped keys,  muted drums.\n'.repeat(22))+'Lyrics:\nCafé au lait\n   Second line.'
+  const job=song({enhance:false,prompt:' \n'+text+'\t ',slot:'afternoon',seconds:600})
+  const id=job.requestId
+  assert.equal((await post('/song',job,false)).status,401)
+  const saved=await (await post('/song',job)).json()
+  assert.equal(saved.public,true)
+  assert.equal(saved.prompt,text)
+  assert.equal(saved.refinedPrompt,null)
+  assert.equal(saved.refineFailed,false)
+  assert.equal(saved.durationFallback,false)
+  assert.equal(saved.enhance,false)
+  assert.equal(saved.cost,41)
+  assert.match(saved.title,/^Recording \d+$/)
+  assert.equal(tracks.length,1)
+  assert.deepEqual(Buffer.from(tracks[0].prompt),Buffer.from(text))
+  assert.equal(tracks[0].music_length_ms,600000)
+  assert.equal(tracks[0].model_id,'music_v2_5')
+  assert.equal(images.length,1)
+  assert.doesNotMatch(images[0].prompt,/Second line|preference sentinel/)
+  const page=await get('/s/'+id,false)
+  assert.equal(page.status,200)
+  assert.doesNotMatch(await page.text(),/Private specimen|Clipped keys|Second line|preference sentinel/i)
+  for(let i=0;i<30 && !(await list())[0].cover;i++) await new Promise(r=>setTimeout(r,10))
+  await restart()
+  assert.equal((await list())[0].cover,true)
+  assert.equal((await (await get('/jobs/'+id)).json()).prompt,text)
+  assert.equal((await post('/song',job)).status,409)
+  assert.equal(tracks.length,1)
+  assert.deepEqual(unexpected,[])
+})
+
+http('direct validation rejects conflicts before provider work or reservation, normal true and omitted still refine',async t=>{
+  const calls=[]
+  const brief='Dry percussion and an organ figure.'
+  const {post}=await fixture(t,async(url,options)=>{
+    if(url.endsWith('/responses')){
+      calls.push('refine')
+      return answer(JSON.stringify({brief,hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''}))
+    }
+    if(url.endsWith('/generations')) {calls.push('art');return cover()}
+    calls.push(JSON.parse(options.body).prompt)
+    return audio(2)
+  },{OPENAI_API_KEY:'mock'})
+  const job=song({enhance:false})
+  for(const enhance of [null,0,'false',{},[]]) for(const path of ['/song','/refine']) {
+    assert.equal((await post(path,{...job,enhance})).status,400)
+  }
+  assert.equal((await post('/refine',job)).status,400)
+  for(const conflict of [{seconds:'dynamic'},{seconds:2},{seconds:3.5},{seconds:601},{seconds:'15'},
+    {slot:'other'},{progressive:0},{public:'true'},{requestId:'wrong'},{prompt:null},{prompt:'  \n '},
+    {prompt:'q'.repeat(4101)},{photo:null},{choices:{}},{preview:''},{resolvedSeconds:null}]){
+    assert.equal((await post('/song',{...job,...conflict})).status,400)
+  }
+  assert.deepEqual(calls,[])
+  for (const enhance of [true,undefined]) {
+    const input=song({enhance,prompt:'Add dry percussion'})
+    if (enhance) input.preview=(await (await post('/refine',input)).json()).token
+    const track=await (await post('/song',input)).json()
+    assert.equal(track.refinedPrompt,brief)
+    assert.equal(track.refineFailed,false)
+  }
+  assert.deepEqual(calls,['refine',brief,'art','refine',brief,'art'])
+  assert.equal((await post('/song',job)).status,200)
+})
+
+http('direct streaming without OpenAI recovers by ID after losing the submit response and never retries a refusal',async t=>{
+  const {mp3}=await import('../scripts/recording.mjs')
+  const tracks=[]
+  const {post,get}=await fixture(t,async(url,options)=>{
+    tracks.push(JSON.parse(options.body))
+    if (tracks.length===1) return new Response(mp3(15),{headers:{'content-type':'audio/mpeg','character-cost':'21'}})
+    return Response.json({detail:{code:'bad_prompt',message:'private response'}},{status:400})
+  })
+  const job=song({enhance:false,prompt:'Z'.repeat(4100),seconds:15,public:false,progressive:true})
+  const id=job.requestId
+  await (await post('/song',job)).body.cancel()
+  let response
+  for(let i=0;i<30;i++) {
+    response=await get('/jobs/'+id)
+    if(response.status!==202) break
+    await new Promise(r=>setTimeout(r,10))
+  }
+  assert.equal(response.status,200)
+  const saved=await response.json()
+  assert.equal(saved.refineFailed,false)
+  assert.equal(saved.cost,21)
+  assert.equal(saved.public,false)
+  assert.equal(tracks[0].prompt,job.prompt)
+  assert.equal((await get('/songs/'+id+'/audio',false)).status,404)
+  assert.equal((await get('/songs/'+id+'/audio',true,{range:'bytes=0-19'})).status,206)
+  assert.equal((await post('/song',job)).status,409)
+  const failed=song({enhance:false,seconds:3})
+  const result=await post('/song',failed)
+  assert.equal(result.status,502)
+  const data=await result.json()
+  assert.equal(data.refineFailed,false)
+  assert.equal(data.code,'bad_prompt')
+  assert.doesNotMatch(JSON.stringify(data),/private response/)
+  assert.equal((await post('/song',failed)).status,409)
+  assert.equal(tracks.length,2)
+})
