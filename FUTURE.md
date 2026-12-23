@@ -1,6 +1,6 @@
 # Reconsider when evidence warrants
 
-
-- Try previously generated music as filler if generation leaves disruptive gaps. Check storage rights and consent first.
-- If explicit feedback stops improving suggestions, compare new ideas against a simple baseline of varied starter prompts. Keep experiments private.
-- Before inviting others, check licensing, quotas and pricing again. Separate owner/test traffic, measure repeat listening and friction, add error resolution history with recurrence reopening. Share authenticated operations across UI and automation, confirm consequential changes. Consider MCP only for repeated tasks.
+- Disruptive gaps between songs → consider replaying saved songs after checking rights and consent.
+- Suggestions stop improving with ratings → privately compare against varied starter prompts.
+- Before inviting others → revisit rights, quotas and costs. Separate test traffic, measure retention and friction, and track recurring errors.
+- Repeated admin tasks → share authenticated operations across UI and automation, confirm consequential actions and evaluate MCP.
