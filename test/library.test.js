@@ -57,7 +57,7 @@ http('private media, range playback, restart, ratings, selective publication and
   assert.equal((await post('/suggest',{})).status,200)
   assert.deepEqual(inputs.shift(),{recent:[]})
   assert.equal((await (await get('/credits')).json()).remaining,800)
-  const job=song({seconds:600,refine:false}), id=job.requestId
+  const job=song({seconds:600,refine:false,public:false}), id=job.requestId
   const base='/songs/'+id, link='/s/'+id
   for(const path of ['/song','/share','/rate','/suggest','/refine']) assert.equal((await post(path,job,false)).status,401)
   assert.deepEqual(inputs,[])
@@ -261,14 +261,14 @@ http('review is bound to a single unchanged request without paying twice for ref
   assert.equal(review.brief,brief)
   assert.ok(review.token)
   job.preview=review.token
-  for(const change of [{seconds:31},{prompt:'changed'},{preview:'wrong'}]){
+  for(const change of [{public:false},{seconds:31},{prompt:'changed'},{preview:'wrong'}]){
     assert.equal((await post('/song',{...job,...change})).status,409)
   }
   assert.deepEqual(submissions,[])
   const saved=await (await post('/song',job)).json()
   assert.equal(saved.prompt,job.prompt)
   assert.equal(saved.refinedPrompt,brief)
-  assert.equal(saved.public,false)
+  assert.equal(saved.public,true)
   assert.equal((await post('/song',{...job,requestId:randomUUID()})).status,409)
   assert.deepEqual(submissions,[brief])
   assert.equal(calls,1)
@@ -602,7 +602,7 @@ http('photo songs bind their own sanitized sleeve through preview and restart, e
   assert.match(music[1].prompt,/voice: sung/)
   assert.ok(music[1].prompt.endsWith('Lyrics:\nSing the bells to sleep'))
   assert.deepEqual(JSON.parse(requests[1].input[0].content[0].text).choices,second.choices)
-  await post('/share',{id:firstSong.id,public:true})
+  assert.equal(firstSong.public,true)
   await restart()
   const saved=await list()
   for (const [index,request] of requests.entries()) {
@@ -782,7 +782,9 @@ http('streaming and saved audio share one submission, no partial guest or librar
   for(const cut of [false,true]){
     const job=song({seconds:15,progressive:true}), id=job.requestId
     const url='/songs/'+id+'/audio'
-    assert.equal((await (await post('/song',job)).json()).playable,true)
+    const pending=await (await post('/song',job)).json()
+    assert.equal(pending.playable,true)
+    assert.equal(pending.public,undefined)
     assert.equal((await post('/song',job)).status,202)
     assert.equal((await get(url,false)).status,404)
     assert.equal((await get('/s/'+id,false)).status,404)
@@ -798,8 +800,11 @@ http('streaming and saved audio share one submission, no partial guest or librar
       assert.equal((await get('/jobs/'+id)).status,502)
     } else {
       assert.deepEqual(Buffer.from(data),bytes)
-      assert.equal((await (await get('/jobs/'+id)).json()).cost,77)
-      const range=await get(url,true,{range:'bytes=50-89'})
+      const saved=await (await get('/jobs/'+id)).json()
+      assert.equal(saved.cost,77)
+      assert.equal(saved.public,true)
+      assert.equal((await get('/s/'+id,false)).status,200)
+      const range=await get(url,false,{range:'bytes=50-89'})
       assert.equal(range.status,206)
       assert.deepEqual(Buffer.from(await range.arrayBuffer()),bytes.subarray(50,90))
     }
@@ -836,7 +841,7 @@ http('current constraints survive creative defaults and exact music serializatio
   for(const [prompt,brief] of cases){
     const choices=index===4?{voice:'instrumental',pace:'slow',energy:'intense',instruments:'Lead cello, no guitar'}:
       index===6?{instruments:'Plucked fiddle'}:undefined
-    const job=song({prompt,choices})
+    const job=song({prompt,choices,public:false})
     const result=await (await post('/song',job)).json()
     assert.equal(result.refineFailed,false)
     assert(sent[index].prompt.includes(brief))
@@ -1009,4 +1014,48 @@ http('vocal placement preserves full lyrics while true instrumental requests exc
     }
   }
   assert.equal(tracks.length,10)
+})
+
+http('new links survive restart and revocation wins over delayed art and retries',async t=>{
+  const art=Promise.withResolvers()
+  let calls=0
+  const {post,get,list,restart}=await fixture(t,async url=>{
+    calls++
+    if (url.endsWith('/responses')) return answer(JSON.stringify({brief:'Slow strings over soft drums.',lyricMode:'none',lyrics:'',hasNamedReferences:false,references:[]}))
+    if (url.endsWith('/generations')) {await art.promise;return cover()}
+    return audio(7)
+  },{OPENAI_API_KEY:'mock'})
+  for (const path of ['/refine','/song']) for (const value of [null,'false',0,1,[],{}]) {
+    assert.equal((await post(path,song({public:value}))).status,400)
+  }
+  assert.equal(calls,0)
+  const job=song()
+  const saved=await (await post('/song',job)).json()
+  const id=job.requestId
+  assert.equal(saved.public,true)
+  assert.equal(saved.coverPending,true)
+  const page=await get('/s/'+id,false)
+  assert.equal(page.status,200)
+  assert.doesNotMatch(await page.text(),/private amber keys|Slow strings|credits|rating/i)
+  assert.equal((await post('/share',{id,public:false})).status,200)
+  art.resolve()
+  for(let i=0;i<50 && !(await list())[0].cover;i++) await new Promise(r=>setTimeout(r,10))
+  const hidden=song({public:false})
+  const {token}=await (await post('/refine',hidden)).json()
+  assert.ok(token)
+  hidden.preview=token
+  for (const value of [undefined,true]) assert.equal((await post('/song',{...hidden,public:value})).status,409)
+  assert.equal((await (await post('/song',hidden)).json()).public,false)
+  const shared=await (await post('/song',song({public:true}))).json()
+  await restart()
+  assert.equal((await post('/song',job)).status,409)
+  const library=await list()
+  assert.equal(library.find(item=>item.id===id).cover,true)
+  for (const key of [id,hidden.requestId]) {
+    assert.equal(library.find(item=>item.id===key).public,false)
+    for (const path of ['/s/'+key,'/songs/'+key+'/cover','/songs/'+key+'/audio']) {
+      assert.equal((await get(path,false,{range:'bytes=0-1'})).status,404)
+    }
+  }
+  assert.equal((await get('/s/'+shared.id,false)).status,200)
 })

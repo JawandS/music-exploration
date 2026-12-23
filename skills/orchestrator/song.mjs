@@ -30,7 +30,8 @@ export async function ownerAPI(password) {
 
   function summary(requestId,{status,data}) {
     if (status===200 && data.id===requestId) return {
-      requestId,state:'saved',title:data.title,seconds:data.seconds,private:data.public===false,
+      requestId,state:'saved',title:data.title,seconds:data.seconds,private:data.public!==true,
+      ...(data.public===true && {url:origin+'/s/'+requestId}),
       cover:data.coverState,credits:data.cost??null,estimated:data.estimated===true,refined:!!data.refinedPrompt
     }
     if (status===202 && data.requestId===requestId) return {requestId,state:'pending'}
@@ -45,16 +46,17 @@ export async function ownerAPI(password) {
     requireValue(status===200 && data.session===login.data.session,'Session check failed')
     return {configured:data.configured,refinement:data.openai}
   }
-  async function generate({requestId,prompt='',seconds='dynamic',choices,slot=period()}) {
+  async function generate({requestId,prompt='',seconds='dynamic',choices,slot=period(),public:visibility}) {
     requireValue(validId(requestId),'Provide a stable request UUID')
     requireValue(typeof prompt==='string' && prompt.trim().length<=500,'Invalid prompt')
     const sound=readChoices(choices,prompt)
     requireValue(prompt.trim() || sound,'Empty song request')
     requireValue(seconds==='dynamic'||(Number.isInteger(seconds)&&seconds>=3&&seconds<=600),'Invalid duration')
     requireValue(['morning','afternoon','evening','night'].includes(slot),'Invalid time period')
+    requireValue(visibility===undefined || typeof visibility==='boolean','Invalid visibility')
     const prior=await status(requestId)
     if (prior.state!=='unknown' || prior.status!==409) return prior
-    const input={prompt:prompt.trim(),seconds,choices:sound,slot}
+    const input={prompt:prompt.trim(),seconds,choices:sound,slot,public:visibility}
     const plan=await call('/refine',input)
     const {token,brief,seconds:resolvedSeconds,durationFallback}=plan.data
     requireValue(plan.status===200 && token && brief && !durationFallback &&
