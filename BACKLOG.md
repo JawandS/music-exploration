@@ -19,3 +19,7 @@ Supersedes R15 rotation. Coordinate with R18 and iterate live, phone first.
 - Behind the player, try a softly drawn waveform in colors sampled from the cover. Let its amplitude follow actual audio energy with smooth attack and decay. Keep artwork, text and controls clear. Avoid flashing, fabricated beats or layout movement. Settle on pause, buffering and silence. Stop drawing while hidden, locked or reduced motion is enabled.
 - Preserve native audio, seeking, app switching and lock-screen playback. Prefer a lightweight amplitude envelope synced to playback time if live analysis risks interrupting mobile audio. Use a static background if analysis fails. No microphone, provider calls, additional generation or public exposure of private data. Bound resource use and clean up on track change and lock.
 - Test quiet/loud passages, seek, rapid skips, late covers, pause, reduced motion, hidden tab and return, unsupported analysis and lock. Verify actual audio continues with existing recordings. Review contrast and smoothness at 320 and 390 then desktop. Release and report live evidence and any physical device gaps.
+
+## R20 · Trim the request form · Music Dev Agent
+
+Remove “OpenAI refines requests, creates art and personalizes ideas.” and its unused display hooks. Preserve refinement, art, ideas and actionable fallback warnings. Check the unlocked phone form for leftover spacing and startup errors. Bundle with the next UI release, no paid calls.
