@@ -164,7 +164,7 @@ export function playerArt(audio) {
   const ctx=canvas.getContext('2d')
   const listen=document.querySelector('#listen')
   const motion=matchMedia('(prefers-reduced-motion: reduce)')
-  let track, cover, request, levels, animation, pending
+  let track, streaming, cover, request, levels, animation, pending
   let current, preview, next, ids=[]
   let stalled=true, decoding=false, unavailable=false, last=0, slow=0, quality=1
   const enabled=()=>track && !listen.hidden && !document.hidden && !motion.matches
@@ -253,7 +253,7 @@ export function playerArt(audio) {
   }
 
   async function analyze() {
-    if (!enabled() || !moving() || levels || request || decoding || unavailable || !window.OfflineAudioContext) return
+    if (streaming || !enabled() || !moving() || levels || request || decoding || unavailable || !window.OfflineAudioContext) return
     const controller=new AbortController()
     request=controller
     try {
@@ -306,13 +306,17 @@ export function playerArt(audio) {
       clear()
       track=song?.id
     }
+    const saved=streaming && !song?.streaming
+    streaming=song?.streaming
+    if (saved) analyze()
     ids=queue.filter(item=>item.ready && item.cover && item.id!==track).map(item=>item.id)
     if (preview && !ids.includes(preview.id)) select()
     if (!track || document.hidden) return
     if (!frame.firstChild) {
       const local=new Image()
       local.alt=''
-      local.src=sleeve(track)
+      if (streaming && song.photo) local.className='photo'
+      local.src=streaming && song.photo || sleeve(track)
       frame.replaceChildren(local)
       frame.hidden=false
       local.decode().then(()=>{

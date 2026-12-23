@@ -8,11 +8,11 @@ function insertion(value,at,words) {
   return (before?' ':'')+words+(after?' ':'')
 }
 
-export function dictation({audio,request,hold,trace}) {
+export function dictation({audio,request,trace}) {
   let current
-  const fields=['Prompt','Description'].map(name=>{
+  const fields=['Description'].map(name=>{
     const input=$(name.toLowerCase()), button=$('dictate'+name), status=$('voice'+name)
-    const label=name==='Prompt'?'Dictate mood':'Dictate description'
+    const label='Dictate description'
     status.setAttribute('role','status')
     button.setAttribute('aria-controls',status.id)
     button.setAttribute('aria-label',label)
@@ -117,7 +117,6 @@ export function dictation({audio,request,hold,trace}) {
     }
     show(run,'Opening mic for OpenAI dictation…',true)
     if (run.playing) {
-      hold?.()
       audio.pause()
     }
     try {

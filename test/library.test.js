@@ -758,3 +758,93 @@ http('dictation suppresses silent, failed and stale responses and concurrent wor
   assert.equal(result.status,401)
   assert.doesNotMatch(await result.text(),/private speech/)
 })
+
+http('retired planning and stale song grants cannot spend even on an unlocked client',async t=>{
+  let calls=0
+  const {post}=await fixture(t,()=>{calls++},{OPENAI_API_KEY:'fake'})
+  for(const action of ['start','plan','update','progress']) assert.equal((await post('/radio',{action})).status,410)
+  for(const radioId of [null,randomUUID(),'']) assert.equal((await post('/song',song({radioId}))).status,410)
+  assert.equal(calls,0)
+})
+
+http('streaming and saved audio share one submission, no partial guest or library access',async t=>{
+  const {mp3}=await import('../scripts/recording.mjs')
+  const bytes=mp3(15)
+  let calls=0,controller
+  const {post,get,list}=await fixture(t,(url,options)=>{
+    calls++
+    assert.match(url,/music\/stream\?output_format=mp3_48000_192/)
+    assert.equal(JSON.parse(options.body).model_id,'music_v2_5')
+    return new Response(new ReadableStream({start(c){controller=c;c.enqueue(bytes.subarray(0,60000))}}),
+      {headers:{'content-type':'audio/mpeg','character-cost':'77'}})
+  })
+  for(const cut of [false,true]){
+    const job=song({seconds:15,progressive:true}), id=job.requestId
+    const url='/songs/'+id+'/audio'
+    assert.equal((await (await post('/song',job)).json()).playable,true)
+    assert.equal((await post('/song',job)).status,202)
+    assert.equal((await get(url,false)).status,404)
+    assert.equal((await get('/s/'+id,false)).status,404)
+    assert(!(await list()).some(item=>item.id===id))
+    const live=await get(url)
+    assert.equal(live.status,200)
+    const body=live.arrayBuffer().catch(()=>null)
+    controller.enqueue(bytes.subarray(60000,cut?-7:undefined))
+    controller.close()
+    const data=await body
+    if (cut) {
+      assert.equal((await get(url)).status,404)
+      assert.equal((await get('/jobs/'+id)).status,502)
+    } else {
+      assert.deepEqual(Buffer.from(data),bytes)
+      assert.equal((await (await get('/jobs/'+id)).json()).cost,77)
+      const range=await get(url,true,{range:'bytes=50-89'})
+      assert.equal(range.status,206)
+      assert.deepEqual(Buffer.from(await range.arrayBuffer()),bytes.subarray(50,90))
+    }
+  }
+  assert.equal(calls,2)
+})
+
+http('current constraints survive creative defaults and exact music serialization',async t=>{
+  const defaults='Fictional orchard orchestra with tinkling glasses'
+  const cases=[
+    ['brshd snare, odd pulse','Brushed snare leads a lopsided five-beat groove.'],
+    ['Snow behind glass','A frosted piano figure blurs into the sound of falling snow.'],
+    ['Like the album "Amber Lagoon" with lead cello','Cello leads a hazy psychedelic instrumental with a distant echo.'],
+    ['Sing about a harbor in Spanish','A lilting Spanish harbor song over mandolin.'],
+    ['Slow and fierce','Slow cello melody over intense drum hits. No guitar. No vocals.'],
+    ['Mist '.repeat(97)+'No guitar','A quiet, misty piano and bass duet. No guitar.'],
+    ['','A plucked fiddle circles a brushed snare.']
+  ]
+  let index=0
+  const sent=[]
+  const {post,get}=await fixture(t,(url,opts)=>{
+    const body=JSON.parse(opts.body)
+    if(url.endsWith('/responses')){
+      assert(body.instructions.includes(defaults))
+      assert.equal(JSON.parse(body.input).prompt,cases[index][0])
+      const refs=index===2?['Amber Lagoon']:[]
+      return answer(JSON.stringify({brief:cases[index][1],title:'Evening Dock',alternateTitle:'Pier',
+        hasNamedReferences:!!refs.length,references:refs,lyricMode:index===3?'original':'none',lyrics:index===3?'Puerto de mi alma':''}))
+    }
+    if(url.endsWith('/generations'))return cover()
+    sent.push(body)
+    return audio(10)
+  },{OPENAI_API_KEY:'mock',MUSIC_PREFERENCES:defaults})
+  for(const [prompt,brief] of cases){
+    const choices=index===4?{voice:'instrumental',pace:'slow',energy:'intense',instruments:'Lead cello, no guitar'}:
+      index===6?{instruments:'Plucked fiddle'}:undefined
+    const job=song({prompt,choices})
+    const result=await (await post('/song',job)).json()
+    assert.equal(result.refineFailed,false)
+    assert(sent[index].prompt.includes(brief))
+    if(choices)assert(sent[index].prompt.includes(choices.instruments))
+    if(index===3)assert(sent[index].prompt.includes('Puerto de mi alma'))
+    assert(!sent[index].prompt.includes('Amber Lagoon'))
+    assert(!JSON.stringify([result,sent[index]]).includes(defaults))
+    assert.equal((await get('/s/'+job.requestId,false)).status,404)
+    index++
+  }
+  assert.equal(sent.length,cases.length)
+})

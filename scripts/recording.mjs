@@ -16,3 +16,10 @@ export function recording() {
   bytes.writeUInt32LE(size,40)
   return bytes
 }
+
+// MPEG-1 Layer III, 192 kbps, 48 kHz. Zero side information gives silence.
+export function mp3(seconds) {
+  const frame=Buffer.alloc(576)
+  frame.writeUInt32BE(0xfffbb400)
+  return Buffer.concat(Array(Math.round(seconds*48000/1152)).fill(frame))
+}

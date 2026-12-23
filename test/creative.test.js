@@ -295,3 +295,20 @@ test('sung and rap directions reject reversed vocal delivery even with valid lyr
     await assert.rejects(makePlan({brief,lyricMode:'original',lyrics:'Every penny in the sink'}).refine('',30,[],{voice}),failure)
   }
 })
+
+test('private defaults guide only creative requests and fail closed on copied phrases',async()=>{
+  const defaults='Cinnamon Factory Trailhead with soft brushes and warm strings'
+  const brief='Clipped cello answers the beat in the lower register.'
+  const make=(values={},source=defaults)=>creative('key',async(_,options)=>{
+    const body=JSON.parse(options.body)
+    assert.equal(body.instructions.includes(defaults),Boolean(source))
+    assert(!body.input.includes(defaults))
+    return answer(body.text ? JSON.stringify({brief,lyricMode:'none',lyrics:'',references:[],hasNamedReferences:false,...values}) : values.idea)
+  },source)
+  for (const source of [defaults,'']) assert.equal((await make({},source).refine('Cello',30)).brief,brief)
+  await assert.rejects(make({title:'Cinnamon Factory Trailhead'}).refine('Cello',30),failure)
+  await assert.rejects(make({idea:'Cinnamon Factory Trailhead for piano'}).suggest([]),failure)
+  await assert.rejects(make({lyricMode:'original',lyrics:defaults}).refine('Sing',30),failure)
+  await assert.rejects(make({brief:'Lead guitar and a choir sing over a dance beat.'}).refine('Slow intense cello instrumental. No guitar.',30),failure)
+  await assert.rejects(make({brief:'Lead guitar over a dance beat.'}).refine('No guitar',30),failure)
+})

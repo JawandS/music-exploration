@@ -23,7 +23,7 @@ try {
     const page=await browser.newPage({viewport:{width:360,height:740},hasTouch:true,isMobile:true})
     page.setDefaultTimeout(8500)
     const errors=[],posts=[],reads=[]
-    const sent=Promise.withResolvers(),started=Promise.withResolvers()
+    const sent=Promise.withResolvers()
     const blocked=mode==='blocked'
     page.on('pageerror',error=>errors.push(error.message))
     await page.addInitScript(block=>{
@@ -42,14 +42,7 @@ try {
       const {origin:host,pathname:path}=new URL(request.url())
       if (host!==origin) return route.abort()
       if (path==='/library') return route.fulfill({json:{songs:[]}})
-      if (path==='/radio') {
-        const {action}=request.postDataJSON()
-        if (action==='start') {
-          started.resolve()
-          if (mode==='startup') await page.waitForTimeout(400)
-        }
-        return route.fulfill({json:action==='plan' ? {prompt:'New music'} : {}})
-      }
+      if (path==='/radio') { errors.push('Automatic selection');return route.abort() }
       if (path==='/song') {
         const {requestId,radioId}=request.postDataJSON()
         posts.push({requestId,radioId})
@@ -61,7 +54,7 @@ try {
       }
       if (path.startsWith('/jobs/')) {
         reads.push(path.slice(6))
-        if (mode==='unknown' && reads.length===1) return route.fulfill({status:409,json:{reason:'status_unknown'}})
+        if (mode==='unknown' && reads.length===1) return route.abort('connectionreset')
         if ((mode==='hidden' && reads.length===1) || (mode==='offline' && reads.length<=3)) return route.abort('connectionreset')
         return route.fulfill({json:store.get(path.slice(6))})
       }
@@ -76,52 +69,31 @@ try {
     await page.goto(origin)
     await page.fill('#password',password)
     await tap('#login button')
-    const manual=['paused','manual','removed'].includes(mode)
-    if (manual) await tap('#createToggle')
-    await page.fill(manual ? '#description' : '#prompt','New music')
-    await tap(manual ? '#add' : '#startRadio')
-    if (mode==='startup') {
-      await started.promise
-      await hide(true)
-      await page.waitForTimeout(600)
-      await hide(false)
-      assert.equal(posts.length,0)
-      await tap('#startRadio:text("Resume")')
-    }
+    await tap('#autoQueue')
+    await tap('#createToggle')
+    await page.fill('#description','New music')
+    await tap('#add')
     await sent.promise
-    if (mode==='hidden' || mode==='stop') {
-      await hide(true)
-      await page.waitForTimeout(500)
-      await hide(false)
-      if (mode==='stop') await tap('#stopRadio')
+    if (mode==='reload') {
+      await page.reload()
+      await tap('#checkJob')
+      await page.waitForSelector('#play[aria-label="Play"]:enabled')
+      assert(await page.evaluate(()=>player.paused))
+      await tap('#play')
     }
-    if (mode==='unknown') {
-      await page.waitForSelector('#checkRadio')
-      assert(await page.isHidden('#resumeRadio'))
-      await tap('#checkRadio')
-    }
+    if (mode==='hidden') await hide(true)
     if (mode==='offline') {
-      await page.waitForSelector('#checkRadio')
-      assert.equal(reads.length,3)
-      await tap('#checkRadio')
-    }
-    if (mode==='repeat') {
-      await tap('#startRadio')
-      await tap('#startRadio')
-    }
-    if (mode==='saved') {
-      await tap('#gear')
-      await tap('#savedOnly')
-      await tap('#back')
+      await tap('#checkJob')
     }
     if (mode==='removed') await tap('ol .remove')
-    if (mode==='stop' || mode==='removed') {
+    if (mode==='removed') {
       await page.waitForTimeout(2400)
       assert.equal(await page.locator('ol li,#transport:visible').count(),0)
     } else {
       if (mode==='hidden' || blocked) {
         await page.waitForSelector('#play[aria-label="Play"]:enabled')
         assert(await page.evaluate(()=>player.paused))
+        await hide(false)
         await tap('#play')
       }
       await playing(0)
@@ -137,36 +109,18 @@ try {
         await tap('ol .playReady')
         await playing(1)
       }
-      if (mode==='repeat') {
-        await page.evaluate(()=>{
-          player.dispatchEvent(new Event('waiting'))
-          player.currentTime=4
-        })
-        await page.waitForFunction(()=>player.currentTime>4 && !player.paused)
-        await tap('#play')
-        await page.fill('#prompt','Quieter')
-        await tap('#startRadio')
-        assert(await page.evaluate(()=>player.paused))
-        await tap('#play')
-        await page.waitForFunction(()=>player.currentTime>4.25 && !player.paused)
-      }
-      if (mode==='exhausted') {
-        await tap('#skip')
-        await tap('#startRadio:text("Resume")')
-        await page.waitForFunction(()=>document.querySelector('#title').textContent==='Song 2')
-        await playing(1)
-      }
-      assert.equal(await page.textContent('#radioStatus'),'')
+      await page.evaluate(()=>{player.currentTime=player.duration-.15})
+      await page.waitForSelector('#transport',{state:'hidden'})
       assert.equal(await page.locator('ol li').count(),0)
     }
-    assert.equal(posts.length,['paused','active','exhausted'].includes(mode) ? 2 : 1)
-    assert.equal(Boolean(posts[0].radioId),!manual)
+    assert.equal(posts.length,['paused','active'].includes(mode) ? 2 : 1)
+    assert.equal(Boolean(posts[0].radioId),false)
     assert(reads.every(id=>posts.some(post=>post.requestId===id)))
     assert.deepEqual(errors,[])
     console.log(mode,'passed',posts.length,'POST',reads.length,'GET')
     await page.close()
   }
-  for (const group of [['hidden','paused','active','manual','blocked','startup'],['stop','removed','saved','offline','repeat','exhausted','unknown']]) {
+  for (const group of [['hidden','paused','active','manual','blocked'],['removed','offline','unknown','reload']]) {
     await Promise.all(group.map(run))
   }
 } finally {
