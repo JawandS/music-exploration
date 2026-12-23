@@ -11,12 +11,9 @@
 
 The shared busy rule spins every SVG. Scope rotation to Library refresh. While Suggest ideas is awaiting a response, keep the sparkle upright and gently brighten and expand the main star, then twinkle the small star a fraction later. Ease back and repeat without flashing, disappearing, shifting the target or adding copy. Stop immediately on success, failure or lock. Preserve busy semantics, disabled state and reduced motion with a static cue. Check delayed success and failure in motion with fixtures, both themes, reduced motion and unchanged refresh. Bundle with the current composer changes.
 
-## R30 · Copy a public link directly from Library · Music Dev Agent
+## R30 · Copy public links within R34 · Music Dev Agent
 
-Expose a one-tap copy icon on each public Library row beside the globe without opening details. Reuse the existing public /s/ link and accessible copy action. Show a brief in-place check on success, then restore the icon. If clipboard access fails, offer the selected read-only link for manual copy via the existing details sheet. Keep Listen and details copy working.
-
-- Copy must never change visibility, queue or play a song. Always show the copy icon beside visibility on Listen, Library rows and song details for saved songs. Dim and disable it for private songs and during visibility changes. Provide an accessible unavailable state. Enable only for confirmed public songs. Never expose a private URL. Clear stale link, manual fallback and success state on revocation or station lock. Verify all three surfaces and stable positions. Keep globe, lock and queue targets fixed across changes. Preserve row height, search, focus, 44px targets and scroll.
-- Verify correct links for distinct filtered rows, delayed updates, clipboard failure, revocation and private state with fixtures. Review at 320, 390 and desktop. No live sharing changes or spend. Batch with current work if practical.
+Keep Copy beside visibility on Listen and in the Library song sheet. Disable it for private or pending states. Copy the correct public /s/ URL with brief check feedback or selected read-only fallback. Clear stale links on revocation and lock. Verify delayed changes and filtered results with fixtures. Never change playback, queue or visibility on copy.
 
 ## R31 · Favorites without extra song controls · Music Dev Agent
 
