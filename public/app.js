@@ -520,7 +520,7 @@ function setMode(id, ai = false) {
   $('#station').hidden = !id
   $('#access').hidden = !id
   $('#access').disabled = false
-  icon($('#access'),'lock')
+  icon($('#access'),$('#access').dataset.icon)
   $('#access').setAttribute('aria-label','Lock station')
   $('#login').hidden = Boolean(id) || !configured
   $('#gateMessage').textContent = configured === null ? 'Refresh to check station access.' : configured

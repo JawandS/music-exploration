@@ -1,6 +1,7 @@
 // Only fixed icon paths belong in this table. Song text always uses textContent.
 const paths = {
   theme:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M12 2v20',
+  exit:'M10 3H4v18h6M9 12h12m-5-5 5 5-5 5',
   lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 15v2',
   globe:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2q-9 10 0 20 9-10 0-20',
   play:'M6 4l13 8-13 8z', pause:'M6 4h4v16H6zM14 4h4v16h-4z',
