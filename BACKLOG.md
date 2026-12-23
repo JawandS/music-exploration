@@ -1,15 +1,5 @@
 # Approved work
 
-## R58 · Bring back 2D waves over the artwork · Music Dev Agent
-
-After R57. Listen → play → next → pause → clear. Remove the 3D ribbons and unused renderer. Use the earlier 2D audio response as reference, preserve the current background artwork and slow radio dissolves to real ready queue art. Keep artwork recognizable through the waves. Let color and motion follow the music, keep the foreground sleeve faithful to the playing song and controls readable in Paper and Ink. No new controls. Preserve playback independence, photo privacy, reduced motion and suspension offscreen. Clear stale imagery on skip, empty and lock. Update workflow docs.
-
-## R59 · Restore covers for songs stuck on the default sleeve · Music Dev Agent
-
-Live read-only check confirmed missing nonpending covers alongside working images. Trace generation, persistence and late display in Listen and Library. Server currently swallows illustration failures. Distinguish absent, pending, failed and delayed decode. Recover existing valid files safely. For genuinely missing generated art give the track a distinct stable 2D sleeve derived locally, consistent across views until real art arrives. Never substitute another track's cover. Keep idle default. Protect photos and guest boundaries. No bulk paid retries, private input logging or owner data edits.
-
-Verify both together with slow, failed and late artwork across track switches, reload, pause and lock. Include real audio response, silence, reduced motion and uninterrupted playback. Send committed candidate with 320/390 phone frames in both themes, missing and real art, plus motion samples per docs/ui-review.md before merge. Verify both hosts read-only.
-
 ## R60 · Preserve the listener’s intent from request to music · Music Dev Agent
 
 With R62 and R63, trace Create song through refinement to the exact ElevenLabs payload. Preserve instruments and roles, exclusions, genre, themes, language, voice, lyrics, independent pace, bass and energy. Translate references into original musical features. Fill only gaps with compatible groove, arrangement and texture. Reuse Sound for optional guidance, including instruments. No production jargon or mandatory review.
