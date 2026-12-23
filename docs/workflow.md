@@ -4,11 +4,13 @@ Use Node 24. Run `npm test` without keys, then `npm start` and open http://local
 
 ## Handoff
 
-In a fresh Music Dev Agent session use this prompt:
+Use the existing **Music Orchestrator** and **Music Dev Agent** sessions. Locate the exact title with `list_threads` and verify the project root with `read_thread` before messaging. Keep thread IDs out of Git. Do not spawn a replacement if a session is missing.
 
-> You are Music Dev Agent. Read AGENTS.md, PRODUCT.md, skills/dev-agent/SKILL.md and BACKLOG.md. Execute unclaimed approved batches, verify the preview, report to Music Orchestrator, reread the backlog and stop when idle. Take over R1 from docs/handoff.md.
+1. The orchestrator owns planning in the shared checkout on staging. Fetch and fast-forward only when clean. Commit scoped paths and push staging before dispatch. If the developer is idle, use `send_message_to_thread` once with the batch ID, revision, scope and return thread. Active developers pick up additions at sync. Send immediate coordination messages for pauses, changed scope or Git conflicts.
+2. The developer checks the latest staging backlog and worktrees before claiming a batch. Use a separate worktree for code. Leave the shared checkout on staging. Reconcile remote advances before integrating. Neither session resets the other's work, force pushes or stages unrelated paths.
+3. Before stopping, the developer checks staging again and sends the orchestrator one report via `send_message_to_thread` with batch, revision, deployed versus staging status, URL, verification, blockers and owner actions. The orchestrator closes verified work and communicates with the owner. Reports alone never trigger a new dispatch.
 
-Orchestrator dispatches by exact session title and verified workspace via Codex thread messaging when available. Include batch ID and base revision. Return evidence through the same channel. Otherwise use BACKLOG.md and a dated result in docs/handoff.md when needed. Files do not wake idle sessions. Check for a current claim before editing. No polling scheduler. Never put thread IDs, credentials or listener content in public files.
+If delivery fails, record the handoff in docs/handoff.md and report the failure once. Files cannot wake a session. No scheduled polling.
 
 ## Publish and recover
 
