@@ -1,7 +1,5 @@
 # Approved work
 
-## R1 · Implementation · Assigned to Music Dev Agent · Preview verification pending
+## R1 · Remaining accessibility correction · Music Dev Agent
 
-Ship a mobile Railway preview of PRODUCT.md. One Node service, no database. Demonstrate queue interactions without credentials. Allow only the owner to spend ElevenLabs credits by explicitly requesting original music. Preserve playback during requests, allow pause and skip, recover from provider errors. Follow design-ui hierarchy and accessibility.
-
-Verify two requests in sequence, missing credentials, denied access, bounded usage and provider failure with fake audio or mocked responses. Check the deployed revision and phone layout. Real generation is for owner testing.
+The preview is live. Finish the original design-ui readability check. At 390×844, a two-line title pushes the station status over bright artwork with contrast around 3.5:1. Keep normal status text at least 4.5:1 against the background for short and wrapped titles. Verify rendered contrast and queue controls at 320, 390 and desktop widths. Preserve the existing design and behavior. Report the verified revision.
