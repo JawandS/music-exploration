@@ -16,6 +16,7 @@ const bytes=mp3(180)
 async function run(width,colorScheme,mode) {
   const dir=await mkdtemp(join(tmpdir(),'playback-'))
   const password=randomUUID(), art=Promise.withResolvers()
+  const state=Promise.withResolvers()
   let dropped=false,controller,composed=0,illustrated=0,failed=false,images=0
   const mock=async url=>{
     if (url.endsWith('subscription')) return Response.json({character_limit:1000,character_count:20})
@@ -47,8 +48,9 @@ async function run(width,colorScheme,mode) {
       const A=window.Audio
       window.Audio=class extends A {constructor(){super();window.player=this;window.starts=0;this.onplay=()=>starts++}}
     })
-    await page.route('**/*',route=>{
+    await page.route('**/*',async route=>{
       const path=new URL(route.request().url()).pathname
+      if (mode==='playing' && path==='/library') await state.promise
       if (mode==='playing' && path.startsWith('/jobs/') && !dropped) {
         dropped=true
         return route.abort()
@@ -88,9 +90,21 @@ async function run(width,colorScheme,mode) {
     }
     assert.equal(await page.textContent('#fallback'),(colorScheme==='light'?'Refinement unavailable.':'AI draft skipped.')+' Using your request for 3:00.')
     await shot('stream')
+    if (mode==='playing') {
+      assert(await page.isDisabled('#visibility .copy'))
+      assert.equal(await page.getAttribute('#visibility .share','title'),'Sharing available after saving')
+      await page.evaluate(()=>{
+        Object.defineProperty(player,'played',{value:{length:1,start:()=>0,end:()=>16}})
+        player.dispatchEvent(new Event('timeupdate'))
+      })
+      assert.equal(await page.locator('#question button').count(),0)
+      state.resolve()
+      await page.waitForSelector('#question button')
+    }
     controller.enqueue(bytes.subarray(220000))
     controller.close()
     await page.waitForFunction(()=>!document.querySelector('#add').disabled)
+    if (mode==='playing') assert(await page.isVisible('#question button'))
     if (mode==='paused') await tap('#play')
     const before=await page.evaluate(()=>[player.src,player.currentTime,document.activeElement.id])
     await shot('saved')
@@ -117,6 +131,7 @@ async function run(width,colorScheme,mode) {
     if (mode==='library') assert(failed)
     console.log(mode,width,colorScheme,Date.now()-start,'ms')
   } finally {
+    state.resolve()
     art.resolve()
     await page.close()
     server.close()

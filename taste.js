@@ -2,7 +2,7 @@ import {existsSync,readFileSync,renameSync,writeFileSync,mkdirSync} from 'node:f
 import {join} from 'node:path'
 import {validId} from './library.js'
 import {indexSong} from './public/catalog.js'
-import {evidence} from './public/taste.js'
+import {evidence,questionDue} from './public/taste.js'
 
 const blank=()=>({revision:0,epoch:0,paused:false,questions:true,answers:{},songs:{},metrics:{}})
 const periods=['morning','afternoon','evening','night']
@@ -37,7 +37,16 @@ export function preferences(root) {
       next.epoch++
     } else {
       if (body.epoch!==current.epoch || current.paused) return current
-      if (action==='answer') {
+      if (action==='question' || action==='between') {
+        if (!song || song.id!==id || !current.questions) return null
+        const due=questionDue(current.cadence,id)
+        if (action==='question' && due && Object.hasOwn(values,trait)) {
+          next.cadence={last:id,trait,between:[]}
+        } else if (action==='between' && !due && current.cadence.last!==id &&
+            !current.cadence.between.includes(id) && current.cadence.between.length<2) {
+          next.cadence.between.push(id)
+        } else return current
+      } else if (action==='answer') {
         if (!current.questions || !Object.hasOwn(values,trait) || !(value===null || values[trait].includes(value))) return null
         if (value===null) delete next.answers[trait]
         else next.answers[trait]=value

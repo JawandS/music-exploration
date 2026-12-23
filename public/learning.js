@@ -1,21 +1,22 @@
-import {period,listened,voiceType} from './taste.js'
+import {period,listened,voiceType,questionDue,questionTrait} from './taste.js'
 import {icon} from './ui.js'
 
 export function learning(audio,request) {
   const $=id=>document.getElementById(id)
-  const distinct=new Set(), heard=new Set()
+  const heard=new Set()
   let current, state, sequence=Promise.resolve(), generation=0
   const question=$('question')
   const settings=$('tastePanel')
   function sync(next) {
     if (!next || next.revision<(state?.revision || 0)) return
     if (state && next.epoch!==state.epoch) {
-      distinct.clear()
       heard.clear()
-      current=null
+      if (current) current={song:current.song,source:'resumed',started:true}
       question.replaceChildren()
     }
     state=next
+    if (current && !current.counted) reserve()
+    tick()
     $('learn').checked=!state.paused
     $('questions').checked=state.questions
     $('questions').disabled=state.paused
@@ -63,7 +64,8 @@ export function learning(audio,request) {
     const bass=trait==='bass'
     const weights=['light','balanced','heavy']
     const index=weights.indexOf(song.choices?.bass)
-    const options=bass ? [['Less',weights[Math.max(0,index-1)]],['Right',weights[index]],['More',weights[Math.min(2,index+1)]]]
+    const previous=state.answers[trait] ?? null
+    const options=bass && index<0 ? [['Light','light'],['Even','balanced'],['Heavy','heavy']] : bass ? [['Less',weights[Math.max(0,index-1)]],['Right',weights[index]],['More',weights[Math.min(2,index+1)]]]
       : [['Like',voiceType(song)],['Dislike','instrumental']]
     function button(label,handler) {
       const node=document.createElement('button')
@@ -78,18 +80,18 @@ export function learning(audio,request) {
       question.replaceChildren(title)
     }
     message(bass?'Bass next time?':'Vocals next time?')
-    async function answer(value) {
+    async function answer(value,undo=false) {
       if (current!==item || !state || state.paused) return
       message('Saving…')
       const result=await save({action:'answer',trait,value},true)
       if (current!==item) return
       if (!result || (result.answers[trait] ?? null)!==value) {
         message('Not saved.')
-        button('Retry',()=>answer(value))
-      } else if (!value) message('Undone')
+        button('Retry',()=>answer(value,undo))
+      } else if (undo) message('Undone')
       else {
         message('Saved for future songs')
-        button('Undo',()=>answer(null))
+        button('Undo',()=>answer(previous,true))
       }
     }
     for (const [label,value] of options) button(label,()=>answer(value))
@@ -98,21 +100,17 @@ export function learning(audio,request) {
     dismiss.setAttribute('aria-label','Dismiss question')
   }
 
+  function reserve() {
+    question.hidden=!current || Boolean(state && (state.paused || !state.questions || !questionDue(state.cadence,current.song.id)))
+  }
   function select(song,source) {
-    current=null
+    current=song ? {song,source} : null
     question.replaceChildren()
-    question.hidden=true
-    if (!state || !song || state.paused) return
-    const voice=voiceType(song)
-    const trait=song.choices?.bass && !state.answers.bass ? 'bass' :
-      voice && voice!=='instrumental' && !state.answers.voice ? 'voice' : null
-    const eligible=state.questions && trait && distinct.size>=2 && !distinct.has(song.id)
-    question.hidden=!eligible
-    current={song,source,trait,eligible}
+    reserve()
   }
   function tick() {
     const item=current
-    if (!item || audio.error || audio.seeking || audio.paused || audio.readyState<2 || item.song.streaming) return
+    if (!state || state.paused || !item || audio.error || audio.seeking || audio.paused || audio.readyState<2) return
     const {song,source}=item
     const id=song.id
     const seconds=listened(audio.played)
@@ -124,7 +122,19 @@ export function learning(audio,request) {
         save({action:'replay',id})
       }
     }
-    if (seconds<Math.min(25,song.seconds*.65) || document.hidden || $('listen').hidden || document.querySelector('dialog[open]')) return
+    const visible=!document.hidden && !$('listen').hidden && !document.querySelector('dialog[open]')
+    if (state.questions && !item.counted && seconds>=15) {
+      if (!questionDue(state.cadence,id)) {
+        item.counted=true
+        if (state.cadence.last!==id && !state.cadence.between.includes(id)) save({action:'between',id})
+      } else if (visible) {
+        item.counted=true
+        item.trait=questionTrait(song,state)
+        ask(item)
+        save({action:'question',trait:item.trait,id})
+      }
+    }
+    if (seconds<Math.min(25,song.seconds*.65) || !visible) return
     // Passive playback alone never raises a score. A later explicit
     // selection can still be a replay of something heard in Auto queue.
     heard.add(id)
@@ -132,15 +142,11 @@ export function learning(audio,request) {
       item.sustained=true
       save({action:'sustained',id})
     }
-    if (!item.counted && seconds>=12) {
-      item.counted=true
-      distinct.add(id)
-      if (item.eligible) {
-        distinct.clear()
-        ask(item)
-      }
-    }
   }
+  document.addEventListener('visibilitychange',tick)
+  const observer=new MutationObserver(tick)
+  observer.observe($('listen'),{attributes:true,attributeFilter:['hidden']})
+  for (const dialog of document.querySelectorAll('dialog')) dialog.addEventListener('close',tick)
   audio.addEventListener('timeupdate',tick)
   return {
     select,sync,
@@ -156,7 +162,6 @@ export function learning(audio,request) {
     reset() {
       generation++
       state=current=null
-      distinct.clear()
       heard.clear()
       question.replaceChildren()
       question.hidden=$('confirmForget').hidden=true

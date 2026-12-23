@@ -72,7 +72,7 @@ test('private suggestions vary their musical focus without disclosing regional h
   const calls=[]
   const ai=creative('mock',async(_,options)=>{
     calls.push(JSON.parse(options.body))
-    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'Muted bells over a slow groove'}]}]})
+    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:ideaText('Muted bells over a slow groove')}]}]})
   })
   for (let turn=1;turn<=4;turn++) await ai.suggest([{prompt:'British accent, synths. Lyrics: secret'}],{turn,bass:'light'})
   assert.equal(new Set(calls.map(c=>c.instructions)).size,4)
@@ -83,4 +83,32 @@ test('private suggestions vary their musical focus without disclosing regional h
   assert.equal(starts[0].style,'Jazz')
   assert.equal(starts[0].bass,'light')
   assert.equal(new Set(starts.map(s=>s.groove)).size,3)
+})
+
+function ideaText(prompt) { return JSON.stringify({prompt,choices:{groove:'bouncy',bass:'heavy',pace:'slow',energy:'intense',voice:'instrumental'}}) }
+
+test('feedback cadence survives restart and requires distinct listening before revisiting a trait',async t=>{
+  const {questionDue,questionTrait}=await import('../public/taste.js')
+  const dir=mkdtempSync(join(tmpdir(),'cadence-'))
+  t.after(()=>rmSync(dir,{force:true,recursive:true}))
+  const [a,b,c,d]=Array.from({length:4},()=>randomUUID())
+  const update=(action,id,extra={})=>preferences(dir).update({action,id,epoch:0,event:randomUUID(),...extra},{id})
+  assert(questionDue(undefined,a))
+  update('question',a,{trait:'bass'})
+  update('answer',a,{trait:'bass',value:'heavy'})
+  update('between',a)
+  update('between',b)
+  let state=update('between',b)
+  assert.equal(questionDue(state.cadence,c),false)
+  state=update('between',c)
+  for(const id of [b,c]) assert.equal(questionDue(state.cadence,id),false)
+  assert(questionDue(state.cadence,a)) // A → B → C → A can ask again with just three tracks.
+  assert(questionDue(state.cadence,d))
+  assert.equal(questionTrait({},state),'bass')
+  assert.equal(questionTrait({prompt:'Instrumental'},state),'bass')
+  assert.equal(questionTrait({choices:{voice:'sung'}},state),'voice')
+  state=update('question',d,{trait:'bass'})
+  assert.equal(state.answers.bass,'heavy')
+  assert.equal(state.cadence.between.length,0)
+  assert.equal(update('reset',d).cadence,undefined)
 })
