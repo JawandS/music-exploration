@@ -1,4 +1,4 @@
-import {answerFit,evidence,period} from './taste.js'
+import {answerFit,evidence,period,answersFor} from './taste.js'
 import { fields, words } from './catalog.js'
 
 export function enqueueManual(queue,track) {
@@ -28,6 +28,7 @@ export function createMix(random=Math.random) {
   function picks(catalog,queue,active,state={},count=0) {
     state ??= {}
     const slot=period()
+    const answers=answersFor(state,slot)
     const excluded=new Set([active?.id,...removed,...heard,...queue.map(item=>item.id)])
     const affinity=new Map(),pool=[]
     for (const {song,index} of catalog.values()) {
@@ -40,7 +41,7 @@ export function createMix(random=Math.random) {
       const fit=entry.tags.reduce((sum,tag)=>sum+Math.max(-2,Math.min(3,affinity.get(tag))),0)
       const song=entry.song
       entry.score=(song.rating==='like'?22:0)+Math.max(-3,Math.min(3,fit))+
-        answerFit(song,state.answers)+evidence(state.songs?.[song.id],slot)+random()
+        answerFit(song,answers)+evidence(state.songs?.[song.id],slot)+random()
       entry.similar=remaining>0 && entry.tags.some(tag=>avoid.includes(tag))
     }
     pool.sort((a,b)=>Number(a.similar)-Number(b.similar) || b.score-a.score)

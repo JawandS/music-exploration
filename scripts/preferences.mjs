@@ -91,9 +91,14 @@ async function run(width,colorScheme) {
     if (colorScheme==='dark') {
       // Force one lost answer, then retry deliberately.
       if (width===320) await page.route('**/taste',r=>r.abort(),{times:1})
+      await page.evaluate(()=>{Date.prototype.getHours=()=>21})
       await page.getByText('More',{exact:true}).tap()
       if (width===320) await page.locator('#question').getByText('Retry').tap()
+      await page.locator('#question').getByText('Undo',{exact:true}).waitFor()
+      await page.evaluate(()=>{Date.prototype.getHours=()=>22})
+      const undo=page.waitForRequest(r=>r.url().endsWith('/taste') && r.postDataJSON().undo)
       await page.locator('#question').getByText('Undo',{exact:true}).tap()
+      assert.equal((await undo).postDataJSON().slot,'evening')
       await page.getByText('Undone',{exact:true}).waitFor()
       await shot('undo')
       assert.deepEqual(await bounds(),start)
@@ -162,7 +167,7 @@ async function run(width,colorScheme) {
     }))
     await shot('blank')
     const blank=await targets()
-    assert(blank.length===14 && blank.every(([x,y,w,h])=>x>=0 && y>=0 && w>=44 && h>=44 && y+h<=page.viewportSize().height))
+    assert(blank.length===14 && blank.every(([x,y,w,h])=>x>=0 && y>=0 && w>=44 && h>=44 && y+h<=page.viewportSize().height),JSON.stringify(blank))
     const stable=async()=>assert.deepEqual(await targets(),blank)
     await tap('#starters button:first-child')
     await stable()

@@ -1,3 +1,4 @@
+import { soundMatch } from './match.js'
 import {preferences,hints,palette} from './taste.js'
 import pkg from './package.json' with {type:'json'}
 import { progressive } from './progressive.js'
@@ -15,7 +16,7 @@ import { join } from 'node:path'
 
 const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
 const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
-const assets = new Map(['index.html', 'style.css', 'app.js','art.js','sleeve.js','catalog.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
+const assets = new Map(['index.html', 'style.css','shared.js','sound-match.js', 'app.js','art.js','sleeve.js','catalog.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
@@ -185,6 +186,13 @@ export function station(env = process.env, request = fetch, shutdown) {
     return initial
   }
   let attempts = [], jobs = []
+  const quiz=soundMatch({root,key,request,taste,shutdown,capacity(remaining){
+    const now=Date.now()
+    jobs=jobs.filter(time=>time>now-3600000)
+    if (jobs.length+remaining>12) return false
+    jobs.push(now)
+    return true
+  }})
   return createServer({ requestTimeout: 10000 }, async (req, res) => {
     res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -246,12 +254,18 @@ export function station(env = process.env, request = fetch, shutdown) {
           return store.stream(req,res,song,media[2])
         }
         if (!session()) return req.headers['x-radio-session'] ? fail(401,'Station locked.') : fail(404,'Not found')
+        if (path==='/match') return send(200,quiz.read())
+        const clip=/^\/match\/([^/]+)\/([0-3])$/.exec(path)
+        if (clip && quiz.stream(req,res,clip[1],Number(clip[2]))) return
         if (path === '/library') {
           const songs = await readLibrary()
           if (!session()) return fail(401,'Station locked.')
           let learning
           try { learning=taste.read() } catch {}
-          return send(200,{songs,learning,...(learning && {palette:palette(songs,learning,env.MUSIC_PREFERENCES,ideas)})})
+          return send(200,{songs,learning,...(learning && {
+            palette:palette(songs,learning,env.MUSIC_PREFERENCES,ideas,req.headers['x-radio-slot']),
+            starterBase:palette(songs,{songs:{},answers:{}},env.MUSIC_PREFERENCES,ideas)
+          })})
         }
         if (path === '/credits') {
           const account = await balance(key,request)
@@ -271,7 +285,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(503,'Library unavailable.') }
       return fail(404,'Not found')
     }
-    if (req.method !== 'POST' || !['/unlock', '/lock', '/transcribe', '/radio', '/song', '/share', '/rate', '/taste', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
+    if (req.method !== 'POST' || !['/unlock', '/lock', '/match', '/transcribe', '/radio', '/song', '/share', '/rate', '/taste', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
     if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
     if (req.url === '/lock') {
       const id = session()
@@ -326,6 +340,12 @@ export function station(env = process.env, request = fetch, shutdown) {
     // Retired clients may still have queued planner commands or song grants.
     if (req.url==='/radio' || body?.radioId!==undefined) {
       return send(410,{failed:true,error:'Automatic radio is off. Reload to create one song.'})
+    }
+    if (req.url==='/match') {
+      try {
+        const result=quiz.command(body,session,activeJob)
+        return result ? send(200,result) : fail(409,'Check the current round before continuing.')
+      } catch { return fail(507,'Could not save Sound match. Check the current round.') }
     }
     if (req.url==='/transcribe') {
       if (!ai) return fail(503,'Dictation unavailable. Type your request.')
@@ -427,6 +447,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(422,photo ? photoError : refinementError) }
       finally { suggesting = false }
     }
+    if (quiz.busy) return send(409,{reason:'busy',error:'Sound match is composing. Try again later.'})
     if (activeJob) return activeJob === requestId ? send(202,progress) : send(409,{reason:'busy',error:'Station is composing. Try again later.'})
     let approved = null
     if (body.preview !== undefined) {

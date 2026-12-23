@@ -39,7 +39,7 @@ export function setupViews() {
   $('suggest').querySelector('svg').insertAdjacentHTML('beforeend','<path d="M19 2v6m-3-3h6"/>')
   // A reload always starts on Radio, even if the old document was in Settings.
   history.replaceState({page:'listen'},'')
-  const panes=['listen','settings','library','tracePanel','tastePanel'].map($)
+  const panes=['listen','settings','library','tracePanel','tastePanel','matchPanel'].map($)
   const sheet=$('sheet'), signOut=$('signOut')
   let current=$('listen'), opener
   const depth=()=>current===$('listen') ? 0 : current===$('settings') ? 1 : 2
@@ -71,6 +71,7 @@ export function setupViews() {
   }
   $('gear').onclick=()=>visit('settings')
   $('libraryTab').onclick=()=>visit('library')
+  $('matchTab').onclick=()=>visit('matchPanel')
   $('tasteTab').onclick=()=>visit('tastePanel')
   $('diagnostics').onclick=()=>visit('tracePanel')
   $('back').onclick=()=>history.back()
@@ -82,11 +83,12 @@ export function setupViews() {
 
   function open(kind='filters') {
     if (sheet.open || signOut.open) return
-    opener=document.activeElement
+    opener=kind==='picker' ? $('addQueue') : document.activeElement
+    $('picker').hidden=kind!=='picker'
     $('buildBody').hidden=$('buildActions').hidden=kind!=='create'
     $('filterBody').hidden=kind!=='filters'
     $('themeBody').hidden=kind!=='theme'
-    $('sheetTitle').textContent={create:'Create song',theme:'Theme',filters:'Filters',song:'Song'}[kind]
+    $('sheetTitle').textContent={picker:'Add to queue',create:'Create song',theme:'Theme',filters:'Filters',song:'Song'}[kind]
     history.pushState({page:current.id,sheet:true},'')
     sheet.showModal()
     $('sheetBody').scrollTop=0
@@ -106,6 +108,9 @@ export function setupViews() {
     }
     if (!$('buildBody').hidden) sheet.dispatchEvent(new Event('dismissbuild'))
     sheet.close()
+    $('picker').hidden=true
+    $('pickList').replaceChildren()
+    $('pickSearch').value=''
     $('buildActions').hidden=$('buildBody').hidden=true
     $('songBody').replaceChildren()
     delete $('songBody').dataset.song

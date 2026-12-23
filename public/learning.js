@@ -25,7 +25,7 @@ export function learning(audio,request) {
   function save(fields,explicit=false) {
     if (!state || (!explicit && state.paused)) return
     const ticket=generation
-    const payload={...fields,event:crypto.randomUUID(),epoch:state.epoch,slot:period()}
+    const payload={event:crypto.randomUUID(),epoch:state.epoch,slot:period(),...fields}
     const write=async()=>{
       if (ticket!==generation) return
       try {
@@ -64,7 +64,7 @@ export function learning(audio,request) {
     const bass=trait==='bass'
     const weights=['light','balanced','heavy']
     const index=weights.indexOf(song.choices?.bass)
-    const previous=state.answers[trait] ?? null
+    let pending,undoEvent
     const options=bass && index<0 ? [['Light','light'],['Even','balanced'],['Heavy','heavy']] : bass ? [['Less',weights[Math.max(0,index-1)]],['Right',weights[index]],['More',weights[Math.min(2,index+1)]]]
       : [['Like',voiceType(song)],['Dislike','instrumental']]
     function button(label,handler) {
@@ -82,36 +82,43 @@ export function learning(audio,request) {
     message(bass?'Bass next time?':'Vocals next time?')
     async function answer(value,undo=false) {
       if (current!==item || !state || state.paused) return
+      // Reuse the original slot and ID even after midnight or a lost reply.
+      pending ??= {event:crypto.randomUUID(),slot:period()}
+      if (undo) undoEvent ??= crypto.randomUUID()
       message('Saving…')
-      const result=await save({action:'answer',trait,value},true)
+      const result=await save({action:'answer',trait,...(undo ? {undo:pending.event,slot:pending.slot,event:undoEvent} : {...pending,value})},true)
       if (current!==item) return
-      if (!result || (result.answers[trait] ?? null)!==value) {
+      if (!result || !undo && result.undo?.[trait]?.event!==pending.event) {
         message('Not saved.')
         button('Retry',()=>answer(value,undo))
       } else if (undo) message('Undone')
       else {
         message('Saved for future songs')
-        button('Undo',()=>answer(previous,true))
+        button('Undo',()=>answer(null,true))
       }
     }
     for (const [label,value] of options) button(label,()=>answer(value))
-    const dismiss=button('',()=>question.replaceChildren())
+    const dismiss=button('',()=>{
+      question.replaceChildren()
+      save({action:'dismiss',id:song.id})
+    })
     icon(dismiss,'close')
     dismiss.setAttribute('aria-label','Dismiss question')
   }
 
   function reserve() {
-    question.hidden=!current || Boolean(state && (state.paused || !state.questions || !questionDue(state.cadence,current.song.id)))
+    question.hidden=!current || Boolean(state && (state.paused || !state.questions || !questionDue(state.cadence,current.song.id,current.queued)))
   }
   function select(song,source) {
-    current=song ? {song,source} : null
+    const queued=source==='queue' || source==='auto'
+    current=song ? {song,source,queued} : null
     question.replaceChildren()
     reserve()
   }
   function tick() {
     const item=current
     if (!state || state.paused || !item || audio.error || audio.seeking || audio.paused || audio.readyState<2) return
-    const {song,source}=item
+    const {song,source,queued}=item
     const id=song.id
     const seconds=listened(audio.played)
     if (seconds<.25) return
@@ -124,14 +131,14 @@ export function learning(audio,request) {
     }
     const visible=!document.hidden && !$('listen').hidden && !document.querySelector('dialog[open]')
     if (state.questions && !item.counted && seconds>=15) {
-      if (!questionDue(state.cadence,id)) {
+      if (!questionDue(state.cadence,id,queued)) {
         item.counted=true
-        if (state.cadence.last!==id && !state.cadence.between.includes(id)) save({action:'between',id})
+        if (state.cadence.cooldown || state.cadence.last!==id && !state.cadence.between.includes(id)) save({action:'between',id})
       } else if (visible) {
         item.counted=true
         item.trait=questionTrait(song,state)
         ask(item)
-        save({action:'question',trait:item.trait,id})
+        save({action:'question',trait:item.trait,id,queued})
       }
     }
     if (seconds<Math.min(25,song.seconds*.65) || !visible) return
