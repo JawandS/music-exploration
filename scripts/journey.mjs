@@ -1,4 +1,5 @@
 // Exercise the actual UI on loopback. No credentials or provider traffic.
+import pkg from '../package.json' with {type:'json'}
 import assert from 'node:assert/strict'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -99,7 +100,7 @@ async function journey(width,colorScheme) {
   assert(await page.isChecked('#autoQueue'))
   await tap('#autoQueue')
   await button('Settings').tap()
-  assert.match(await page.textContent('#version'),/^Version .+ · abc1234$/)
+  assert.equal(await page.textContent('#version'),'Version '+pkg.version)
   const head=await page.evaluate(()=>player.currentTime)
   await shot('settings')
   await page.waitForFunction(t=>!player.paused && player.currentTime>t,head)
