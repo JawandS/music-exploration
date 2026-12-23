@@ -25,7 +25,7 @@ Run `python3 scripts/plan.py` with the commands below from the shared staging ch
 
 3. During a hold, publication queues under the shared Git directory with a file lock. New additions remain visible to `read`. Skip dispatch until release cleanup publishes the changes. Outside a hold, publication uses an isolated worktree and a normal staging push. If local sync is pending, fast-forward only when clean.
 4. `dispatch R14` prints a message pinned to published staging. Follow the orchestrator handoff rules. It never sends messages.
-5. After verifying the report, preview `close R14 --base DISPATCH_SHA`, then repeat with `--apply` to queue or publish. Close multiple IDs together only when all were approved at that revision. If scope changed, compare the report to newer owner decisions and keep outstanding work open.
+5. After verification, preview `close R14 --base DISPATCH_SHA` and review the remaining IDs, TODO and FUTURE. Add repeatable `--todo 'Review the layout.'` or `--future 'Exact bullet text'` without the leading dash for resolved items. Preview again, then repeat with `--apply` for one atomic update. If a bullet changed or disappeared, reread before retrying. Close IDs together only if approved at that revision. Keep changed scope open for review.
 
 ## Recovery
 

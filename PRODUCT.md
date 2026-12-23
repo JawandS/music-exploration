@@ -24,7 +24,7 @@ The station plays real music. Locked visitors can unlock or listen to explicitly
 
 Use the Listen concept’s cover-led player. Put song visibility and queue actions within easy reach. Always refine requests with OpenAI, falling back to the original with a visible warning if refinement fails. Iterate on the live preview without another mockup gate.
 
-Keep the featured cover tied to the current song. Let a subtle wave in the player background respond to the sound while the cover remains steady. Prioritize uninterrupted mobile playback, privacy and reduced motion.
+Keep the current cover steady. Make Listen feel alive with bold, full-screen movement driven by the music and colored by the cover. Preserve legibility, uninterrupted mobile playback, privacy and reduced motion.
 
 Keep the player usable without explanatory paragraphs. Changing visibility must not move controls. Listening should continue when switching apps or locking the phone, with media controls for the actual track.
 
@@ -37,3 +37,7 @@ Prefer familiar icons for common actions across the station. Keep visible words 
 ## Mobile design direction
 
 Afterglow has two destinations. Listen keeps the current song, request and queue together. Library is one tap away and keeps the listener's place. Use Paper and Ink, with artwork and audio carrying the character. Show fewer controls at once, keep frequent actions within reach and reveal secondary details on demand. The owner reviews the finished live experience. Keep mobile screenshots private.
+
+Default new requests to Dynamic duration. OpenAI chooses a full song length between 2:30 and 4:00 to fit the music. Explicit duration controls always take precedence.
+
+Keep Copy link visible beside song visibility on Listen, in Library and in details. Dim and disable it for private songs.

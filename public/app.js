@@ -65,6 +65,9 @@ systemDark.addEventListener('change',updateThemeButton)
 updateThemeButton()
 
 const queue = []
+// Only remember recordings that actually started in this unlocked tab.
+const played = []
+let started = false
 const queueRows = new WeakMap()
 const timeText = value => Math.floor(value / 60) + ':' + String(Math.floor(value % 60)).padStart(2,'0')
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms))
@@ -74,7 +77,7 @@ let libraryTimer, libraryVersion = 0, creditsVersion = 0
 const audio = new Audio()
 const art = playerArt(audio)
 let sessionId = null, checking = true, active, generating = false
-const playing = () => !audio.paused
+const playing = () => !audio.paused && !audio.error
 const notice = text => $(sessionId ? '#notice' : '#error').textContent = text
 
 function duration() {
@@ -93,6 +96,7 @@ function controls() {
   $('#total').textContent = timeText(length)
   $('#play').disabled = !active?.ready
   $('#skip').disabled = !active
+  $('#previous').disabled = !played.length
   $('#play').setAttribute('aria-label', playing() ? 'Pause' : 'Play')
   $('#toggle').setAttribute('aria-label',playing() ? 'Pause' : 'Play')
   for (const button of [$('#play'),$('#toggle')]) icon(button,playing() ? 'pause' : 'play')
@@ -237,21 +241,37 @@ function dispose(track) {
   if (track?.pending) notice('Already submitted. Credits may still apply.')
 }
 
+function playbackFailure() {
+  if (!active) return
+  $('#playerAlert').textContent = audio.error ? 'Audio unavailable. Try Play again or skip this song.' : 'Tap Play to listen, or skip this song.'
+  syncMedia()
+}
+
 async function play() {
   const track = active
   if (!track?.ready) return
-  track.blocked = false
+  if (audio.error) audio.load()
   try { await audio.play() }
-  catch {
-    if (track === active) {
-      track.blocked = true
-      notice('Tap Play to listen, or skip this song.')
-    }
+  catch (error) {
+    if (track===active && error.name!=='AbortError') playbackFailure()
   }
   controls()
 }
 
-function advance(next = queue[0]?.ready ? queue.shift() : undefined) {
+function previous() {
+  if (!active || !played.length) return
+  const focus = document.activeElement===$('#previous')
+  queue.unshift(active)
+  advance(played.pop(),true)
+  if (focus && $('#previous').disabled) $('#play').focus({preventScroll:true})
+}
+
+function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false) {
+  if (!back && started && active && sessionId) {
+    played.push(active)
+    if (played.length>50) played.shift()
+  }
+  started=false
   audio.pause()
   audio.removeAttribute('src')
   audio.load()
@@ -460,13 +480,14 @@ $('#seek').oninput = event => {
   audio.currentTime = event.target.valueAsNumber
   controls()
 }
+$('#previous').onclick = previous
 $('#skip').onclick = audio.onended = () => advance()
 const media = navigator.mediaSession
 let metadataKey
 function updateMedia() {
   if (!media) return
   const song = sessionId && active?.ready ? active : null
-  const key = song ? song.id + song.cover : ''
+  const key = song ? song.id + song.cover + Boolean(played.length) : ''
   if (key === metadataKey) return
   metadataKey = key
   if (window.MediaMetadata) media.metadata = song ? new MediaMetadata({
@@ -478,6 +499,7 @@ function updateMedia() {
   }
   const handlers = {
     play:()=>play(),pause:()=>audio.pause(),nexttrack:()=>advance(),
+    previoustrack:played.length ? previous : null,
     seekto:event=>seek(event.seekTime),
     seekbackward:event=>seek(audio.currentTime-(event.seekOffset || 10)),
     seekforward:event=>seek(audio.currentTime+(event.seekOffset || 10))
@@ -497,10 +519,15 @@ function syncMedia() {
   }
 }
 audio.onloadedmetadata = audio.onseeked = syncMedia
-audio.onerror = () => {
-  if (active?.id) notice('Audio unavailable. Try replaying from your library or skip this song.')
+audio.onerror = playbackFailure
+audio.onpause = syncMedia
+audio.onplaying = () => {
+  if (active && playing()) {
+    started=true
+    $('#playerAlert').textContent=''
+  }
+  syncMedia()
 }
-audio.onpause = audio.onplaying = syncMedia
 audio.ontimeupdate = controls
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('radio') : null
 let revision = 0
@@ -558,6 +585,8 @@ function resetStation() {
   revision++
   interruptedView = null
   lastSubmission = null
+  played.length=0
+  started=false
   $('#fallback').textContent = $('#queueStatus').textContent = ''
   changing.clear()
   art.clear()
@@ -1117,7 +1146,7 @@ function libraryEntry(song) {
 }
 
 function applySong(update,batch=false) {
-  for (const track of [active,...queue]) {
+  for (const track of [active,...queue,...played]) {
     if (track?.id===update.id) Object.assign(track,update)
   }
   const old=catalog.get(update.id)

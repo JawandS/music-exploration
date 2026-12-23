@@ -51,7 +51,7 @@ For a manual check before spending music credits, an unlocked owner can POST the
 
 ## Artwork and background audio
 
-The sleeve and media controls use only the selected song. Switching tracks or clearing playback removes its art. A separate offline decoder estimates energy in 40 ms windows from an authenticated audio read of up to 12 MB. The wave follows native playback time and settles on silence or pause. Reduced motion, hidden tabs and unsupported decoders disable the effect. Playback does not depend on analysis.
+The sleeve and media controls use only the selected song. Switching tracks or clearing playback removes its art. A separate offline decoder estimates energy in 40 ms windows from an authenticated audio read of up to 12 MB. The full Listen background follows measured energy, low frequencies and transients at native playback time. It settles on silence or pause. Reduced motion, hidden tabs, Library and unsupported decoders disable animation. Previous uses the last 50 started tracks in memory in this unlocked tab. Going back moves the displaced song to the front of Up next. Lock or loss of session clears this history. Playback does not depend on analysis.
 
 Search and filters run locally on the unlocked library. The station suggests genres and moods from explicit terms in descriptions. To override them, open song details and save comma-separated private tags. Empty fields are valid. Use suggested tags restores inference. A stale editor must load the latest revision before overwriting another edit. Lock clears the search, tags and loaded songs from the page.
 

@@ -176,6 +176,10 @@ def run(args, queue):
         for key in args.ids:
             require(key in approved, f"{key} absent at dispatch.")
             incoming.append({"file": DOCS[0], "close": key, "scope": approved[key]})
+        for name, resolved in (("TODO.md", args.todo), ("FUTURE.md", args.future)):
+            for item in resolved:
+                require(item.strip() and "\n" not in item, "Supply one exact bullet without its dash.")
+                incoming.append({"file": name, "find": "- " + item, "replace": ""})
         message = "Close verified work " + ", ".join(args.ids)
     elif cmd in ("publish", "preview"):
         raw = sys.stdin.read()
@@ -191,6 +195,10 @@ def run(args, queue):
         if docs != previous:
             additions.append(change)
     batches(docs[DOCS[0]])
+    if cmd == "close" and not args.apply:
+        print("Remaining backlog:", ", ".join(batches(docs[DOCS[0]])) or "empty")
+        for name in ("TODO.md", "FUTURE.md"):
+            print(name, "\n".join(docs[name].splitlines()[1:]).strip() or "empty", sep="\n")
     changed = {name for name in DOCS if docs[name] != before[name]}
     for name in sorted(changed):
         print("".join(difflib.unified_diff(before[name].splitlines(True), docs[name].splitlines(True),
@@ -220,6 +228,9 @@ def main():
     close = actions.add_parser("close", help="Preview completion against original scope.")
     close.add_argument("ids", nargs="+")
     close.add_argument("--base", required=True, help="Dispatch SHA")
+    for kind in ("todo", "future"):
+        close.add_argument("--" + kind, action="append", default=[], metavar="TEXT",
+                           help="Remove one resolved bullet by exact text without its dash. Repeat as needed.")
     close.add_argument("--apply", action="store_true", help="Publish or queue the completion.")
     push = actions.add_parser("publish", help="Publish or queue a Markdown append or JSON edits.")
     push.add_argument("message")

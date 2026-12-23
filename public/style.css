@@ -84,15 +84,20 @@ strong svg { color:var(--rust); width:24px }
 #gate .record { margin-block:0 32px }
 #art { position:absolute; inset:0; overflow:hidden; border-radius:6px }
 #art img { width:100%; height:100%; object-fit:cover }
-#wave { position:absolute; width:min(158%,550px); height:92%; inset:4% auto auto 58%; transform:translateX(-50%); z-index:-2; color:var(--action); opacity:.75 }
-#transport { margin-top:16px }
+#transport { margin-top:12px }
 .row { justify-content:space-between }
 #visibility,#links { width:88px; flex:none; gap:0 }
 #visibility input,#links input { width:44px; border:1px solid var(--rule) }
 #scrub { font-variant-numeric:tabular-nums; gap:12px }
 #seek { flex:1; min-width:0 }
-.controls { justify-content:center; gap:12px }
-#vote { margin-inline-end:16px }
+.identity { display:flex; align-items:center; flex-wrap:wrap; gap:0 12px }
+#title { flex:1 0 min(200px,100%); min-width:0 }
+@media (max-width:440px), (min-width:960px) { #title { flex-basis:100% } }
+#vote { color:var(--muted) }
+#visibility { margin-left:auto }
+.controls { justify-content:center; gap:24px }
+#previous svg { transform:scaleX(-1) }
+#previous:disabled { opacity:.35 }
 #play { width:60px; height:60px; border-radius:50% }
 #play svg { width:28px; height:28px }
 [data-shape=play], [data-shape=pause], [data-shape=skip] { fill:currentColor }
@@ -182,11 +187,26 @@ summary { line-height:44px }
   #player { grid-row:1/4; grid-column:1; padding:0 }
   #desk,#upnext,#queueStatus { grid-column:2 }
   #player:has(#transport[hidden]) .record { margin-top:0; width:240px }
-  #wave { width:132% }
   .track { min-height:84px; column-gap:12px }
   dialog { margin:auto; border-radius:24px }
 }
-#player { overflow:clip; overflow-clip-margin:4px }
-#listen:has(#transport[hidden]) #player { overflow:visible }
 #library { overflow-anchor:none }
 #library:has(ul li:not([hidden])) #libraryStatus:not(:empty) { margin:0 }
+
+/* A stationary backdrop stays behind the independently scrolling Listen pane. */
+#wave {
+  position:fixed; inset:0; width:100%; height:100%; z-index:-1;
+  pointer-events:none; color:light-dark(black,white);
+}
+body:has(#listen[hidden], #station[hidden]) #wave { display:none }
+@media (prefers-reduced-motion:reduce) { #wave { display:none } }
+body:has(#wave[data-active]) {
+  --muted:var(--ink);
+  --rust:light-dark(#732807,#ffd3bf);
+  --veil:color-mix(in srgb,var(--paper) 62%,transparent);
+}
+#wave[data-active] ~ header, #wave[data-active] ~ #station footer,
+#wave[data-active] ~ #station :is(#transport,#upnext,.balance,#job,.warning,#notice,#queueStatus,#resume,#playerAlert) {
+  background:var(--veil); border-radius:16px;
+  box-shadow:0 0 20px 12px var(--veil);
+}

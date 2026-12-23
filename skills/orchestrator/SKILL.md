@@ -20,4 +20,6 @@ Read PRODUCT.md and BACKLOG.md. Use [planning-queue](../planning-queue/SKILL.md)
 
 Verify reported evidence against the current scope before closing IDs. Distinguish implemented, merged and live. For a failure, separate the observed symptom from the suspected cause. For paid work report confirmed charges, estimates and unknowns separately. Never infer a failed request was free just because billing is delayed.
 
-Notify the owner once with the relevant link, material limitations and outstanding decisions. A completion message alone never starts another batch. Leave an empty backlog idle.
+On every delivery or owner decision, review all three lists. Remove verified batches, resolved or superseded reviews and deferred ideas that were promoted, delivered or dropped. Keep still-open items even when related work shipped. Git holds the history. Leave empty lists idle.
+
+Notify the owner once with the relevant link, material limitations and outstanding decisions. A completion message alone never starts another batch.
