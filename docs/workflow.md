@@ -53,7 +53,7 @@ For a manual check before spending music credits, an unlocked owner can POST the
 
 ## Artwork and background audio
 
-The sleeve and media controls use only the selected song. Switching tracks or clearing playback removes its art. A separate offline decoder estimates energy in 40 ms windows from an authenticated audio read of up to 12 MB. The full Listen background follows measured energy, low frequencies and transients at native playback time. It settles on silence or pause. Reduced motion, hidden tabs, Library and unsupported decoders disable animation. Previous uses the last 50 started tracks in memory in this unlocked tab. Going back moves the displaced song to the front of Up next. Lock or loss of session clears this history. Playback does not depend on analysis.
+The sleeve shows the selected song. Media controls use its artwork or the station icon for photo songs. Switching tracks or clearing playback removes its art. A separate offline decoder estimates energy in 40 ms windows from an authenticated audio read of up to 12 MB. The full Listen background follows measured energy, low frequencies and transients at native playback time. In radio, artwork dissolves into a queued cover and back each minute. The 3D ribbons keep drifting in silence. Missing analysis leaves the slow drift intact. Pause, reduced motion, hidden tabs and secondary pages suspend drawing. A canvas fallback handles unavailable or lost WebGL. Previous uses the last 50 started tracks in memory in this unlocked tab. Going back moves the displaced song to the front of Up next. Lock or loss of session clears this history. Playback does not depend on analysis.
 
 Search and filters run locally on the unlocked library. The station suggests genres and moods from explicit terms in descriptions. Select Favorites only in Filters for songs rated thumbs up. Tap the title or three dots for queue, ratings and sharing. Details reveals date, cost, original text and the expanded prompt together. Legacy private tags stay on disk but do not influence discovery. Lock clears search and loaded songs from the page.
 
@@ -67,11 +67,11 @@ Inspect both themes at 390×844, 320×640, 430×932 and a desktop width. Use dis
 
 ## Radio and explicit creation
 
-Build keeps the description separate from optional choices. Apply edits the draft and Generate submits it. The station validates bass, pace, energy, voice, style and mood before refinement, binds them to the preview and puts their direction first in the submitted prompt even on fallback. A Dynamic request can use a concise 90–150 second arrangement. Fixed timing remains available.
+Create song has a private draft with optional sound choices. Generate submits it once. The station validates bass, pace, energy, voice, style and mood before refinement, binds them to the preview and puts their direction first in the submitted prompt even on fallback. A Dynamic request can use a concise 90–150 second arrangement. Fixed timing remains available.
 
-Radio Play starts a mix. Update steers future automatic choices. Strong local matches play immediately. For gaps, OpenAI chooses among eligible saved songs or plans an original using musical descriptors, current direction and session signals. A new unlock does not start radio. Each explicit Play or Update can replace the previous radio session. After an initial gap, further automatic work needs advancing playback, with one turn per song. Stop drops automatic picks and retains manual requests. A submitted song may finish privately after stopping. Settings → Saved songs only disables paid radio planning and generation. Create song → Generate is a separate explicit request.
+Start radio begins a mix. Update steers future automatic choices. Strong local matches play immediately. For gaps, OpenAI chooses among eligible saved songs or plans an original using musical descriptors, current direction and session signals. A new unlock does not start radio. Each explicit Start radio or Update can replace the previous radio session. After an initial gap, further automatic work needs advancing playback, with one turn per song. Stop drops automatic picks and retains manual requests. A submitted song may finish privately after stopping. Settings → Saved songs only disables paid radio planning and generation. Create song → Generate is a separate explicit request.
 
-Build can attach a temporary photo for Generate. The browser resizes it to JPEG and the server checks dimensions and re-encodes it. OpenAI translates it into musical direction. If interpretation fails, no music is submitted. Dictation sends a short WebM clip for transcription and inserts editable text at the cursor. Dismissing the field or locking cancels capture. Neither media input is saved with recordings. Run `node scripts/sparkle.mjs` with Playwright Core and Chromium available for the two-request regression. Set PLAYWRIGHT_MODULE to its module path when installed separately.
+Create song can attach a photo for Generate. The browser resizes it to JPEG and the server checks dimensions and re-encodes it. OpenAI translates it into musical direction. If interpretation fails, no music is submitted. Dictation sends a short WebM clip for transcription and inserts editable text at the cursor. Dismissing the field or locking cancels capture. New photo songs keep the sanitized JPEG as their private cover. Sharing the song exposes only the audio and a neutral station icon, also used for OS artwork. Earlier uploads are unavailable. Dictation audio is discarded. Run `node scripts/sparkle.mjs` with Playwright Core and Chromium available for the two-request regression. Set PLAYWRIGHT_MODULE to its module path when installed separately.
 
 ## Installing Unheard
 
@@ -80,3 +80,17 @@ Open https://radio.jawand.dev/ in Android Chrome and choose Install app or Add t
 To compare screen-off audio privately, play a saved recording for 30 seconds with the screen locked. Repeat at the same point and volume on the same device and output route from https://radio.jawand.dev/?audio-check. In that tab tapping a Library cover opens the same recording directly in the browser player. This leaves the station and its temporary queue. Use the normal root URL to return. Do not share the media URL. Report sound, return position and any interruptions for each player separately.
 
 For a device interruption, enable Settings → Playback log before testing. The most recent 80 transitions stay in memory until Stop and clear, sign-out or reload. Compare the same route after external dictation resumes automatically, then after a deliberate pause and play. Test each for 30 seconds with the display off. The log records taps, media state and position, with no song information or transmission. Check sound separately.
+
+### Rendered release checks
+
+With Node 24, Playwright Core and its Chromium installed, run the following from the candidate worktree. If Playwright is installed elsewhere, set `PLAYWRIGHT_MODULE` to its absolute module path. These scripts use synthetic recordings on loopback and require no credentials.
+
+```sh
+node scripts/journey.mjs
+node scripts/recovery.mjs
+node scripts/sparkle.mjs
+```
+
+The journey prints a private temporary directory containing viewport PNGs. Compare both themes, especially 320 and 390 pixels, against the prior release. Verify the radio transport, direct Create song sheet, aligned Settings rows, Library, navigation focus, keyboard and ready queue action. The recovery test interrupts startup, playback and submitted jobs. Check that status reads use the same ID and do not submit music again. A simulated visibility change cannot establish whether a physical speaker remains audible.
+
+Follow [phone review](ui-review.md) for the independent walkthrough and reviewer record. Commit the candidate and send its SHA, fixture frames, verdict and device gaps to the orchestrator. Under the planning hold after the final fetch run `python3 scripts/review_ui.py check origin/main HEAD` from the clean candidate before merging its PR. Recheck any changed candidate. Verify both deployed hosts with existing recordings and check the served revision.

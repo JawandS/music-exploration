@@ -1,3 +1,4 @@
+import {cycle} from "../public/art.js"
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { envelope, motionMap } from '../public/art.js'
@@ -38,4 +39,21 @@ test('a bright accent survives mastered levels and quiet or silent motion settle
   assert.ok(signal.energy[28]>signal.energy[8]*4)
   assert.ok(signal.energy[79]<.001)
   assert.ok(signal.travel[79]-signal.travel[78]<.001)
+})
+
+
+test('radio crossfades to only the planned art, then home, from the audio clock',()=>{
+  const ids=['a','b']
+  const at=t=>cycle(t,ids)
+  assert.deepEqual(at(0),{id:'a',amount:0})
+  assert.equal(at(24).amount,0)
+  assert.equal(at(27).amount,.5)
+  assert.equal(at(30).amount,1)
+  assert.equal(at(54).amount,1)
+  assert.equal(at(57).amount,.5)
+  assert.deepEqual(at(60),{id:'b',amount:0})
+  assert.deepEqual(at(90),{id:'b',amount:1})
+  assert.deepEqual(at(150),at(30))
+  assert.deepEqual(cycle(90,['c']),{id:'c',amount:1})
+  assert.deepEqual(cycle(90,[]),{id:undefined,amount:0})
 })

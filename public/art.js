@@ -1,3 +1,5 @@
+import {scene} from "./scene.js"
+
 // One 8 kHz offline decode, independent of the native audio graph.
 const steps = 25
 export function envelope(buffer) {
@@ -139,60 +141,130 @@ function ribbons(ctx,w,h,hues,dark,energy,bass,hit,phase) {
   }
 }
 
+// Visit one queued sleeve per minute, spending half that minute back home.
+export function cycle(time,ids) {
+  const slot=Math.floor(time/60)
+  const t=time-slot*60
+  const x=Math.max(0,Math.min(1,(Math.min(t,84-t)-24)/6))
+  return {id:ids[slot%ids.length],amount:ids.length ? x*x*(3-2*x) : 0}
+}
+
+function texture(image) {
+  const scale=Math.min(1,768/Math.max(image.naturalWidth,image.naturalHeight))
+  const copy=document.createElement('canvas')
+  copy.width=Math.max(1,Math.round(image.naturalWidth*scale))
+  copy.height=Math.max(1,Math.round(image.naturalHeight*scale))
+  copy.getContext('2d').drawImage(image,0,0,copy.width,copy.height)
+  return {image:copy,ratio:copy.width/copy.height,hues:coverHues(copy)}
+}
+
 export function playerArt(audio) {
   const frame=document.querySelector('#art')
-  const canvas=document.querySelector('#wave')
+  let canvas=document.querySelector('#wave')
   const listen=document.querySelector('#listen')
-  const ctx=canvas.getContext('2d')
   const motion=matchMedia('(prefers-reduced-motion: reduce)')
-  let track, cover, request, levels, animation, hues, pending
-  let stalled=true, decoding=false, unavailable=false, last=0, fade=0
-  const enabled=()=>track && !listen.hidden && !document.hidden && !motion.matches && ctx
+  let track, cover, request, levels, animation, pending
+  let current, preview, next, ids=[], gpu, ctx
+  let stalled=true, decoding=false, unavailable=false, last=0, slow=0, quality=1
+  const enabled=()=>track && !listen.hidden && !document.hidden && !motion.matches
   const moving=()=>!stalled && !audio.paused && !audio.ended && !audio.seeking
 
   function stop() {
     cancelAnimationFrame(animation)
     animation=undefined
-    last=fade=0
-    ctx?.clearRect(0,0,canvas.width,canvas.height)
+    last=0
     canvas.removeAttribute('data-active')
+  }
+
+  function fallback() {
+    gpu?.dispose()
+    gpu=null
+    const replacement=canvas.cloneNode(false)
+    canvas.replaceWith(replacement)
+    canvas=replacement
+    ctx=canvas.getContext('2d')
+    start()
+  }
+
+  function prepare() {
+    if (gpu || ctx) return
+    try {
+      if (!(navigator.deviceMemory<=2)) gpu=scene(canvas)
+      if (gpu) canvas.addEventListener('webglcontextlost',fallback,{once:true})
+      else ctx=canvas.getContext('2d')
+    } catch { fallback() }
+  }
+
+  function select(id) {
+    if (preview?.id===id) return
+    next=preview=null
+    if (!id) return
+    const image=new Image()
+    preview={id,image}
+    image.src='/songs/'+id+'/cover'
+    image.decode().then(()=>{
+      if (preview?.image===image) {
+        next=texture(image)
+        preview.at=audio.currentTime
+      }
+    }).catch(()=>{})
   }
 
   function draw(now) {
     animation=undefined
-    if (!enabled() || !levels) return stop()
+    if (!enabled() || !moving()) return stop()
     if (last && now-last<32) return start()
-    const dt=Math.min(80,now-last || 40)
+    if (last && quality===1) {
+      slow=Math.max(0,slow+(now-last>56 ? 1 : -1))
+      if (slow>8) quality=.68
+    }
     last=now
-    const position=audio.currentTime*steps
+    const time=audio.currentTime
+    const position=time*steps
     const i=Math.floor(position)
     const sample=values=>{
+      if (!values) return 0
       const value=values[i] || 0
       return value+((values[i+1] ?? value)-value)*(position-i)
     }
-    fade=Math.max(0,Math.min(1,fade+(moving() ? dt/240 : -dt/320)))
-    if (!fade) return stop()
-    const strength=sample(levels.energy)*fade
-    if (strength<.008) {
-      if (canvas.hasAttribute('data-active')) stop()
-      return start()
-    }
+    const energy=sample(levels?.energy),bass=sample(levels?.swell)
+    const hit=sample(levels?.attack),travel=sample(levels?.travel)
+    const cycleNow=cycle(time,ids)
+    select(cycleNow.id)
+    const amount=next ? cycleNow.amount*Math.min(1,Math.abs(time-preview.at)/5) : 0
     const w=canvas.clientWidth,h=canvas.clientHeight
-    const scale=Math.min(devicePixelRatio,1.35,Math.sqrt(540000/(w*h)))
+    if (!w || !h) return stop()
+    const scale=Math.min(devicePixelRatio,1.25,Math.sqrt(640000/(w*h)))*quality
     const width=Math.round(w*scale),height=Math.round(h*scale)
     if (canvas.width!==width || canvas.height!==height) {
       canvas.width=width
       canvas.height=height
     }
+    prepare()
+    if (!gpu && !ctx) return stop()
     canvas.toggleAttribute('data-active',true)
-    ctx.clearRect(0,0,width,height)
-    ribbons(ctx,width,height,hues,getComputedStyle(canvas).color==='rgb(255, 255, 255)',
-      strength,sample(levels.swell)*fade,sample(levels.attack)*fade,sample(levels.travel))
+    const dark=getComputedStyle(canvas).color==='rgb(255, 255, 255)'
+    if (gpu) {
+      try { gpu.draw(current,next,amount,dark,time,energy,bass,hit,travel) }
+      catch { fallback() }
+    } else {
+      ctx.globalAlpha=1
+      ctx.fillStyle=dark ? '#191a21' : '#fbf8ef'
+      ctx.fillRect(0,0,width,height)
+      for (const [item,alpha] of [[current,.55],[next,.65*amount]]) {
+        if (!item || !alpha) continue
+        const w=Math.max(width,height*item.ratio),h=w/item.ratio
+        ctx.globalAlpha=alpha
+        ctx.drawImage(item.image,(width-w)/2,(height-h)/2,w,h)
+      }
+      ribbons(ctx,width,height,(amount>.5 ? next : current)?.hues,dark,
+        .24+energy*.76,bass,hit,time*.4+travel)
+    }
     start()
   }
 
   function start() {
-    if (enabled() && levels && animation===undefined) animation=requestAnimationFrame(draw)
+    if (enabled() && moving() && animation===undefined) animation=requestAnimationFrame(draw)
   }
 
   async function analyze() {
@@ -235,29 +307,37 @@ export function playerArt(audio) {
     request?.abort()
     request=null
     stop()
-    track=cover=levels=hues=pending=null
+    gpu?.dispose()
+    gpu=null
+    canvas.removeEventListener('webglcontextlost',fallback)
+    canvas.width=canvas.height=1
+    track=cover=levels=pending=current=next=preview=null
+    ids=[]
     unavailable=false
     stalled=true
     frame.replaceChildren()
     frame.hidden=true
   }
 
-  function update(song) {
+  function update(song,queue=[]) {
     if (song?.id !== track) {
       clear()
       track=song?.id
     }
+    ids=queue.filter(item=>item.ready && item.cover && item.id!==track).map(item=>item.id)
+    if (preview && !ids.includes(preview.id)) select()
     if (!track || document.hidden || !song.cover || cover) return
     const image=new Image()
     image.alt=''
+    if (song.photoCover) image.className='photo'
     cover=image
     image.src='/songs/'+track+'/cover'
     image.decode().then(()=>{
       if (image!==cover) return
       frame.replaceChildren(image)
       frame.hidden=false
-      hues=coverHues(image)
-    }).catch(()=>{ /* Retain the station sleeve until a refresh. */ })
+      current=texture(image)
+    }).catch(()=>{ if (image===cover) cover=null })
   }
 
   function resume() {

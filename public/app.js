@@ -58,13 +58,19 @@ try {
 function updateThemeButton() {
   const dark = theme.dataset.mode ? theme.dataset.mode==='dark' : systemDark.matches
   $('meta[name=theme-color]').content=dark ? '#1b1b1a' : '#fbf8ef'
-  const button = $('#theme')
-  icon(button,dark ? 'sun' : 'moon')
-  button.setAttribute('aria-label',dark ? 'Switch to light mode' : 'Switch to dark mode')
-  button.onclick = () => {
-    theme.dataset.mode = dark ? 'light' : 'dark'
-    try { localStorage.setItem('theme',theme.dataset.mode) } catch {}
-    updateThemeButton()
+  const mode=theme.dataset.mode || 'system'
+  icon($('#themeIcon'),dark ? 'moon' : 'sun')
+  for (const option of document.querySelectorAll('#themeBody button')) {
+    const selected=mode===option.value
+    option.setAttribute('aria-pressed',selected)
+    if (selected) $('#themeValue').textContent=option.textContent
+    option.onclick=()=>{
+      if (option.value==='system') delete theme.dataset.mode
+      else theme.dataset.mode=option.value
+      try { localStorage.setItem('theme',option.value) } catch {}
+      updateThemeButton()
+      views.close()
+    }
   }
 }
 systemDark.addEventListener('change',updateThemeButton)
@@ -95,6 +101,7 @@ function duration() {
 
 function controls() {
   const time = audio.currentTime
+  $('#listen').toggleAttribute('data-playing',playing())
   const loaded = Number.isFinite(audio.duration)
   const length = loaded ? audio.duration : active?.seconds || 0
   $('#seek').disabled = !active?.ready || !loaded
@@ -133,11 +140,13 @@ function render() {
   }
   showVotes($('#vote'),active)
   sharing($('#visibility'),active)
-  if (sessionId) art.update(active)
+  if (sessionId) art.update(active,radio.active ? queue : [])
   updateMedia()
-  $('#count').textContent = queue.length
+  $('#count').textContent = queue.length || ''
   const blocked = !sessionId || checking || Boolean(pausedJob) || $('#suggest').hasAttribute('aria-busy')
-  $('#add').disabled = blocked || queue.filter(item=>!item.ready).length >= 5
+  const full=queue.filter(item=>!item.ready).length>=5
+  $('#add').disabled = blocked || full
+  $('#createToggle').disabled=full || Boolean(pausedJob)
   $('#startRadio').disabled = blocked || generating || queue.some(item=>!item.ready) || !libraryReady
   const focus = document.activeElement
   const list = $('ol')
@@ -155,6 +164,7 @@ function render() {
       li.querySelector('.thumb').replaceWith(thumbnail(track))
     }
     li.querySelector(':scope > div > span').textContent = title
+    li.querySelector('.playReady').hidden=!track.ready
     li.querySelector('small').textContent = (track.auto ? 'Auto · ' : track.ready ? '' : queueStatus(track)+' · ') + trackTime(track)
     for (const button of li.querySelectorAll('button')) {
       button.setAttribute('aria-label',button.dataset.label + ' ' + title + ', position ' + (index+1))
@@ -238,20 +248,31 @@ function createQueueRow(track) {
       move(target<0 ? rows.length-1 : target)
     }
   }
-  li.append(handle,thumbnail(track),text,remove)
+  const ready=element('button','', 'playReady')
+  icon(ready,'play')
+  ready.dataset.label='Play'
+  ready.onclick=()=>{
+    const index=queue.indexOf(track)
+    if (index<0 || !track.ready) return
+    queue.splice(index,1)
+    advance(track)
+  }
+  const sleeve=element('span','','queueSleeve')
+  sleeve.append(thumbnail(track),ready)
+  li.append(handle,sleeve,text,remove)
   return li
 }
 
 const catalog = new Map()
 let libraryReady=false
 const radio=radioPlayer({
-  audio,current:()=>active,queue,catalog,mix,request:ownerRequest,render,advance,play,
+  audio,current:()=>active,queue,catalog,mix,request:ownerRequest,render,advance,
   busy:()=>generating || pausedJob || $('#suggest').hasAttribute('aria-busy'),
-  async compose(track,live) {
+  async compose(track,live,checkOnly) {
     const epoch=revision
     try {
-      const song=await jobResponse(track,sessionId,false,epoch,live)
-      if (song && epoch===revision) {
+      const song=await jobResponse(track,sessionId,checkOnly,epoch,live)
+      if (song && epoch===revision && live()) {
         applySong(song)
         if (live()) $('#fallback').textContent=fallbackMessage(song)
         return song
@@ -308,7 +329,7 @@ function previous() {
   if (focus && $('#previous').disabled) $('#play').focus({preventScroll:true})
 }
 
-function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false) {
+function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false, autoplay=true) {
   if (!back && started && active && sessionId) {
     let listened = 0
     const ranges = audio.played
@@ -328,7 +349,8 @@ function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false)
   $('#playerAlert').textContent = ''
   if (active?.id) audio.src = '/songs/' + active.id + '/audio'
   render()
-  play()
+  if (autoplay) play()
+  else $('#playerAlert').textContent='Ready. Tap Play to listen.'
 }
 
 async function api(path, data, signal = AbortSignal.timeout(20000)) {
@@ -365,7 +387,7 @@ new ResizeObserver(syncProgress).observe($('#listen'))
 // A short visual viewport can put feedback just below the tapped button.
 function revealFeedback() {
   if ($('#listen').hidden) return
-  const target = job.hasAttribute('data-failed') ? ($('#resume').hidden ? job : $('#resume')) : $('.balance')
+  const target = job.hasAttribute('data-failed') ? ($('#resume').hidden ? job : $('#resume')) : $('ol li:last-child') || $('.balance')
   target.scrollIntoView({block:'nearest'})
 }
 function showJob(text, failed = false) {
@@ -378,25 +400,41 @@ function showJob(text, failed = false) {
 }
 let edits=0
 $('#prompt').oninput = () => {
-  edits++
   const input = $('#prompt')
   input.style.height='auto'
   input.style.height=input.scrollHeight+'px'
   if (document.activeElement===input) $('.composer').scrollIntoView({block:'nearest'})
 }
-const build = builder(views)
+const build = builder()
+let seeded=false
+const description=$('#description')
+description.oninput=()=>{
+  edits++
+  $('#undoIdea').hidden=true
+  $('#buildError').textContent=''
+}
+$('#sheet').addEventListener('dismissbuild',()=>{ edits++ })
+function openCreate() {
+  if (!seeded && !radio.active && !description.value) description.value=$('#prompt').value
+  seeded=true
+  views.open('create')
+}
+function createError(text) {
+  $('#buildError').textContent=text
+}
 function draft() {
-  return {prompt:$('#prompt').value.trim(), seconds:duration(),choices:build.get(),photo:build.photo(),
+  return {prompt:description.value.trim(), seconds:duration(),choices:build.get(),photo:build.photo(),
     durationChoice:$('#duration').value}
 }
 
 function fillDraft(track) {
   build.set(track.choices,track.photo)
-  $('#prompt').value = track.prompt
+  seeded=true
+  description.value = track.prompt
   $('#duration').value = track.durationChoice
   if (track.durationChoice==='custom') $('#seconds').value = track.seconds
   $('#duration').onchange()
-  $('#prompt').oninput()
+  description.oninput()
 }
 
 function showDrafts() {
@@ -411,7 +449,7 @@ $('#restoreRequest').onclick = () => {
   if (current.prompt || current.choices || current.photo) savedDrafts.push(current)
   fillDraft(savedDrafts.shift())
   showDrafts()
-  $('#prompt').focus()
+  openCreate()
 }
 
 function fallbackMessage(result) {
@@ -432,17 +470,17 @@ async function jobResponse(track, session, checkOnly, epoch, live=()=>true) {
         return status
       }
       if (status.requestId!==requestId) throw Error('Unexpected request')
-      if (sessionId!==session || epoch!==revision) return
+      if (sessionId!==session || epoch!==revision || !live()) return
       if (Number.isInteger(status.seconds)) track.seconds=status.seconds
       if (status.title) track.title=status.title
       if (!track.radioId) $('#fallback').textContent=fallbackMessage(status)
       render()
       interrupted = 0
     } catch (error) {
-      if (track.radioId || (error.status && !error.gateway)) throw error
+      if (error.status && !error.gateway) throw error
       if (++interrupted > 2) throw new Error('Status unknown')
     }
-    if (sessionId !== session || revision !== epoch) return
+    if (sessionId !== session || revision !== epoch || !live()) return
     if (track.reconnecting !== Boolean(interrupted)) {
       track.reconnecting = Boolean(interrupted)
       render()
@@ -490,11 +528,9 @@ async function generate(checkOnly = false) {
     }
     showJob(error.status === 409 ? error.message : 'Song failed. ' + error.message,true)
     track.pending = false
-    if ($('#prompt').value.trim() || build.get() || build.photo() || !$('#buildBody').hidden) {
-      savedDrafts.push(track)
-      showDrafts()
-      if (savedDrafts.length===1) $('#restoreRequest').textContent='Swap with failed request'
-    } else fillDraft(track)
+    savedDrafts.push(track)
+    showDrafts()
+    $('#restoreRequest').textContent='Edit failed song'
     if (queue.includes(track)) queue.splice(queue.indexOf(track),1)
     // Do not submit more paid jobs after a failure without another owner action.
     if (queue.some(item => !item.ready)) $('#resume').hidden = false
@@ -519,44 +555,46 @@ $('#resume').onclick = () => {
   notice('')
   generate()
 }
-$('#createToggle').onclick=()=>{
-  const open=$('#create').hidden
-  $('#create').hidden=!open
-  $('#createToggle').setAttribute('aria-expanded',String(open))
-}
+$('#createToggle').onclick=openCreate
 $('#startRadio').onclick=()=>{
   if (speech.busy()) return notice('Finish dictating first.')
-  if (build.photo()) return notice('Use Generate to make a song from your photo.')
   if ($('#startRadio').disabled || !sessionId || checking) return
   try {
-    if ($('#duration').value==='custom' && !$('#seconds').reportValidity()) return
-    radio.start($('#prompt').value,build.get(),!$('#suggest').hidden,duration())
+    radio.start($('#prompt').value,undefined,!$('#suggest').hidden)
     notice('')
-    build.set()
     $('#prompt').value=''
     $('#prompt').oninput()
   } catch (error) { notice(error.message) }
 }
 let lastSubmission
-$('#request').onsubmit = event => {
-  event.preventDefault()
-  if (speech.busy()) return notice('Finish dictating first.')
-  if ($('#add').disabled || $('#create').hidden) return
+$('#add').onclick = () => {
+  if (speech.busy()) return createError('Finish dictating first.')
+  if ($('#add').disabled || $('#buildBody').hidden || !sessionId || checking) return
+  if ($('#add').dataset.preparing) return createError('Wait for the photo to finish.')
+  if (!$('#seconds').reportValidity()) return
   const request = draft()
-  if (!sessionId || checking || (!request.prompt && !request.choices && !request.photo) || queue.filter(item=>!item.ready).length >= 5 || pausedJob) return
+  if (!request.prompt && !request.choices && !request.photo) return createError('Add a description, photo or sound choice.')
   try { request.choices=readChoices(request.choices,request.prompt) }
-  catch (error) { showJob(error.message,true); return }
+  catch (error) { return createError(error.message) }
   const signature = JSON.stringify(request)
   if (lastSubmission?.signature === signature && performance.now() < lastSubmission.until) return
   const marker=lastSubmission = {signature,until:performance.now()+800}
   setTimeout(()=>{ if (lastSubmission===marker) lastSubmission=null },850)
-  if (request.photo && !navigator.onLine) return showJob('Reconnect to generate from this photo.',true)
+  if (request.photo && !navigator.onLine) return createError('Reconnect to generate from this photo.')
   notice('')
   radio.stop()
   enqueueManual(queue,{...request,ready:false,requestId:crypto.randomUUID()})
-  build.set()
-  $('#prompt').value = ''
-  $('#prompt').oninput()
+  views.close()
+  if ($('#prompt').value.trim()===request.prompt) {
+    $('#prompt').value=''
+    $('#prompt').oninput()
+  }
+  seeded=false
+  build.reset()
+  description.oninput()
+  $('#undoIdea').onclick=null
+  $('#duration').value='dynamic'
+  $('#duration').onchange()
   render()
   if (generating || !$('#resume').hidden) {
     showJob('Queued')
@@ -591,7 +629,7 @@ function updateMedia() {
   metadataKey = key
   if (window.MediaMetadata) media.metadata = song ? new MediaMetadata({
     title:shortTitle(song),artist:'Unheard',
-    artwork:song.cover ? [{src:location.origin+'/songs/'+song.id+'/cover',type:'image/jpeg'}] : []
+    artwork:song.photoCover ? [{src:location.origin+'/icon-512.png',type:'image/png'}] : song.cover ? [{src:location.origin+'/songs/'+song.id+'/cover',type:'image/jpeg'}] : []
   }) : null
   const seek = seconds => {
     if (Number.isFinite(audio.duration) && Number.isFinite(seconds)) audio.currentTime = Math.max(0,Math.min(seconds,audio.duration))
@@ -671,7 +709,7 @@ function setMode(id, ai = false) {
   $('#suggest').disabled = false
   $('#suggest').removeAttribute('aria-busy')
   if (id) {
-    $('#credits').textContent = 'Checking credits…'
+    $('#credits').textContent = 'Checking…'
     $('#libraryStatus').textContent = 'Loading songs…'
     refreshCredits()
     refreshLibrary()
@@ -691,8 +729,9 @@ function resetStation() {
   lastSubmission = null
   radio.stop()
   libraryReady=false
-  $('#create').hidden=true
-  $('#createToggle').setAttribute('aria-expanded','false')
+  seeded=false
+  $('#undoIdea').onclick=null
+  $('#undoIdea').hidden=true
   mix.reset()
   played.length=0
   started=false
@@ -755,6 +794,8 @@ async function restore(initial) {
         setMode(session,openai)
         if (session && session === view?.session) {
           fillDraft(view.draft)
+          $('#prompt').value=view.mood
+          $('#prompt').oninput()
           savedDrafts.push(...view.savedDrafts)
           showDrafts()
           queue.push(...view.queue)
@@ -781,8 +822,15 @@ async function restore(initial) {
     }
   }
   if (!initial) {
-    const view = {session:sessionId,savedDrafts:[...savedDrafts],draft:{...draft(),prompt:$('#prompt').value},active,queue:queue.filter(track=>!track.auto),
+    const view = {session:sessionId,savedDrafts:[...savedDrafts],draft:draft(),mood:$('#prompt').value,active,queue:queue.filter(track=>!track.auto),
       pending:pausedJob || [active,...queue].find(item=>item?.pending)}
+    if (!view.pending && radio.pending) {
+      // Access checks can fail during a background switch. Restore only a
+      // checkable job after reauthentication, never a paid radio session.
+      const {requestId,title,seconds,prompt}=radio.pending
+      view.pending={requestId,title,seconds,prompt,ready:false,pending:true}
+      view.queue.push(view.pending)
+    }
     resetStation()
     interruptedView = view
   }
@@ -882,26 +930,26 @@ async function ownerRequest(path, data, signal=AbortSignal.timeout(40000)) {
 $('#suggest').onclick = async () => {
   const epoch = revision
   const button = $('#suggest')
-  if (speech.busy()) return notice('Finish dictating first.')
+  if (speech.busy()) return createError('Finish dictating first.')
   const edit=edits
-  const before = $('#prompt').value
+  const before = description.value
   button.disabled = true
   button.setAttribute('aria-busy','true')
   render()
-  notice('')
+  createError('')
   try {
     const idea = await ownerRequest('/suggest',{})
     if (!idea || edit!==edits || speech.busy()) return
-    if ($('#prompt').value !== before || !$('#buildBody').hidden) return
-    if (before.trim()) {
-      savedDrafts.unshift(draft())
-      showDrafts()
-      $('#restoreRequest').textContent='Restore previous draft'
+    if (description.value !== before || $('#buildBody').hidden) return
+    description.value = idea.prompt
+    description.oninput()
+    $('#undoIdea').hidden=!before.trim()
+    $('#undoIdea').onclick=()=>{
+      description.value=before
+      description.oninput()
     }
-    $('#prompt').value = idea.prompt
-    $('#prompt').oninput()
-    $('#prompt').focus()
-  } catch (error) { notice(error.message) }
+    description.focus()
+  } catch (error) { if (edit===edits) createError(error.message) }
   finally {
     if (revision === epoch) {
       button.disabled = false
@@ -920,7 +968,7 @@ async function refreshCredits() {
     value = balance.remaining
   } catch { /* Balance can be unavailable even when generation works. */ }
   if (version !== creditsVersion || !sessionId) return
-  $('#credits').textContent = Number.isFinite(value) ? number.format(value) + ' credits' : 'Credit balance unavailable'
+  $('#credits').textContent = Number.isFinite(value) ? number.format(value) : 'Unavailable'
 }
 
 function element(tag,text,style) {
@@ -1104,6 +1152,7 @@ function filterLibrary(rebuild=false) {
     }
     select.disabled = !options.size
   }
+  $('#clearFilters').hidden=!(filters.genre || filters.mood || filters.favorites)
   $('#resetFilters').hidden = !filtered || !!count
   $('#clearSearch').hidden = !query
   $('#libraryStatus').textContent = !catalog.size ? 'No recordings yet.' : !count ? 'No matches.' : ''
@@ -1137,6 +1186,11 @@ $('#clearSearch').onclick = () => {
   filterLibrary()
   search.focus({preventScroll:true})
 }
+$('#clearFilters').onclick=()=>{
+  $('#favorites').checked=false
+  for (const field of fields) $('#'+field).value=''
+  filterLibrary(true)
+}
 $('#resetFilters').onclick = () => {
   $('#favorites').checked=false
   for (const field of fields) $('#'+field).value = ''
@@ -1168,6 +1222,7 @@ function thumbnail(song) {
   box.append(canvas)
   if (song.cover) {
     const image = element('img')
+    if (song.photoCover) image.className='photo'
     image.alt=''
     image.loading='lazy'
     image.onerror=()=>{
@@ -1240,7 +1295,7 @@ function libraryEntry(song) {
   icon(more,'more')
   info.onclick=more.onclick=()=>{
     details(song,catalog.get(song.id).index.tags)
-    views.open(song)
+    views.open('song')
   }
   li.append(playNow,info,more)
   return li

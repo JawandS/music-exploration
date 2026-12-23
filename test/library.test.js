@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdirSync,mkdtempSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {station} from '../server.js'
@@ -31,7 +31,7 @@ async function fixture(t,mock,options={}) {
   }
   const post = (path,body,owner=true)=>fetch(base+path,{method:'POST',headers:owner ? headers :
     {origin:base,'content-type':'application/json'},body:JSON.stringify(body)})
-  const get = (path,owner=true,extra={})=>fetch(base+path,{headers:{...(owner ? headers : {}),...extra}})
+  const get = (path,owner=true,extra={},method='GET')=>fetch(base+path,{method,headers:{...(owner ? headers : {}),...extra}})
   const list = async()=> (await (await get('/library')).json()).songs
   await restart()
   t.after(()=>server.close())
@@ -547,13 +547,19 @@ http('Dynamic endpoints reach the music provider exactly, outside values use the
   assert.deepEqual(music,[180000,90000,240000,180000])
 })
 
-http('photo-only and combined generation use one metadata-free vision call and leave media out of storage',async t=>{
+function photoFixture(jpeg,width,height,color) {
+  const data=Buffer.alloc(width*height*4,Buffer.from([...color,255]))
+  return 'data:image/jpeg;base64,'+jpeg.encode({width,height,data,
+    exifBuffer:Buffer.from('secret-marker')}).data.toString('base64')
+}
+
+http('photo songs bind their own sanitized sleeve through preview and restart, even when sharing audio',async t=>{
   const jpeg=(await import('jpeg-js')).default
-  const photo='data:image/jpeg;base64,'+jpeg.encode({
-    width:8,height:8,data:Buffer.alloc(256,140),exifBuffer:Buffer.from('secret-marker')
-  }).data.toString('base64')
+  const photo=photoFixture(jpeg,8,16,[255,0,0])
+  const landscape=photoFixture(jpeg,16,8,[0,0,255])
   const requests=[],music=[],covers=[]
-  const {post,get,list}=await fixture(t,async(url,opts)=>{
+  const composing=Promise.withResolvers(),finish=Promise.withResolvers()
+  const {post,get,list,restart,dir}=await fixture(t,async(url,opts)=>{
     const body=JSON.parse(opts.body)
     if(url.endsWith('/responses')) {
       requests.push(body)
@@ -563,40 +569,112 @@ http('photo-only and combined generation use one metadata-free vision call and l
     }
     if (url.endsWith('/generations')) {covers.push(body);return new Response(null,{status:503})}
     music.push(body)
+    if (music.length===1) { composing.resolve();await finish.promise }
     return audio(14)
   },{OPENAI_API_KEY:'mock'})
   const first=song({photo,prompt:'',seconds:'dynamic'})
   assert.equal((await post('/song',first,false)).status,401)
-  const firstSong=await (await post('/song',first)).json()
+  const pending=post('/song',first)
+  await composing.promise
+  try {
+    assert.equal((await post('/song',song({photo:landscape}))).status,409)
+    assert.equal((await post('/song',{...first,photo:landscape})).status,202)
+  } finally { finish.resolve() }
+  const firstSong=await (await pending).json()
   assert.equal(firstSong.seconds,105)
   assert.equal(firstSong.prompt,'')
   assert.equal(firstSong.refinedPrompt,music[0].prompt)
   assert.equal((await post('/song',first)).status,409)
-  const second=song({photo,prompt:'Waltz. Lyrics: Sing the bells to sleep',choices:{voice:'sung'},seconds:21})
+  const second=song({photo:landscape,prompt:'Waltz. Lyrics: Sing the bells to sleep',choices:{voice:'sung'},seconds:21})
   const review=await (await post('/refine',second)).json()
   assert.ok(review.token)
   const mismatch={...second,preview:review.token,photo:undefined}
   assert.equal((await post('/song',mismatch)).status,409)
+  assert.equal((await post('/song',{...mismatch,photo})).status,409)
   assert.equal((await post('/song',{...second,preview:review.token})).status,200)
+  assert.equal(covers.length,0)
   assert.equal(requests.length,2)
   assert.equal(music.length,2)
   assert.equal(music[1].music_length_ms,21000)
   assert.match(music[1].prompt,/voice: sung/)
   assert.ok(music[1].prompt.endsWith('Lyrics:\nSing the bells to sleep'))
   assert.deepEqual(JSON.parse(requests[1].input[0].content[0].text).choices,second.choices)
-  for (const request of requests) {
+  await post('/share',{id:firstSong.id,public:true})
+  await restart()
+  const saved=await list()
+  for (const [index,request] of requests.entries()) {
     assert.equal(request.store,false)
     const image=request.input[0].content[1]
     assert.equal(image.type,'input_image')
     const bytes=Buffer.from(image.image_url.split(',')[1],'base64')
     assert(!bytes.includes('secret-marker'))
-    assert.equal(jpeg.decode(bytes).width,8)
+    const {width,height,data}=jpeg.decode(bytes)
+    assert.deepEqual([width,height],index ? [16,8] : [8,16])
+    assert(data[index ? 2 : 0]>240)
+    const id=[first,second][index].requestId
+    const record=saved.find(item=>item.id===id)
+    assert.equal(record.photoCover,true)
+    assert.equal(record.cover,true)
+    assert.equal(record.coverPending,false)
+    assert.deepEqual(readdirSync(join(dir,id)).sort(),['audio.mp3','photo.jpg','song.json'])
+    const url='/songs/'+id+'/cover'
+    const owner=await get(url)
+    assert.equal(owner.headers.get('content-type'),'image/jpeg')
+    assert.match(owner.headers.get('cache-control'),/no-store/)
+    assert.deepEqual(Buffer.from(await owner.arrayBuffer()),bytes)
+    const partial=await get(url,true,{range:'bytes=0-7'})
+    assert.equal(partial.status,206)
+    assert.deepEqual(Buffer.from(await partial.arrayBuffer()),bytes.subarray(0,8))
+    for (const method of ['GET','HEAD']) {
+      for (const headers of [{},{range:'bytes=0-7'},{range:'bytes=-15'}]) {
+        const guest=await get(url,false,headers,method)
+        assert.equal(guest.status,404)
+        assert.equal(guest.headers.get('content-range'),null)
+      }
+    }
   }
-  await post('/share',{id:firstSong.id,public:true})
-  const page=await (await get('/s/'+firstSong.id,false)).text()
-  const outputs=JSON.stringify([page,await list(),covers,music])
+  const path='/s/'+firstSong.id
+  const page=await (await get(path,false)).text()
+  assert.match(page,/src="\/icon-512.png"/)
+  assert.doesNotMatch(page,/\/cover|photoCover/)
+  assert.equal(await (await get(path)).text(),page)
+  assert.equal((await get('/songs/'+firstSong.id+'/audio',false)).status,200)
+  const outputs=JSON.stringify([page,saved,covers,music])
   assert.doesNotMatch(outputs,/secret-marker|data:image|input_image|photoId/)
-  assert(!outputs.includes(photo.split(',')[1]))
+  for (const input of [photo,landscape]) assert(!outputs.includes(input.split(',')[1]))
+  await post('/share',{id:firstSong.id,public:false})
+  assert.equal((await get(path,false)).status,404)
+  await post('/share',{id:firstSong.id,public:true})
+  assert.equal((await get('/songs/'+firstSong.id+'/cover',false)).status,404)
+  await post('/lock',{})
+  assert.equal((await get('/songs/'+firstSong.id+'/cover')).status,404)
+})
+
+http('photo write failure keeps the paid audio and a failed metadata commit leaves no photo',async t=>{
+  const jpeg=(await import('jpeg-js')).default
+  const photo=photoFixture(jpeg,16,8,[0,255,0])
+  const first=song({photo}),second=song({photo})
+  const calls=[]
+  const {post,get,dir,restart}=await fixture(t,async url=>{
+    calls.push(url)
+    if (url.endsWith('/responses')) return answer(JSON.stringify({brief:'Quiet green piano against shimmering bells.',
+      hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''}))
+    // Simulate a collision at the exclusive image or atomic metadata write.
+    if (calls.length===2) writeFileSync(join(dir,first.requestId,'photo.jpg'),'unrelated')
+    else mkdirSync(join(dir,second.requestId,'new.json'))
+    return audio(14)
+  },{OPENAI_API_KEY:'mock'})
+  const saved=await (await post('/song',first)).json()
+  assert.equal(saved.id,first.requestId)
+  assert.equal(saved.photoCover,true)
+  assert.equal(saved.cover,false)
+  assert.equal((await post('/song',second)).status,507)
+  assert(!readdirSync(join(dir,second.requestId)).includes('photo.jpg'))
+  await restart()
+  assert.equal((await get('/songs/'+saved.id+'/audio')).status,200)
+  assert.equal((await get('/songs/'+saved.id+'/cover')).status,404)
+  for (const job of [first,second]) assert.equal((await post('/song',job)).status,409)
+  assert.equal(calls.length,4)
 })
 
 http('invalid attachments and unavailable vision never spend music credits',async t=>{

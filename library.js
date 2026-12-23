@@ -1,6 +1,6 @@
 import { shortTitle } from './public/ui.js'
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, statfsSync, writeFileSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { open, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream'
 
@@ -54,9 +54,25 @@ export function library(root) {
       }
       return true
     },
-    async record(song,audio) {
+    async record(song,audio,photo) {
       await writeFile(path(song.id,'audio.mp3'),audio,{flag:'wx',mode:0o600,flush:true})
-      return save(song)
+      if (!photo) return save(song)
+      // A separate filename also keeps the upload inaccessible on a rollback
+      // to a server that treats every shared cover.jpg as public.
+      const file=path(song.id,'photo.jpg')
+      let handle
+      try {
+        handle=await open(file,'wx',0o600)
+        try {
+          await handle.writeFile(photo)
+          await handle.sync()
+        } finally { await handle.close() }
+        return save({...song,photoCover:true,cover:true})
+      } catch {
+        // Keep the paid recording and reservation even if the sleeve failed.
+        if (handle) await unlink(file).catch(()=>{})
+        return save({...song,photoCover:true,cover:false})
+      }
     },
     update(id,changes) {
       const song = get(id)
@@ -73,7 +89,7 @@ export function library(root) {
     },
     stream(req,res,song,kind) {
       const audio = kind === 'audio'
-      const file = path(song.id,audio ? 'audio.mp3' : 'cover.jpg')
+      const file = path(song.id,audio ? 'audio.mp3' : song.photoCover ? 'photo.jpg' : 'cover.jpg')
       const size = statSync(file).size
       const range = req.headers.range
       let start = 0, end = size-1
@@ -136,12 +152,13 @@ export function titleFor(prompt,plan,songs) {
 export function sharedPage(song) {
   const title=shortTitle(song).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   const base = '/songs/'+song.id
+  const sleeve = song.photoCover ? '/icon-512.png' : song.cover ? base+'/cover' : null
   return Buffer.from(`<!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} · Unheard</title><link rel="stylesheet" href="/style.css">
 <body class="shared"><main>
-${song.cover ? '<img src="'+base+'/cover" alt="">' : ''}
+${sleeve ? '<img src="'+sleeve+'" alt="">' : ''}
 <h1>${title}</h1>
 <audio controls controlslist="nodownload" preload="metadata" src="${base}/audio"></audio>
 <a href="/">Unheard</a>

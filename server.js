@@ -13,7 +13,7 @@ import { join } from 'node:path'
 
 const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
 const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
-const assets = new Map(['index.html', 'style.css', 'app.js','art.js','catalog.js','ui.js','build.js','mix.js','choices.js','radio.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
+const assets = new Map(['index.html', 'style.css', 'app.js','art.js','scene.js','catalog.js','ui.js','build.js','mix.js','choices.js','radio.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
@@ -104,12 +104,12 @@ export function station(env = process.env, request = fetch, shutdown) {
         prompt, refinedPrompt, refineFailed:!plan, durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
         costPending:cost === null, public:false, rating:null, cover:false}
       try {
-        await store.record(song,result.audio)
+        await store.record(song,result.audio,photo && Buffer.from(photo.split(',')[1],'base64'))
       } catch {
         failures.set(requestId,[507,{...failureFlags(),error:'Could not save the recording. Check storage and credits before retrying.'}])
         return
       }
-      if (ai && live()) {
+      if (!photo && ai && live()) {
         // The audio is already playable. Art failures leave the station artwork in place.
         const art = choices ? description.slice(0,lyricBlock(description)?.index).trim() : description.split('\n\nLyrics:')[0]
         store.illustrate(requestId,()=>ai.cover(choices && art.length>500 ? direction(choices) : art)).catch(()=>{})
@@ -197,7 +197,7 @@ export function station(env = process.env, request = fetch, shutdown) {
           const song = store.get((media || link)[1])
           if (!song || (!song.public && (link || !session()))) return fail(404,'Not found')
           if (link) return send(200,sharedPage(song),'text/html; charset=utf-8')
-          if (media[2] === 'cover' && !song.cover) return fail(404,'Not found')
+          if (media[2] === 'cover' && (!song.cover || (song.photoCover && !session()))) return fail(404,'Not found')
           return store.stream(req,res,song,media[2])
         }
         if (!session()) return req.headers['x-radio-session'] ? fail(401,'Station locked.') : fail(404,'Not found')
