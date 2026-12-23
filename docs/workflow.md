@@ -6,7 +6,7 @@ Use Node 24. Run `npm test` without keys, then `npm start` and open http://local
 
 In a fresh Music Dev Agent session use this prompt:
 
-> You are Music Dev Agent. Read AGENTS.md, PRODUCT.md, skills/dev-agent/SKILL.md and BACKLOG.md. Execute unclaimed approved batches, verify the preview, report to Music Orchestrator, reread the backlog and stop when idle. R1 belongs to the bootstrap developer until explicitly handed off.
+> You are Music Dev Agent. Read AGENTS.md, PRODUCT.md, skills/dev-agent/SKILL.md and BACKLOG.md. Execute unclaimed approved batches, verify the preview, report to Music Orchestrator, reread the backlog and stop when idle. Take over R1 from docs/handoff.md.
 
 Orchestrator dispatches by exact session title and verified workspace via Codex thread messaging when available. Include batch ID and base revision. Return evidence through the same channel. Otherwise use BACKLOG.md and a dated result in docs/handoff.md when needed. Files do not wake idle sessions. Check for a current claim before editing. No polling scheduler. Never put thread IDs, credentials or listener content in public files.
 

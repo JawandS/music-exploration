@@ -1,6 +1,6 @@
 # Approved work
 
-## R1 · Implementation · Implemented · Preview verification pending
+## R1 · Implementation · Assigned to Music Dev Agent · Preview verification pending
 
 Ship a mobile Railway preview of PRODUCT.md. One Node service, no database. Demonstrate queue interactions without credentials. Allow only the owner to spend ElevenLabs credits by explicitly requesting original music. Preserve playback during requests, allow pause and skip, recover from provider errors. Follow design-ui hierarchy and accessibility.
 
