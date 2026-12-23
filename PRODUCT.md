@@ -38,7 +38,7 @@ Prefer familiar icons for common actions across the station. Keep visible words 
 
 Afterglow has two destinations. Listen keeps the current song, request and queue together. Library is one tap away and keeps the listener's place. Use Paper and Ink, with artwork and audio carrying the character. Show fewer controls at once, keep frequent actions within reach and reveal secondary details on demand. The owner reviews the finished live experience. Keep mobile screenshots private.
 
-Default new requests to Dynamic duration. OpenAI chooses a full song length between 2:30 and 4:00 to fit the music. Explicit duration controls always take precedence.
+Default to Dynamic 1:30–4:00. Favor shorter arrangements when the idea fits. Honor explicit duration controls.
 
 Give Library titles the width of the row between the playable cover and a three-dot menu. Group song actions in one bottom sheet. Keep Copy link beside visibility on Listen and in the sheet, dimmed and disabled for private songs.
 
@@ -49,3 +49,7 @@ For vocal songs, OpenAI writes original lyrics when the request calls for them. 
 Name new recordings from their own music, story or hook. Favor distinctive, concise titles safe to display publicly. Avoid repetitive naming templates.
 
 Confirm explicit sign-out before interrupting the station. Remember this browser for 90 days by default, with a session-only option.
+
+Always show Up next on Listen. Offer an optional rolling mix from saved songs based on what is playing or the listener’s taste. Manual choices take priority. Automatic queueing never spends credits.
+
+Make song creation approachable without production knowledge. Let the listener describe a song, build it with plain-language choices, or combine both. Preserve their choices through prompt refinement and music submission.
