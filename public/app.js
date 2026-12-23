@@ -48,13 +48,21 @@ const theme = document.documentElement
 const systemDark = matchMedia('(prefers-color-scheme: dark)')
 try {
   const preferred = localStorage.getItem('theme')
-  if (preferred) theme.dataset.mode = preferred
+  if (preferred==='dark' || preferred==='light') theme.dataset.mode = preferred
 } catch {}
-$('#theme').onclick = () => {
-  const mode = theme.dataset.mode || (systemDark.matches ? 'dark' : 'light')
-  theme.dataset.mode = mode === 'dark' ? 'light' : 'dark'
-  try { localStorage.setItem('theme',theme.dataset.mode) } catch {}
+function updateThemeButton() {
+  const dark = theme.dataset.mode ? theme.dataset.mode==='dark' : systemDark.matches
+  const button = $('#theme')
+  icon(button,dark ? 'sun' : 'moon')
+  button.setAttribute('aria-label',dark ? 'Switch to light mode' : 'Switch to dark mode')
+  button.onclick = () => {
+    theme.dataset.mode = dark ? 'light' : 'dark'
+    try { localStorage.setItem('theme',theme.dataset.mode) } catch {}
+    updateThemeButton()
+  }
 }
+systemDark.addEventListener('change',updateThemeButton)
+updateThemeButton()
 
 const queue = []
 const queueRows = new WeakMap()
