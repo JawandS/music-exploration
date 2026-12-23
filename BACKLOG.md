@@ -1,5 +1,13 @@
 # Approved work
 
+## R12 · Remember this browser · Priority fix · Music Dev Agent
+
+Owner still has to unlock repeatedly on the same hostname on mobile. The existing cookie has no persistence lifetime and an initial session lookup timeout shows the password screen. Do not assume either is the only cause.
+
+- Remember this browser by default for 30 days with visible wording at unlock and a session-only option for shared devices. Preserve valid existing sessions where practical. Use a secure, host-only HttpOnly cookie with server-enforced expiry. Preserve origin checks, revoke on explicit lock across tabs and restarts, expire on credential rotation. Keep secrets out of client storage. Separate profiles and private browsing must remain isolated.
+- Avoid false lockouts during deploy/network errors. Retry read-only session checks with a bounded timeout and a visible retry action. Distinguish access unknown from confirmed locked. No paid activity until authenticated.
+- Reproduce with a persistent mobile browser profile, close and reopen the entire browser, revisit from external link, test reload, tabs, session lookup outage, service restart, explicit lock, expiry and fresh profile. Verify live on radio.jawand.dev without spending credits. Prioritize alongside R10/R11 and report results.
+
 ## R10 · Cover-led station, queue and sharing · Music Dev Agent
 
 Owner approved direct live iteration. Use the top of the private Afterglow A · Listen concept (local reference under ignored mockups/radio-D0I6xhBS/dist in the shared checkout, version f2585ba). Do not ship prototype assets, test content or review controls. Keep WhatMatches.me Paper and Ink. No more concept gate.
