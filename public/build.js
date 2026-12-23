@@ -1,3 +1,7 @@
+import {vocalIntent,lyricBlock} from './choices.js'
+function needsVoice(text) {
+  return lyricBlock(text) || ['lyrics','texture'].includes(vocalIntent(text)) || /[“”]/.test(text)
+}
 const options = {
   groove:['Bouncy','Driving','Loose'],
   bass:['Light','Balanced','Heavy'],
@@ -62,10 +66,17 @@ export function builder() {
       $('add').removeAttribute('data-preparing')
     }
   }
-  let manual=new Set(), chosen, undo, palette=[]
+  let manual=new Set(), generated=new Set(), chosen, undo, palette=[]
+  const snapshot=()=>({editing:{...editing},manual:new Set(manual),generated:new Set(generated),chosen})
+  function restore(prior) {
+    manual=prior.manual
+    chosen=prior.chosen
+    generated=prior.generated
+    load(prior.editing)
+  }
   function remember() {
     $('buildBody').dispatchEvent(new Event('soundedit'))
-    undo={editing:{...editing},manual:new Set(manual),chosen}
+    undo=snapshot()
   }
   function update() {
     $('undoSound').hidden=!undo
@@ -75,6 +86,9 @@ export function builder() {
     for (const button of document.querySelectorAll('#options button,#extras button')) {
       button.setAttribute('aria-pressed',editing[button.name]===button.value)
     }
+    const summary=$('soundChoices').querySelector('summary')
+    summary.textContent=editing.pace && editing.energy ? capital(editing.pace)+' · '+capital(editing.energy) : 'More sound'
+    summary.setAttribute('aria-label','More sound choices · '+summary.textContent)
     $('readback').textContent = describe({...editing,bass:null,voice:null,groove:null})
   }
   function load(choices) {
@@ -95,6 +109,7 @@ export function builder() {
       button.value = label.toLowerCase()
       button.onclick = () => {
         remember()
+        generated.delete(key)
         manual.add(key)
         if (editing[key]===button.value) delete editing[key]
         else editing[key] = button.value
@@ -114,21 +129,29 @@ export function builder() {
       update()
     }
   }
-  $('resetChoices').onclick=()=>{remember();manual=new Set();chosen=null;load()}
+  $('resetChoices').onclick=()=>{remember();manual=new Set();generated.clear();chosen=null;load()}
   $('undoSound').onclick=()=>{
     if (!undo) return
     const prior=undo
     undo=null
-    manual=prior.manual
-    chosen=prior.chosen
-    load(prior.editing)
+    $('buildBody').dispatchEvent(new Event('soundedit'))
+    restore(prior)
   }
   update()
   return {
+    fixed(){ return Object.fromEntries(Object.entries(editing).filter(([field])=>!generated.has(field))) },
+    suggest(choices){
+      const prior=snapshot(), lastUndo=undo
+      const fixed=this.fixed()
+      generated=new Set(Object.keys(choices).filter(field=>!Object.hasOwn(fixed,field)))
+      undo=null
+      load(choices)
+      return ()=>{undo=lastUndo;restore(prior)}
+    },
     reconcile(text){
       if (!chosen || manual.has('voice')) return
       // A preset cannot silence words the listener types or dictates later.
-      if (/lyrics|verse|chorus|[“”]|\b(?:sung|sing|rap)\b/i.test(text) && ['chopped','instrumental'].includes(editing.voice)) {
+      if (needsVoice(text) && editing.voice==='instrumental') {
         delete editing.voice
         update()
       }
@@ -146,13 +169,14 @@ export function builder() {
         node.value=name
         node.onclick=()=>{
           remember()
+          generated.clear()
           chosen=chosen===name ? null : name
           const values=chosen ? {...preset} : {}
           for (const key of manual) {
             if (editing[key]) values[key]=editing[key]
             else delete values[key]
           }
-          if (!manual.has('voice') && /lyrics|verse|chorus|[“”]/i.test($('description').value)) delete values.voice
+          if (values.voice==='instrumental' && !manual.has('voice') && needsVoice($('description').value)) delete values.voice
           load(values)
         }
         return node
@@ -161,7 +185,7 @@ export function builder() {
     },
     get:()=>Object.keys(editing).length ? {...editing} : undefined,
     photo:()=>selected,
-    set(choices,photo){ version++; manual=new Set(Object.keys(choices||{}));chosen=undo=null; load(choices); showPhoto(photo) },
+    set(choices,photo){ version++; generated.clear(); manual=new Set(Object.keys(choices||{}));chosen=undo=null; load(choices); showPhoto(photo) },
     reset(){
       this.set()
       $('description').value=''

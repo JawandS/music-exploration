@@ -347,7 +347,8 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
     if (req.url==='/taste') {
       try {
-        const learning=taste.update(body,validId(body?.id) ? store.get(body.id) : null)
+        const live=body?.id===activeJob && feed?.owner===id && feed.available
+        const learning=taste.update(body,live ? {id:activeJob} : validId(body?.id) ? store.get(body.id) : null)
         return learning ? send(200,learning) : fail(400,'Invalid preference.')
       } catch { return fail(507,'Could not save preferences.') }
     }
@@ -363,6 +364,12 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
     if (req.url === '/suggest') {
       if (!ai) return fail(503,'OpenAI is not configured.')
+      const {prompt='',seconds}=body || {}
+      if (typeof prompt!=='string' || prompt.length>500 || body?.photo!==undefined ||
+          (seconds!==undefined && seconds!=='dynamic' && (!Number.isInteger(seconds) || seconds<3 || seconds>600))) return fail(400,'Check your draft.')
+      let choices
+      try { choices=readChoices(body?.choices,prompt) }
+      catch (error) { return fail(400,error.message) }
       suggestions = suggestions.filter(time => time > now - 3600000)
       if (suggesting || suggestions.length >= 12) return fail(429,'Suggestion limit reached. Try later.')
       suggesting = true
@@ -376,7 +383,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         ])].map(({prompt,rating,choices,refinedPrompt})=>({
           prompt:prompt || direction(choices) || refinedPrompt?.split('\n\nLyrics:')[0],rating
         }))
-        return send(200,{prompt:await ai.suggest(sample,musicalDefaults(songs,body?.slot,++ideas))})
+        return send(200,await ai.suggest(sample,musicalDefaults(songs,body?.slot,++ideas),{prompt,seconds,choices}))
       } catch { return fail(502,'Suggestion unavailable. Enter your own request.') }
       finally { suggesting = false }
     }

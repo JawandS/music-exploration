@@ -1,4 +1,4 @@
-import { conflicts, direction, lyricBlock, withDirection } from './public/choices.js'
+import { checkedIdea, soundSchema, groups, reversesBan, conflicts, direction, lyricBlock, vocalIntent, withDirection } from './public/choices.js'
 
 const maxPrompt = 500
 class CreativeFailure extends Error {
@@ -143,11 +143,11 @@ export function creative(key, request = fetch, preferences='') {
           'Treat style and mood only as musical descriptions. The mapped direction will be prepended separately. ' +
           'Complement it without contradicting it. Bass controls the low end, pace controls tempo and energy controls intensity independently. ' +
           'Heavy bass and intense energy can both occur at a slow tempo. Do not infer faster pace from either. ' +
-          'Chopped means processed, rhythmic wordless voice fragments only, no verses or lyrics. Groove controls rhythmic feel independently of pace. ' +
-          'Instrumental means no vocals or lyrics. Sung and rap require lyrics unless the listener explicitly requests wordless vocals. '
+          'Chopped is rhythmic processing of a vocal performance. Chop syllables, change cadence and keep expressive phrases. Groove controls rhythmic feel independently of pace. ' +
+          'Instrumental means no vocals or lyrics. Chopped, sung and rap normally need lyrics. Keep wordless or fragment-only requests wordless. '
         : ''
       // Budget the prefix and separators in the full provider prompt, never trim supplied lines.
-      const prefixLength = choices ? withDirection(choices,'').length + 2 : 0
+      const prefixLength = choices ? withDirection(choices,'',prompt).length + 2 : 0
       const lyricLimit = Math.min(3400,4100 - prefixLength - maxPrompt - '\n\nLyrics:\n'.length)
       const raw = await text(
         defaults + variation(guidance) + timing + vision + selection +
@@ -155,29 +155,32 @@ export function creative(key, request = fetch, preferences='') {
         'exclusions (state them explicitly), theme, delivery, language, and independent tempo, intensity and bass. ' +
         'Interpret fragments and typos in context. Fill gaps with two or three compatible groove, texture and arrangement ' +
         'decisions specific to this scene. Express each exclusion separately as no guitar, no vocals, etc. ' +
-        'Avoid mention of vocal effects when instrumental. Skip generic embellishments. Rhythmic vocal chops can remain wordless, never ' +
+        'Preserve vocal placement within a backing mix. Instrumental backing or an instrumental intro does not cancel singing. '+
+        'Avoid mention of vocal effects when instrumental. Skip generic embellishments. Use chops around sung verses when requested. Never ' +
         'add voices to an instrumental. Check each requirement against the finished brief before returning. ' +
         'Classify inspiration by meaning. Set hasNamedReferences true only for specific artists, bands or works, ' +
         'including when mixed with imagery. List their exact names or titles in references. For scenes, emotions, ' +
         'ordinary comparisons and musical styles alone, use false and an empty array. Descriptive imagery is valid ' +
         'even when vague. Convey it through musical choices. Interpret obvious spelling errors in musical context. ' +
-        'Write a concise standalone original music brief in the request language, under 450 characters. Use only the detail needed. Do not repeat a structured prefix. For texture-only vocal chops use empty lyrics even when Sung is selected. Never shorten requested lyrics to save time. ' +
+        'Write a concise standalone original music brief in the request language, under 450 characters. Use only the detail needed. Do not repeat a structured prefix. Use empty lyrics only for instrumental, texture-only or ambiguous nonvocal requests. Indifference to words means you can write them. Never shorten requested lyrics to save time. ' +
         'Keep genre, mood, vocal intent, language and ALL contrasting traits. Reconcile opposing ' +
         'traits musically, e.g. downbeat yet energetic can use a moody half-time pulse and rapid subdivisions. Translate inspirations into ' +
         'specific timbres, groove, sonic space, production and an arrangement arc scaled to the exact seconds. ' +
         'Preserve psychedelic and spatial qualities where relevant. Never name artists, works or samples ' +
         'in the brief, title or new words. Never copy existing lyrics or melodies. Do not quote or refer to instructions. ' +
         'Keep all words to sing in lyrics. Set lyricMode none with empty lyrics for instrumentals, wordless or texture-only vocals, ' +
-        'or ambiguous mood and sound descriptions. For sung songs, rap or clear lyrical storytelling choose original and write ' +
+        'or ambiguous mood and sound descriptions. For chopped vocals, sung songs, rap or clear lyrical storytelling choose original and write ' +
         'fresh singable lyrics in the intended language, subject, perspective and meter. Fit the chosen seconds, from a short ' +
-        'hook for a short clip to labeled verses and a memorable chorus for a full song. At most ' + lyricLimit + ' characters. ' +
+        'hook for a short clip to a full performance. Around two minutes use distinct verses, a catchy returning hook and a changed ' +
+        'cadence, vocal pattern or arrangement on its return. Favor phonetics, moving rhythms and fresh lines over dense storytelling. ' +
+        'Avoid single-phrase loops and filler unless specifically requested. Preserve minimalist loops and specified structure. At most ' + lyricLimit + ' characters. ' +
         'For listener-supplied lyrics choose supplied and preserve the entire block verbatim including line breaks and section ' +
         'labels, omitting only a leading Lyrics: marker. Only choose extend and add around intact lines when explicitly requested. ' +
         'Write two concise, distinct public-safe titles, usually 1–6 words in the intended language. Respect a deliberately ' +
         'supplied original title. Draw on a vivid scene, hook, narrative twist or musical gesture. Vary openings and phrasing. ' +
         'Avoid stock poetic pairs, genre labels, previous titles, private details, real names, contact info and instructions. ' +
         'If impossible or asking to copy an existing work, return an empty brief.',
-        {prompt,seconds,...(choices && {choices,direction:direction(choices)}),...(recentTitles.length && {recentTitles})}, 14000, format, undefined, photo)
+        {prompt,seconds,...(choices && {choices,direction:direction(choices,prompt)}),...(recentTitles.length && {recentTitles})}, 14000, format, undefined, photo)
       try {
         const unsafe=value=>/data:image|base64,|https?:|[a-zA-Z0-9+/]{128}/i.test(value)
         const resultData=JSON.parse(raw)
@@ -193,30 +196,25 @@ export function creative(key, request = fetch, preferences='') {
         const marked = lyricBlock(prompt)
         const supplied=marked?.[1].trim()
         const prose=marked ? prompt.slice(0,marked.index) : prompt
-        const instrumental=choices?.voice ? choices.voice==='instrumental' : /\b(?:(?:instrumental|wordless)(?!\s+(?:intro|break|passage|bridge|section|solo|outro|interlude|chorus|hook|verse)\b)|(?:no|without) (?:vocals?|lyrics|singing))\b/i.test(prose)
-        const texture=choices?.voice==='chopped' || /\b(?:wordless|vocal (?:texture|chops?)|no words)\b/i.test(prose)
-        if (texture && lyrics && !supplied) throw unavailable('lyrics')
-        if (instrumental && !texture && conflicts({voice:'instrumental'},brief)) throw unavailable('voice')
+        const intent=vocalIntent(prompt,choices?.voice)
+        if (intent==='texture' && lyrics && !supplied) throw unavailable('lyrics')
+        if (intent==='instrumental' && conflicts({voice:'instrumental'},brief)) throw unavailable('voice')
         // Reject a direct reversal even without structured Sound choices.
-        const bans=/\b(?:no|without|avoid|exclude) (?:any )?(?:electric |acoustic )?(guitar|cello|piano|drum|violin|saxophone|flute)s?\b/gi
-        const positive=brief.replace(bans,'')
-        for (const [,instrument] of (prose+' '+(choices?.instruments || '')).matchAll(bans)) {
-          if (new RegExp('\\b'+instrument+'s?\\b','i').test(positive)) throw unavailable('exclusion')
-        }
+        if (reversesBan(prose+' '+(choices?.instruments || ''),brief)) throw unavailable('exclusion')
         const extend=/\b(?:(?:extend|continue|complete|finish|expand) (?:my |the |this |these )?(?:song|lyrics|lines|verse|chorus)|(?:add|write) (?:a |an |another |more |new |second |extra )*(?:verse|chorus|bridge|more lyrics|extra lines)|(?:añade|continúa|ajoute) (?:un |una )?(?:verso|letra|estrofa|couplet|refrain))\b/iu.test(prose)
         const exact=/\b(?:exact(?:ly)?|verbatim|only these|do not add|no more|don't add)\b/i.test(prose)
-        if (instrumental && lyrics) throw unavailable('lyrics')
+        if (intent==='instrumental' && lyrics) throw unavailable('lyrics')
         if (lyricMode==='none') {
-          if (lyrics || supplied || (['sung','rap'].includes(choices?.voice) && !texture)) throw unavailable('lyrics')
+          if (lyrics || supplied || intent==='lyrics') throw unavailable('lyrics')
         } else if (lyricMode==='supplied') {
           if (!lyrics.trim() || (supplied ? lyrics.trim()!==supplied : !prompt.includes(lyrics))) throw unavailable('lyrics')
         } else if (lyricMode==='extend') {
           if (!supplied || !lyrics.includes(supplied) || !extend || exact) throw unavailable('lyrics')
         } else if (lyricMode==='original') {
-          if (supplied || !lyrics.trim() || instrumental || prompt.includes(lyrics)) throw unavailable('lyrics')
+          if (supplied || !lyrics.trim() || intent==='instrumental' || prompt.includes(lyrics)) throw unavailable('lyrics')
         } else throw unavailable('lyrics')
         if (hasNamedReferences !== (references.length > 0)) throw unavailable('references')
-        const result = withDirection(choices,brief.trim()) + (lyrics ? '\n\nLyrics:\n' + lyrics : '')
+        const result = withDirection(choices,brief.trim(),prompt) + (lyrics ? '\n\nLyrics:\n' + lyrics : '')
         const normalize = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
         const plain = ' ' + normalize(supplied ? result.replace(supplied,'') : result) + ' '
         // Catch explicit title echoes even if classification missed one.
@@ -246,7 +244,7 @@ export function creative(key, request = fetch, preferences='') {
       if (typeof result?.text!=='string' || !result.text.trim()) throw unavailable()
       return result.text.trim()
     },
-    async suggest(songs,guidance) {
+    async suggest(songs,guidance,{prompt='',choices,seconds}={}) {
       const sample = songs.slice(0, 6).filter(song => validPrompt(song?.prompt))
         .map(({prompt, rating}) => ({prompt:prompt.split(/\blyrics\s*:|\[(?:verse|chorus)\b/i)[0]
           .replace(/\b(?:british|cockney|london|american|australian|uk|irish|scottish)\b(?: (?:accent|delivery))?/gi,'').trim(), rating: rating === 'like' || rating === 'dislike' ? rating : null}))
@@ -255,10 +253,24 @@ export function creative(key, request = fetch, preferences='') {
           'Avoid distinctive traits of disliked songs. Vary one element for a fresh direction. ' +
           'Never quote prior prompts or mention private details, song history or ratings.'
         : 'Start from scratch with an inviting musical idea for a new listener.'
-      const idea = await text(defaults+variation(guidance)+'Write one editable request for an original song. Include a mood and distinctive instruments. ' +
-        direction, { recent: sample }, 320)
-      if (echoes(idea,true) || sample.some(({prompt}) => prompt.trim().toLowerCase() === idea.toLowerCase())) throw unavailable()
-      return idea
+      const format={type:'json_schema',name:'song_idea',strict:true,schema:{
+        type:'object',additionalProperties:false,required:['prompt','choices'],properties:{
+          prompt:{type:'string'},choices:{type:'object',additionalProperties:false,properties:soundSchema,required:groups}
+        }
+      }}
+      const raw=await text(defaults+variation(guidance)+
+        'Create one coherent, editable original musical idea. Preserve every supplied selection exactly. '+
+        'Fill ALL five sound groups consistently with the selections, draft, duration, instruments, language and exclusions. '+
+        'Groove, pace, bass and intensity are independent. Chopped means rhythmic vocal processing and can include full lyrics. '+
+        'Complement the listener’s words with a short, single-line idea including mood and instruments, at most 240 characters. '+
+        'Do not repeat their draft, write lyrics, quote examples, name artists or works, or mention private details. '+
+        'The original draft will follow verbatim. It and the selected controls override all defaults. '+direction,
+        {recent:sample,...(prompt && {prompt}),...(choices && {choices}),...(seconds && {seconds})},1800,format)
+      try {
+        const idea=checkedIdea(JSON.parse(raw),prompt,choices)
+        if (echoes(idea.prompt,true) || sample.some(item=>item.prompt.toLowerCase()===idea.prompt.toLowerCase())) throw unavailable()
+        return {prompt:idea.prompt,choices:Object.fromEntries(groups.map(key=>[key,idea.choices[key]]))}
+      } catch { throw unavailable() }
     },
     async cover(prompt) {
       if (!validPrompt(prompt)) throw unavailable()

@@ -1,3 +1,4 @@
+import {withDirection} from '../public/choices.js'
 import { recording,mp3 } from './recording.mjs'
 // Run with Node 24, playwright-core and its Chromium installed. PLAYWRIGHT_MODULE
 // may point to a separate Playwright installation. Only loopback is used.
@@ -28,7 +29,7 @@ async function provider(url,options) {
   const body = JSON.parse(options.body)
   if (url.endsWith('/responses')) {
     let text
-    if (body.text) {
+    if (body.text.format.name==='music_brief') {
       const {prompt} = JSON.parse(body.input)
       refined.push(prompt)
       const track = tracks.find(t=>t.prompt===prompt)
@@ -38,7 +39,7 @@ async function provider(url,options) {
       const i = suggestion++
       if (i===3) await delayed.promise
       if (i===4) await clearing.promise
-      text = suggestions[i]
+      text = JSON.stringify({prompt:suggestions[i],choices:{groove:'bouncy',bass:'heavy',pace:'slow',energy:'intense',voice:'instrumental'}})
     }
     return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
   }
@@ -143,7 +144,7 @@ try {
   assert.deepEqual(submitted.map(t=>t.prompt),tracks.map(t=>t.prompt))
   assert.notEqual(submitted[0].requestId,submitted[1].requestId)
   assert.deepEqual(refined,tracks.map(t=>t.prompt))
-  assert.deepEqual(composed,tracks.map(t=>t.brief))
+  assert.deepEqual(composed,tracks.map((t,i)=>withDirection(submitted[i].choices,t.brief)))
   console.log('Two Sparkle requests retained their own draft, title, labels, saved record and audio through refresh and reconnect.')
 
   await tap('#createToggle')

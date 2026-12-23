@@ -16,11 +16,12 @@ const browser=await chromium.launch()
 async function run(width,colorScheme) {
   const dir=await mkdtemp(join(tmpdir(),'taste-test-'))
   const password=randomUUID()
-  const store=library(dir)
+  const store=library(dir),ids=[]
   for (const [i,prompt] of ['Dreamy jazz','Downtempo house','Funk','Ambient','Rock','Phonk','Lo-fi'].entries()) {
     const id=randomUUID()
+    ids.push(id)
     store.reserve(id,400000)
-    await store.record({id,title:'River '+i,prompt,choices:{bass:'balanced',voice:'instrumental'},seconds:20,
+    await store.record({id,title:'River '+i,prompt,...(i===0 && width===390 && colorScheme==='light'?{}:{choices:{bass:'balanced',voice:'instrumental'}}),seconds:20,
       rating:i===0?'like':null,createdAt:new Date().toISOString(),cover:false},recording())
   }
   const music=[]
@@ -60,18 +61,24 @@ async function run(width,colorScheme) {
     await page.waitForSelector('#playSleeve')
     await tap('#playSleeve')
     const tick=seconds=>page.evaluate(value=>{window.seconds=value;player.dispatchEvent(new Event('timeupdate'))},seconds)
-    for(let i=0;i<2;i++) {
-      await playing()
-      await tick(15)
-      assert.equal(await page.locator('#question button').count(),0)
-      await tick(.4)
-      await tap('#skip')
-    }
     await playing()
+    await tick(14)
+    assert.equal(await page.locator('#question button').count(),0)
     await shot('before')
     const start=await bounds()
     const src=await page.evaluate(()=>player.src)
+    const hidden=value=>page.evaluate(value=>{
+      Object.defineProperty(document,'hidden',{value,configurable:true})
+      document.dispatchEvent(new Event('visibilitychange'))
+    },value)
+    if (colorScheme==='dark') await hidden(true)
+    else await tap('#createToggle')
     await tick(15)
+    assert.equal(await page.locator('#question button').count(),0)
+    const exposed=page.waitForResponse(r=>r.url().endsWith('/taste') && r.request().postDataJSON().action==='question')
+    if (colorScheme==='dark') await hidden(false)
+    else await tap('#close')
+    await exposed
     await page.waitForSelector('#question button')
     assert.equal(await page.locator('#question span').textContent(),'Bass next time?')
     await shot('question')
@@ -92,6 +99,38 @@ async function run(width,colorScheme) {
       assert.deepEqual(await bounds(),start)
     } else if (width===320) await tap('#question [aria-label]')
     assert(await page.evaluate(old=>player.src===old && !player.paused,src))
+    if (width===390 && colorScheme==='light') {
+      // Sparse metadata. Answer once, reload, repeat the first track, then
+      // hear B and C before A becomes eligible again.
+      const clickAnswer=async label=>{
+        const saved=page.waitForResponse(r=>r.url().endsWith('/taste') && r.request().postDataJSON().action==='answer')
+        await page.locator('#question').getByText(label,{exact:true}).tap()
+        return (await (await saved).json()).answers.bass
+      }
+      assert.equal(await clickAnswer('Light'),'light')
+      await page.reload()
+      await page.waitForSelector('#playSleeve')
+      await tap('#playSleeve')
+      await playing()
+      await tick(16)
+      assert.equal(await page.locator('#question button').count(),0)
+      for (const id of [ids[1],ids[2],ids[0]]) {
+        await tick(.4)
+        await tap('#gear')
+        await tap('#libraryTab')
+        await tap('#saved-'+id+' .playSong')
+        await tap('#return')
+        await page.waitForSelector('#listen')
+        await playing()
+        const cadence=page.waitForResponse(r=>r.url().endsWith('/taste') &&
+          ['between','question'].includes(r.request().postDataJSON().action))
+        await tick(16)
+        await cadence
+        assert.equal(await page.isVisible('#question button'),id===ids[0])
+      }
+      assert.equal(await clickAnswer('Heavy'),'heavy')
+      assert.equal(await clickAnswer('Undo'),'light')
+    }
     await tap('#gear')
     await shot('settings')
     await tap('#tasteTab')
@@ -113,6 +152,7 @@ async function run(width,colorScheme) {
     await page.waitForSelector('#listen')
     await tap('#skip')
     await playing()
+    await tick(16)
     await shot('next')
     assert.equal(await page.locator('#question button').count(),0)
     await tap('#createToggle')
@@ -158,7 +198,7 @@ async function run(width,colorScheme) {
     assert.match(music[0].prompt,/springy syncopation/)
     assert.match(music[0].prompt,/no vocals or lyrics/)
     assert.equal(music[0].music_length_ms,127000)
-    assert.equal(events.filter(e=>e==='answer').length,colorScheme==='dark'?(width===320?3:2):0)
+    assert.equal(events.filter(e=>e==='answer').length,colorScheme==='dark'?(width===320?3:2):width===390?3:0)
     assert.deepEqual(errors,[])
     console.log(width,colorScheme,'passed')
   } finally {

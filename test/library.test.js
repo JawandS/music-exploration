@@ -48,7 +48,7 @@ http('private media, range playback, restart, ratings, selective publication and
   const {post,get,list,restart}=await fixture(t,async(url,opts)=>{
     if(url.endsWith('/subscription')) return Response.json({character_count:200,character_limit:1000})
     const body=JSON.parse(opts.body)
-    if(url.endsWith('/responses')) { inputs.push(JSON.parse(body.input)); return answer(body.text ? JSON.stringify({brief:'Amber keys and bright horns over a steady pulse',lyricMode:'none',lyrics:'',hasNamedReferences:false,references:[]}) : 'bright horns') }
+    if(url.endsWith('/responses')) { inputs.push(JSON.parse(body.input)); return answer(body.text.format.name==='music_brief' ? JSON.stringify({brief:'Amber keys and bright horns over a steady pulse',lyricMode:'none',lyrics:'',hasNamedReferences:false,references:[]}) : ideaText('bright horns')) }
     if(url.endsWith('/generations')) { await wait; return cover() }
     tracks.push(body)
     return audio(127)
@@ -456,7 +456,7 @@ http('builder alone supports manual timing, private suggestions and no vocals',a
     const body=JSON.parse(opts.body)
     if(url.endsWith('/responses')) {
       requests.push(body)
-      if(!body.text) return answer('A string quartet over city bells.')
+      if(body.text.format.name==='song_idea') return answer(ideaText('A string quartet over city bells.'))
       return answer(JSON.stringify({brief:'Quick staccato leads under a rippling piano.',
         hasNamedReferences:false,references:[],seconds:211,lyricMode:'none',lyrics:''}))
     }
@@ -923,14 +923,90 @@ http('owner learning changes subsequent briefs, never leaks into shares and rese
   assert.match(drafts[1].instructions,/Optional colors: Jazz/)
   assert.doesNotMatch(JSON.stringify(drafts[1]),/morning|metrics|replay|Dreamy Jazz/)
   const choices={bass:'heavy',groove:'bouncy',pace:'slow',energy:'intense',voice:'chopped',texture:'distortion'}
-  const result=await (await post('/song',song({prompt:'',choices,seconds:'dynamic'}))).json()
+  const result=await (await post('/song',song({prompt:'Wordless vocal chops only',choices,seconds:'dynamic'}))).json()
   assert.equal(result.refineFailed,false)
   assert.equal(music.length,3)
   assert.equal(music[2].music_length_ms,146000)
-  assert.match(music[2].prompt,/springy syncopation.*prominent low end.*unhurried tempo.*powerful attack.*wordless vocal chops.*distortion/)
+  assert.match(music[2].prompt,/springy syncopation.*prominent low end.*unhurried tempo.*powerful attack.*vocal chops without words.*distortion/)
   assert.doesNotMatch(music[2].prompt,/Lyrics:/)
   await post('/rate',{id:data.id,rating:'like'})
   await post('/taste',{action:'reset',event:randomUUID()})
   assert.equal((await list()).find(s=>s.id===data.id).rating,'like')
   assert.deepEqual((await (await get('/library')).json()).learning.answers,{})
+})
+
+function ideaText(prompt) { return JSON.stringify({prompt,choices:{groove:'bouncy',bass:'heavy',pace:'slow',energy:'intense',voice:'instrumental'}}) }
+
+http('serialize lyrical chops, backing cuts and explicit exceptions without extra calls',async t=>{
+  const hook='[Verse 1]\nBright lines on my street\n[Hook]\nOn the wire\n[Verse 2]\nThe door turns to gold\n[Hook]\nOn the wire'
+  const cases=[
+    ['Chopped vocals over a bouncing beat','chopped',hook],
+    ['Wordless vocal chops behind sung verses','sung',hook],
+    ['No words, only chopped vocal textures','chopped',''],
+    ['Absolutely no vocals','chopped',''],
+    ['Lyrics:\nΣτη στροφή\nτου δρόμου','chopped','Στη στροφή\nτου δρόμου'],
+    ['I do not care what the lyrics say','chopped',hook],
+    ['Three second voice cut','chopped','Left right',3],
+    ['Loop just one line','chopped','Keep it moving'],
+    ['Desert night','chopped',null]
+  ]
+  const submitted=[]
+  let calls=0
+  const {post}=await fixture(t,(url,opts)=>{
+    if(url.endsWith('/subscription'))return Response.json({character_limit:10000,character_count:0})
+    if(url.endsWith('/generations'))return cover()
+    const body=JSON.parse(opts.body)
+    if(url.endsWith('/responses')) {
+      const [prompt,,lyrics]=cases[calls++]
+      if (lyrics===null) return new Response(null,{status:503})
+      const brief=prompt.includes('no vocals') ? 'Slap bass in a quiet instrumental trio.' : 'Crisp rhythmic voice cuts with shifting drum fills.'
+      return answer(JSON.stringify({brief,lyrics,lyricMode:lyrics?prompt.startsWith('Lyrics:')?'supplied':'original':'none',references:[],hasNamedReferences:false}))
+    }
+    submitted.push(body)
+    return audio(2)
+  },{OPENAI_API_KEY:'mock'})
+  for (const [prompt,voice,lyrics,seconds=120] of cases) {
+    const result=await (await post('/song',song({prompt,choices:{voice},seconds}))).json()
+    assert.equal(result.refineFailed,lyrics===null,prompt)
+    const outgoing=submitted.at(-1)
+    assert.equal(outgoing.music_length_ms,seconds*1000)
+    assert.equal(outgoing.prompt.split('\n\nLyrics:\n')[1] || '',lyrics || '')
+    if (prompt.includes('no vocals')) assert.match(outgoing.prompt,/voice: instrumental/)
+    else if (voice==='chopped' && lyrics!=='') assert.match(outgoing.prompt,/rhythmic vocal chops/)
+    if (lyrics===null) assert(outgoing.prompt.endsWith(prompt))
+  }
+  assert.equal(calls,cases.length)
+  assert.equal(submitted.length,calls)
+})
+
+http('vocal placement preserves full lyrics while true instrumental requests exclude voices',async t=>{
+  const lyrics='[Verse]\nDown by the lake\n[Chorus]\nWait for the wake'
+  const brief='Chop the syllables of the singing softly inside the instrumental mix.'
+  const tracks=[]
+  const {post}=await fixture(t,(url,opts)=>{
+    if(url.endsWith('subscription'))return Response.json({character_limit:10000,character_count:0})
+    if(url.endsWith('/generations'))return cover()
+    const body=JSON.parse(opts.body)
+    if(url.endsWith('/responses')) {
+      const {prompt}=JSON.parse(body.input)
+      return answer(JSON.stringify({brief,lyrics,lyricMode:prompt.includes('Lyrics:')?'supplied':'original',references:[],hasNamedReferences:false}))
+    }
+    tracks.push(body)
+    return audio(11)
+  },{OPENAI_API_KEY:'mock'})
+  for (const choices of [undefined,{voice:'chopped'}]) {
+    for (const prompt of ['Keep the sung verses nestled inside an instrumental mix','Process the vocals over instrumental backing',
+      'After an instrumental intro, sing with a wordless choir. Lyrics:\n'+lyrics,'Instrumental only','No vocals']) {
+      const result=await (await post('/song',song({choices,prompt,seconds:120}))).json()
+      const silent=['Instrumental only','No vocals'].includes(prompt)
+      assert.equal(result.refineFailed,silent,prompt)
+      const outgoing=tracks.at(-1).prompt
+      if (silent) assert.doesNotMatch(outgoing,/chopped|singing|Lyrics:/)
+      else {
+        assert(outgoing.endsWith(brief+'\n\nLyrics:\n'+lyrics))
+        if (choices) assert.match(outgoing,/rhythmic vocal chops/)
+      }
+    }
+  }
+  assert.equal(tracks.length,10)
 })

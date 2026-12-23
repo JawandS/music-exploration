@@ -407,3 +407,17 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
   #station:has(#tastePanel:not([hidden])) #pageHeading h1 { font-size:1.13rem }
   #readback { font-size:.8rem }
 }
+
+.share { width:44px; position:relative; font-size:.78rem }
+.share[aria-busy=true]::after {
+  content:""; position:absolute; inset:4px; border-radius:50%;
+  border:2px solid var(--rule); border-top-color:var(--ink); border-right-color:var(--ink);
+}
+@media(prefers-reduced-motion:no-preference) {
+  .share[aria-busy=true]::after { animation:spin 1s linear infinite }
+}
+.shareStatus {
+  position:absolute; right:0; bottom:100%; padding:4px 8px; border-radius:8px;
+  font:500 .8rem/1.35 system-ui; background:var(--panel); color:var(--ink);
+  white-space:nowrap; pointer-events:none
+}

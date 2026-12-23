@@ -2,7 +2,7 @@ import {learning} from './learning.js'
 import {period} from './taste.js'
 import { sleeve, loadCover } from './sleeve.js'
 import { dictation } from './dictate.js'
-import { readChoices } from './choices.js'
+import { checkedIdea, readChoices } from './choices.js'
 import { builder, describe } from './build.js'
 import { playbackLog, icon, setupViews, shortTitle } from './ui.js'
 import { fields, indexSong, matches, words } from './catalog.js'
@@ -447,12 +447,20 @@ function showJob(text, failed = false) {
   syncProgress()
 }
 let edits=0,generatedIdea
-$('#buildBody').addEventListener('soundedit',()=>{edits++})
+function invalidateIdea() {
+  edits++
+  $('#undoIdea').hidden=true
+}
+$('#buildBody').addEventListener('soundedit',invalidateIdea)
+$('#photoInput').addEventListener('change',invalidateIdea)
+$('#removePhoto').addEventListener('click',invalidateIdea)
+$('#duration').addEventListener('change',invalidateIdea)
+$('#seconds').addEventListener('input',invalidateIdea)
 const build = builder()
 const description=$('#description')
 description.oninput=()=>{
   edits++
-  generatedIdea=null
+  if (generatedIdea && !description.value.startsWith(generatedIdea)) generatedIdea=null
   build.reconcile(description.value)
   $('#undoIdea').hidden=true
   $('#buildError').textContent=''
@@ -975,31 +983,35 @@ $('#suggest').onclick = async () => {
   const epoch = revision
   const button = $('#suggest')
   if (speech.busy()) return createError('Finish dictating first.')
+  if ($('#add').dataset.preparing) return createError('Wait for the photo to finish.')
   const edit=edits
   const before = description.value
-  const original=generatedIdea?.result===before ? generatedIdea.original : before
+  const original=generatedIdea ? before.slice(generatedIdea.length).replace(/^\n/,'') : before
   button.disabled = true
   button.setAttribute('aria-busy','true')
   render()
   createError('')
   try {
-    const idea = await ownerRequest('/suggest',{slot:period()})
-    if (!idea || edit!==edits || speech.busy()) return
+    const fixed=readChoices(build.fixed(),original)
+    const reply=await ownerRequest('/suggest',{slot:period(),prompt:original,choices:fixed,seconds:duration()})
+    if (!reply || edit!==edits || speech.busy()) return
+    const idea=checkedIdea(reply,original,fixed)
     if (description.value !== before || $('#buildBody').hidden) return
     // Keep supplied words, including a trailing Lyrics block, intact.
     const result=original.trim() ? idea.prompt+'\n'+original : idea.prompt
     if (result.length>500) return createError('Not enough space for this idea. Your words are unchanged.')
     const prior=generatedIdea
+    const restore=build.suggest(idea.choices)
     description.value=result
-    description.oninput()
-    generatedIdea={result,original}
-    $('#undoIdea').hidden=!before.trim()
+    edits++
+    generatedIdea=idea.prompt
+    $('#undoIdea').hidden=false
     $('#undoIdea').onclick=()=>{
+      restore()
       description.value=before
-      description.oninput()
+      invalidateIdea()
       generatedIdea=prior
     }
-    description.focus()
   } catch (error) { if (edit===edits) createError(error.message) }
   finally {
     if (revision === epoch) {
@@ -1040,7 +1052,7 @@ function showVotes(container,song) {
       button.value = vote
       icon(button,'thumb')
       if (vote === 'dislike') button.querySelector('svg').setAttribute('transform','rotate(180)')
-      button.onclick = () => updateSong(song,'/rate',{rating:button.getAttribute('aria-pressed') === 'true' ? null : vote})
+      button.onclick = () => rateSong(song,{rating:button.getAttribute('aria-pressed') === 'true' ? null : vote})
       votes.append(button)
     }
     container.replaceChildren(votes)
@@ -1055,38 +1067,80 @@ function showVotes(container,song) {
 }
 
 const changing = new Set()
-const sharingPending = new Set()
+// Ignore visibility snapshots from reads that began before a newer change.
+const sharingPending = new Map()
+let visibilityVersion=0
 function refreshSharing(id) {
   const item=catalog.get(id)
   if (!item) return
   if (active?.id===id) sharing($('#visibility'),item.song)
   if ($('#songBody').dataset.song===id) sharing($('#links'),item.song)
 }
-async function updateSong(song,path,change) {
+async function setVisibility(id) {
+  const prior=sharingPending.get(id)
+  const song=catalog.get(id)?.song
+  if (!song || prior?.busy) return
+  const target=prior?.unknown ? prior.target : !song.public
+  const operation={target,busy:true,unknown:prior?.unknown}
+  sharingPending.set(id,operation)
+  visibilityVersion++
+  refreshSharing(id)
+  let result
+  if (!prior?.unknown) {
+    try {
+      result=await ownerRequest('/share',{id,public:target},AbortSignal.timeout(18000))
+    } catch { /* A gateway failure can hide a committed change. Read back once. */ }
+  }
+  if (sharingPending.get(id)!==operation) return
+  if (result?.id!==id || typeof result.public!=='boolean') {
+    operation.unknown=true
+    refreshSharing(id)
+    try {
+      const library=await ownerRequest('/library',undefined,AbortSignal.timeout(8000))
+      result=library?.songs.find(item=>item.id===id)
+    } catch { result=null }
+  }
+  if (sharingPending.get(id)!==operation) return
+  visibilityVersion++
+  if (typeof result?.public!=='boolean') {
+    operation.busy=false
+    operation.unknown=true
+  } else {
+    sharingPending.delete(id)
+    if (result.public!==target) {
+      const failed={failed:true}
+      sharingPending.set(id,failed)
+      setTimeout(()=>{
+        if (sharingPending.get(id)!==failed) return
+        sharingPending.delete(id)
+        refreshSharing(id)
+      },4500)
+    }
+    applySong({id,public:result.public})
+  }
+  refreshSharing(id)
+}
+
+async function rateSong(song,change) {
   if (changing.has(song.id)) return
   changing.add(song.id)
-  if (path==='/share') {
-    sharingPending.add(song.id)
-    refreshSharing(song.id)
-  }
   if ($('#songBody').dataset.song===song.id) $('#sheetError').textContent=''
   $('#playerAlert').textContent = ''
   const owner = sessionId, epoch = revision
   try {
-    const updated = await ownerRequest(path,{id:song.id,...change})
+    const updated = await ownerRequest('/rate',{id:song.id,...change})
     if (!updated) return
-    sharingPending.delete(song.id)
-    if (path==='/rate' && updated.rating==='like') {
+    if (updated.rating==='like') {
       mix.accept(updated.id)
       taste.like(song)
     }
-    applySong(updated)
+    applySong({id:song.id,rating:updated.rating})
     render()
     refreshLibrary()
   } catch (error) {
     const alert = $('#playerAlert')
     const line = document.getElementById('saved-'+song.id)?.querySelector('.sound')
-    const message = path==='/share' ? 'Sharing failed' : 'Rating failed'
+    const message = 'Rating failed'
     if (active?.id === song.id) alert.textContent = message
     if ($('#songBody').dataset.song===song.id) $('#sheetError').textContent=message
     const prior = line?.textContent
@@ -1106,8 +1160,6 @@ async function updateSong(song,path,change) {
   } finally {
     if (sessionId===owner && epoch===revision) {
       changing.delete(song.id)
-      sharingPending.delete(song.id)
-      refreshSharing(song.id)
     }
   }
 }
@@ -1123,26 +1175,45 @@ function sharing(container,song) {
     delete container.dataset.version
     return container.replaceChildren()
   }
-  const pending=sharingPending.has(song.id)
-  const version = song.id + song.public + pending
+  const {busy,unknown,failed}=sharingPending.get(song.id) || {}
+  const pending=busy || unknown || song.streaming
+  const version = [song.id,song.public,busy,unknown,failed,song.streaming].join(':')
   if (container.dataset.version === version) return
   container.dataset.version = version
   const focused = container.contains(document.activeElement)
   const share = element('button','','share')
-  icon(share,song.public ? 'globe' : 'lock')
-  share.setAttribute('role','switch')
-  share.setAttribute('aria-checked',String(song.public))
-  share.setAttribute('aria-label',(song.public ? 'Make private' : 'Make public to anyone with the link')+' · '+shortTitle(song))
-  share.title = song.public ? 'Make private' : 'Make public to anyone with the link'
-  share.onclick = () => updateSong(song,'/share',{public:!song.public})
+  const unavailable=song.streaming
+  if (unavailable) {
+    icon(share,'clock')
+    share.title='Sharing available after saving'
+  } else if (unknown) {
+    if (busy) icon(share,'refresh')
+    else share.textContent='Check'
+    share.title=busy ? 'Checking visibility' : 'Visibility unknown. Check again'
+  } else {
+    icon(share,song.public ? 'globe' : 'lock')
+    share.setAttribute('role','switch')
+    share.setAttribute('aria-checked',String(song.public))
+    share.title=busy ? (song.public ? 'Making private' : 'Making public') :
+      song.public ? 'Make private' : 'Make public to anyone with the link'
+  }
+  share.setAttribute('aria-label',share.title+' · '+shortTitle(song))
+  if (busy) share.setAttribute('aria-busy','true')
+  if (busy || unavailable) share.setAttribute('aria-disabled','true')
+  else share.onclick=()=>setVisibility(song.id)
   container.replaceChildren(share)
   const copy=element('button','','copy')
   const label='Copy public link for '+shortTitle(song)
   copy.disabled=pending || !song.public
-  copy.title=pending ? 'Updating visibility' : song.public ? 'Copy link' : 'Unavailable for private songs'
+  copy.title=pending ? share.title : song.public ? 'Copy link' : 'Unavailable for private songs'
   copy.setAttribute('aria-label',copy.disabled ? 'Copy link · '+copy.title : label)
   icon(copy,'copy')
   container.append(copy)
+  if (failed || unknown && !busy) {
+    const status=element('span',failed ? 'Not saved. Try again.' : 'Visibility unknown','shareStatus')
+    status.setAttribute('role','status')
+    container.append(status)
+  }
   if (!copy.disabled) {
     let timer
     copy.onclick=async()=>{
@@ -1386,7 +1457,7 @@ function applySong(update,batch=false) {
 }
 
 async function refreshLibrary(attempt=0) {
-  const version = ++libraryVersion
+  const version = ++libraryVersion, sharingAtRead=visibilityVersion
   clearTimeout(libraryTimer)
   $('#refresh').setAttribute('aria-busy','true')
   try {
@@ -1395,7 +1466,13 @@ async function refreshLibrary(attempt=0) {
     const {songs} = result
     taste.sync(result.learning)
     build.palette(result.palette)
-    for (const song of [...songs].reverse()) applySong(song,true)
+    for (const song of [...songs].reverse()) {
+      const pending=sharingPending.get(song.id)
+      if (pending?.busy || (sharingAtRead!==visibilityVersion && catalog.has(song.id))) delete song.public
+      else if (pending?.unknown && typeof song.public==='boolean') sharingPending.delete(song.id)
+      applySong(song,true)
+      if (pending?.unknown) refreshSharing(song.id)
+    }
     filterLibrary(true)
     const nextCheck = songs.reduce((delay,song)=>Math.min(delay,
       song.coverPending ? 2500 : song.checkAfter ?? Infinity),Infinity)

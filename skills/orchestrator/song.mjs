@@ -1,0 +1,91 @@
+// Private owner API client. Only the explicit generate command can submit music.
+import {readFileSync} from 'node:fs'
+import {setTimeout as delay} from 'node:timers/promises'
+import {readChoices} from '../../public/choices.js'
+import {period} from '../../public/taste.js'
+
+const origin='https://radio.jawand.dev'
+const validId=id=>typeof id==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3})-[a-f0-9]{12}$/.test(id)
+function requireValue(ok,message) {
+  if (!ok) throw new Error(message)
+}
+
+export async function ownerAPI(password) {
+  requireValue(password?.length>=16,'Missing station credentials')
+  const headers={Origin:origin,'Content-Type':'application/json'}
+  async function call(path,body) {
+    try {
+      const response=await fetch(origin+path,{
+        method:body?'POST':'GET',headers,body:JSON.stringify(body),
+        redirect:'error',signal:AbortSignal.timeout(path==='/refine'?90000:15000)
+      })
+      const data=await response.json()
+      return {status:response.status,data,cookie:response.headers.get('set-cookie')?.split(';')[0]}
+    } catch {throw new Error('Station response unavailable')}
+  }
+  const login=await call('/unlock',{password,remember:false})
+  requireValue(login.status===200 && login.cookie && login.data.session,'Station login failed')
+  headers.Cookie=login.cookie
+  headers['x-radio-session']=login.data.session
+
+  function summary(requestId,{status,data}) {
+    if (status===200 && data.id===requestId) return {
+      requestId,state:'saved',title:data.title,seconds:data.seconds,private:data.public===false,
+      cover:data.coverState,credits:data.cost??null,estimated:data.estimated===true,refined:!!data.refinedPrompt
+    }
+    if (status===202 && data.requestId===requestId) return {requestId,state:'pending'}
+    return {requestId,state:data.failed?'failed':'unknown',status}
+  }
+  async function status(id) {
+    requireValue(validId(id),'Expected a request UUID')
+    return summary(id,await call('/jobs/'+id))
+  }
+  async function check() {
+    const {data,status}=await call('/session')
+    requireValue(status===200 && data.session===login.data.session,'Session check failed')
+    return {configured:data.configured,refinement:data.openai}
+  }
+  async function generate({requestId,prompt='',seconds='dynamic',choices,slot=period()}) {
+    requireValue(validId(requestId),'Provide a stable request UUID')
+    requireValue(typeof prompt==='string' && prompt.trim().length<=500,'Invalid prompt')
+    const sound=readChoices(choices,prompt)
+    requireValue(prompt.trim() || sound,'Empty song request')
+    requireValue(seconds==='dynamic'||(Number.isInteger(seconds)&&seconds>=3&&seconds<=600),'Invalid duration')
+    requireValue(['morning','afternoon','evening','night'].includes(slot),'Invalid time period')
+    const prior=await status(requestId)
+    if (prior.state!=='unknown' || prior.status!==409) return prior
+    const input={prompt:prompt.trim(),seconds,choices:sound,slot}
+    const plan=await call('/refine',input)
+    const {token,brief,seconds:resolvedSeconds,durationFallback}=plan.data
+    requireValue(plan.status===200 && token && brief && !durationFallback &&
+      Number.isInteger(resolvedSeconds) && (seconds==='dynamic'?resolvedSeconds>=90 && resolvedSeconds<=240:seconds===resolvedSeconds),
+      'Refinement failed. No music submitted.')
+    // Server binds preview to this session and exact inputs, and reserves the UUID on disk.
+    try {
+      return summary(requestId,await call('/song',{...input,requestId,preview:token,resolvedSeconds}))
+    } catch {
+      return {requestId,state:'unknown'}
+    }
+  }
+  return {check,status,generate}
+}
+
+if (import.meta.main) {
+  const [command,id]=process.argv.slice(2)
+  try {
+    requireValue(['check','status','generate'].includes(command),'Use check, status UUID, or generate with JSON on stdin')
+    const input=command==='generate'?JSON.parse(readFileSync(0,'utf8')):null
+    const api=await ownerAPI(process.env.RADIO_PASSWORD)
+    let result=command==='check'?await api.check():command==='status'?await api.status(id):await api.generate(input)
+    const deadline=Date.now()+180000
+    while (result.state==='pending' && Date.now()<deadline) {
+      await delay(2500)
+      result=await api.status(result.requestId)
+    }
+    console.log(JSON.stringify(result))
+    if (result.state && result.state!=='saved') process.exitCode=1
+  } catch (error) {
+    console.error(error instanceof SyntaxError || error instanceof TypeError?'Invalid input or station response':error.message)
+    process.exitCode=1
+  }
+}

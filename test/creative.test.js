@@ -42,7 +42,7 @@ test('suggestions use only prompts and ratings from six songs and support a fres
   const calls = []
   const tools = creative('fixture', async (_, options) => {
     calls.push(JSON.parse(options.body))
-    return answer('Bright strings over a syncopated rhythm')
+    return answer(ideaText('Bright strings over a syncopated rhythm'))
   })
   const songs = [
     { prompt:'Fog', rating:'like', cost:27, id:'private' },
@@ -53,7 +53,7 @@ test('suggestions use only prompts and ratings from six songs and support a fres
     { prompt:'Harpsichord', rating:'like' },
     { prompt:'Old', rating:'dislike' }
   ]
-  assert.equal(await tools.suggest(songs), 'Bright strings over a syncopated rhythm')
+  assert.equal((await tools.suggest(songs)).prompt, 'Bright strings over a syncopated rhythm')
   assert.deepEqual(JSON.parse(calls[0].input), {recent:[
     {prompt:'Fog', rating:'like'}, {prompt:'Brass', rating:'dislike'},
     {prompt:'Cold', rating:null}, {prompt:'Keys', rating:null},
@@ -68,7 +68,7 @@ test('suggestions use only prompts and ratings from six songs and support a fres
 })
 
 test('suggestions reject verbatim copies of prior prompts', async () => {
-  const tools = creative('fixture',async () => answer('Quiet strings in the snow'))
+  const tools = creative('fixture',async () => answer(ideaText('Quiet strings in the snow')))
   await assert.rejects(tools.suggest([{prompt:'quiet strings in the snow',rating:'like'}]), failure)
 })
 
@@ -303,7 +303,7 @@ test('private defaults guide only creative requests and fail closed on copied ph
     const body=JSON.parse(options.body)
     assert.equal(body.instructions.includes(defaults),Boolean(source))
     assert(!body.input.includes(defaults))
-    return answer(body.text ? JSON.stringify({brief,lyricMode:'none',lyrics:'',references:[],hasNamedReferences:false,...values}) : values.idea)
+    return answer(body.text.format.name==='music_brief' ? JSON.stringify({brief,lyricMode:'none',lyrics:'',references:[],hasNamedReferences:false,...values}) : ideaText(values.idea))
   },source)
   for (const source of [defaults,'']) assert.equal((await make({},source).refine('Cello',30)).brief,brief)
   const kept=await make({title:'Cinnamon Factory Trailhead',alternateTitle:'Window Seat'}).refine('Cello',30)
@@ -341,4 +341,34 @@ test('negative lists keep their scope and cannot reverse the selected tempo',asy
   for (const words of ['No singing or choir, add vocal layers','Avoid a slow tempo','Avoid a fast tempo. Add singing']) {
     await assert.rejects(check(words+'. Strings over a soft pulse.'),error=>error.reason==='choices')
   }
+})
+
+function ideaText(prompt) { return JSON.stringify({prompt,choices:{groove:'bouncy',bass:'heavy',pace:'slow',energy:'intense',voice:'instrumental'}}) }
+
+test('one structured idea respects the whole draft and rejects conflicting or incomplete controls',async()=>{
+  const choices={groove:'bouncy',voice:'chopped',pace:'slow',energy:'intense',bass:'heavy'}
+  const fixed={groove:'bouncy',voice:'chopped',instruments:'No guitar'}
+  const draft={prompt:'A slow tempo with intense energy. Lyrics:\nMove me',seconds:120,choices:fixed}
+  let seen
+  const run=(fields,voice=choices)=>creative('fixture',async(_,opts)=>{
+    seen=JSON.parse(opts.body)
+    return answer(JSON.stringify({choices:voice,prompt:'Broken keys over a springy beat',...fields}))
+  }).suggest([],{},draft)
+  const idea=await run({})
+  assert.deepEqual(idea.choices,choices)
+  assert.deepEqual(JSON.parse(seen.input),{recent:[],...draft})
+  assert.equal(seen.text.format.strict,true)
+  for (const invalid of [{voice:'rap'},{pace:'fast'},{energy:'calm'},{groove:'straight'},{voice:'instrumental'},{bass:undefined}]) {
+    await assert.rejects(run({},{...choices,...invalid}),failure)
+  }
+  for (const prompt of ['A fast tempo with piano','Smoky guitar lead','x'.repeat(321)]) await assert.rejects(run({prompt}),failure)
+})
+
+test('wordless layers and local silence can accompany a lyrical lead',async()=>{
+  const plan=makePlan({brief:'No vocals in the intro, then sung verses with a wordless answering choir.',lyrics:'Flying over an open field',lyricMode:'original'})
+  for (const text of ['Wordless intro then a singer delivers two verses','Wordless chops behind a singer singing two verses',
+    'No vocals in the intro, then sung verses','Wordless choir behind the lead vocals']) {
+    assert.match((await plan.refine(text,120,[],{voice:'sung'})).brief,/Lyrics:/)
+  }
+  await assert.rejects(plan.refine('Wordless only',120,[],{voice:'chopped'}),failure)
 })
