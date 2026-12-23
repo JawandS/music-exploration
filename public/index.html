@@ -8,6 +8,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#fbf8ef">
 <script src="/install.js" defer></script>
+<link rel="stylesheet" href="/dictate.css">
 <title>Unheard · Personal radio</title>
 <link rel="stylesheet" href="/style.css">
 <body>
@@ -60,8 +61,19 @@
     <section id="desk" aria-label="Song request">
       <form id="request">
         <div class="composer">
+          <div class="row" id="tuning" hidden><span id="nowMood"></span><button type="button" id="stopRadio">Stop</button></div>
           <div class="row">
-            <textarea id="prompt" disabled maxlength="500" rows="1" required aria-label="Describe a song" placeholder="Describe a song…"></textarea>
+            <textarea id="prompt" disabled maxlength="500" rows="1" aria-label="What are you in the mood for?" placeholder="What are you in the mood for?"></textarea>
+            <button type="button" id="dictatePrompt" data-icon="mic"></button>
+            <button type="button" id="startRadio" class="primary">Play</button>
+          </div>
+          <div id="voicePrompt"></div>
+          <p id="traits"></p>
+        </div>
+        <div class="row" id="cueRow"><p id="cue">New songs use credits</p><button type="button" id="createToggle" aria-expanded="false" aria-controls="create">Create song</button></div>
+        <div id="create" hidden>
+          <div class="row">
+            <button type="button" id="build" aria-haspopup="dialog">Build</button>
             <button type="button" id="suggest" aria-label="Suggest ideas" data-icon="spark" hidden></button>
           </div>
           <div class="row" id="custom" hidden>
@@ -70,7 +82,7 @@
           </div>
           <div class="row">
             <select id="duration" aria-label="Duration">
-              <option value="dynamic" selected>Dynamic 2:30–4:00</option>
+              <option value="dynamic" selected>Dynamic 1:30–4:00</option>
               <option value="15">15 sec</option>
               <option value="30">30 sec</option>
               <option value="60">1 min</option>
@@ -84,7 +96,7 @@
             <button class="primary" id="add" disabled>Generate</button>
           </div>
         </div>
-        <div class="row balance"><span id="progress" role="status"></span><span id="credits" hidden></span></div>
+        <div class="row balance"><span id="progress" role="status"></span><span id="radioStatus" role="status"></span></div>
         <p id="noAI" class="warning" hidden>Refinement unavailable. Your original will be used.</p>
         <p class="warning" id="fallback" role="status"></p>
         <div id="job" hidden>
@@ -96,13 +108,17 @@
       <p id="notice" role="alert"></p>
       <button id="resume" hidden>Resume generation</button>
     </section>
-    <section id="upnext" hidden>
-      <h2>Up next <span id="count"></span></h2>
+    <section id="upnext">
+      <div class="row">
+        <h2>Up next <span id="count"></span></h2>
+
+      </div>
       <ol></ol>
     </section>
     <p id="queueStatus" role="status"></p>
   </div>
   <section id="library" class="pane" tabindex="-1" hidden aria-label="Library">
+    <div class="row"><button id="listenTab">‹ Radio</button><h2>Library</h2></div>
     <div class="row" id="tools">
       <div class="search row">
         <span data-icon="search"></span>
@@ -123,16 +139,20 @@
       <button id="return" aria-label="Return to Listen"></button>
       <button id="toggle" aria-label="Play" data-icon="play"></button>
     </div>
-    <nav aria-label="Station">
-      <button id="listenTab" aria-current="page"><span data-icon="listen"></span>Listen</button>
-      <button id="libraryTab"><span data-icon="library"></span>Library</button>
-    </nav>
   </footer>
 </main>
 <dialog id="settings" aria-labelledby="settingsTitle">
   <div class="row"><h2 id="settingsTitle">Settings</h2><button id="settingsClose" data-icon="close" aria-label="Close" autofocus></button></div>
   <button id="install" hidden>Install Unheard</button>
-  <button id="access"><span data-icon="exit"></span>Sign out</button>
+  <button id="libraryTab"><span data-icon="library"></span>Library</button>
+  <label class="remember"><input type="checkbox" id="savedOnly">Saved songs only</label>
+  <details id="tracePanel">
+    <summary>Playback log</summary>
+    <p>Only on this screen. Clears on sign-out or reload.</p>
+    <button id="traceToggle">Start log</button>
+    <pre id="traceOutput" tabindex="0"></pre>
+  </details>
+  <div class="row"><span id="credits" hidden></span><button id="access" hidden><span data-icon="exit"></span>Sign out</button></div>
 </dialog>
 <dialog id="signOut" aria-labelledby="signOutHeading">
   <h2 id="signOutHeading">Sign out?</h2>
@@ -141,6 +161,27 @@
 <dialog id="sheet" aria-labelledby="sheetHeading">
   <div id="grip"><button id="close" aria-label="Close" data-icon="close" autofocus></button></div>
   <div id="sheetBody">
+    <div id="buildBody" hidden>
+      <h2 id="buildHeading">Build a song</h2>
+      <div class="row"><textarea id="description" aria-label="Optional description" placeholder="Describe it (optional)" rows="2" maxlength="500"></textarea><button id="dictateDescription" data-icon="mic"></button></div>
+      <div id="voiceDescription"></div>
+      <div class="row" id="photoRow">
+        <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" hidden>
+        <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+        <button id="camera" data-icon="camera" aria-label="Take a photo"></button>
+        <img id="preview" alt="Selected photo" hidden>
+        <button id="attach">Add photo</button>
+        <button id="removePhoto" hidden>Remove</button>
+      </div>
+      <p id="photoStatus" role="status"></p>
+      <div id="options"></div>
+      <div id="flavor">
+        <label>Style<input id="style" maxlength="50" placeholder="Pop, jazz…" list="styles" autocomplete="off"></label>
+        <label>Mood<input id="moodText" maxlength="50" placeholder="Dreamy…" list="moods" autocomplete="off"></label>
+        <datalist id="styles"><option>Pop</option><option>Jazz</option><option>Rock</option><option>Hip-hop</option></datalist>
+        <datalist id="moods"><option>Dreamy</option><option>Happy</option><option>Dark</option><option>Hopeful</option></datalist>
+      </div>
+    </div>
     <div id="filterBody" hidden>
       <h2 id="filterHeading">Filters</h2>
       <label class="remember"><input id="favorites" type="checkbox">Favorites only</label>
@@ -149,6 +190,10 @@
       <button class="primary" id="done">Done</button>
     </div>
     <div id="songBody"></div>
+  </div>
+  <div id="buildActions" hidden>
+    <p id="readback" role="status"></p>
+    <div class="row"><button id="resetChoices">Reset</button><button id="cancelBuild">Cancel</button><button id="applyBuild" class="primary">Apply</button></div>
   </div>
 </dialog>
 <script type="module" src="/app.js"></script>

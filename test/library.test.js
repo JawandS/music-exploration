@@ -290,15 +290,13 @@ http('Generate sends the refined imagery brief to compose with no fallback or re
   assert.equal(music[0].music_length_ms,60000)
 })
 
-http('owner-only tag edits survive restart, reject stale writes and stay private when shared',async t=>{
-  const {post,get,restart}=await fixture(t,async()=>audio(22))
-  const {id}=await (await post('/song',song())).json()
+http('old tag data survives updates but cannot be edited or seen by guests',async t=>{
+  const {post,get,restart,dir}=await fixture(t,async()=>audio(22))
+  const track=await (await post('/song',song())).json()
+  const {id}=track
   const tags={genre:['Secret brass'],mood:['Private fog']}
-  const update={id,tags,version:0}
-  assert.equal((await post('/tags',update,false)).status,401)
-  assert.equal((await post('/tags',{...update,tags:{genre:['a,b'],mood:[]}})).status,400)
-  const edits=await Promise.all([post('/tags',update),post('/tags',update)])
-  assert.deepEqual(edits.map(r=>r.status).sort(),[200,409])
+  writeFileSync(join(dir,id,'song.json'),JSON.stringify({...track,tags,tagVersion:1}))
+  assert.equal((await post('/tags',{id,tags,version:1})).status,404)
   await post('/rate',{id,rating:'like'})
   await post('/share',{id,public:true})
   await restart()
@@ -308,11 +306,10 @@ http('owner-only tag edits survive restart, reject stale writes and stay private
   assert.equal(result.rating,'like')
   const page=await get('/s/'+id,false)
   assert.equal(page.status,200)
-  assert.doesNotMatch(await page.text(),/secret brass|private fog|tagVersion|private amber/i)
+  const html=await page.text()
+  assert.match(html,/ · Unheard<\/title>/)
+  assert.doesNotMatch(html,/secret brass|private fog|tagVersion|private amber/i)
   assert.equal((await get('/library',false)).status,404)
-  const reset=await (await post('/tags',{id,tags:null,version:1})).json()
-  assert.equal(reset.tags,null)
-  assert.equal(reset.tagVersion,2)
 })
 
 http('Dynamic preview binds title, duration and lyrics to a single composition and survives reload',async t=>{
@@ -397,4 +394,287 @@ http('an outstanding review keeps its name during a similar creation',async t=>{
   assert.equal(approved.title,'Side Street')
   assert.equal(new Set((await list()).map(song=>song.title)).size,2)
   assert.equal(count,2)
+})
+
+http('Dynamic choices survive preview binding, provider serialization and private restore',async t=>{
+  const requests=[], music=[]
+  const lyrics='[Verse]\nA train at noon\nA door ajar'
+  const prompt='Keep the words exact. Lyrics:\n'+lyrics
+  const choices={bass:'heavy',pace:'slow',energy:'intense',voice:'rap',style:'Dusty brass',mood:'Expectant'}
+  const {post,get,restart,list}=await fixture(t,async(url,opts)=>{
+    const body=JSON.parse(opts.body)
+    if(url.endsWith('/responses')) {
+      requests.push(body)
+      return answer(JSON.stringify({brief:'Muted brass breaks with restless hand percussion.',
+        hasNamedReferences:false,references:[],seconds:90,lyricMode:'supplied',lyrics,title:'Window Seat'}))
+    }
+    if(url.endsWith('/generations')) return new Response(null,{status:503})
+    music.push(body)
+    return audio(111)
+  },{OPENAI_API_KEY:'mock'})
+  const job=song({prompt,seconds:'dynamic',choices})
+  const review=await (await post('/refine',job)).json()
+  assert.equal(review.seconds,90)
+  const request=requests[0]
+  const input=JSON.parse(request.input)
+  assert.deepEqual(input.choices,choices)
+  assert.equal(input.prompt,prompt)
+  assert.equal(input.seconds,'dynamic')
+  assert.match(input.direction,/prominent low end.*unhurried tempo.*powerful attack.*rap delivery/)
+  assert.deepEqual(request.text.format.schema.properties.seconds,{type:'integer',minimum:90,maximum:240})
+  assert.match(request.instructions,/90–150/)
+  assert.ok(review.brief.includes(input.direction))
+  assert.ok(review.brief.endsWith('\n\nLyrics:\n'+lyrics))
+  job.preview=review.token
+  for (const change of [{choices:{...choices,pace:'fast'}},{choices:{}},{prompt:prompt+'!'}, {seconds:90}]) {
+    assert.equal((await post('/song',{...job,...change})).status,409)
+  }
+  assert.equal(music.length,0)
+  const saved=await (await post('/song',{...job,choices:Object.fromEntries(Object.entries(choices).reverse())})).json()
+  assert.equal(saved.refineFailed,false)
+  assert.equal(saved.submittedPrompt,review.brief)
+  assert.equal(music[0].music_length_ms,90000)
+  assert.equal(music[0].prompt,saved.submittedPrompt)
+  assert.equal((await post('/song',job)).status,409)
+  assert.equal(requests.length,1)
+  assert.equal(music.length,1)
+  await restart()
+  const [restored]=await list()
+  assert.equal(restored.prompt,prompt)
+  assert.deepEqual(restored.choices,choices)
+  assert.equal(restored.submittedPrompt,review.brief)
+  await post('/share',{id:saved.id,public:true})
+  assert.doesNotMatch(await (await get('/s/'+saved.id,false)).text(),/heavy|train at noon|Dusty brass|powerful attack|Expectant/i)
+})
+
+http('builder alone supports manual timing, private suggestions and no vocals',async t=>{
+  const requests=[], music=[]
+  const {post}=await fixture(t,async(url,opts)=>{
+    const body=JSON.parse(opts.body)
+    if(url.endsWith('/responses')) {
+      requests.push(body)
+      if(!body.text) return answer('A string quartet over city bells.')
+      return answer(JSON.stringify({brief:'Quick staccato leads under a rippling piano.',
+        hasNamedReferences:false,references:[],seconds:211,lyricMode:'none',lyrics:''}))
+    }
+    if(url.endsWith('/generations')) return new Response(null,{status:503})
+    music.push(body)
+    return audio(40)
+  },{OPENAI_API_KEY:'mock'})
+  const choices={bass:'light',pace:'fast',voice:'instrumental'}
+  const saved=await (await post('/song',song({prompt:undefined,seconds:14,choices}))).json()
+  assert.deepEqual(JSON.parse(requests[0].input).choices,choices)
+  assert.equal(JSON.parse(requests[0].input).prompt,'')
+  assert.equal(requests[0].text.format.schema.properties.seconds,undefined)
+  assert.equal(saved.prompt,'')
+  assert.equal(saved.refineFailed,false)
+  assert.equal(music[0].music_length_ms,14000)
+  assert.match(music[0].prompt,/light \(subtle low end\).*fast \(quick tempo\).*instrumental \(no vocals or lyrics\)/)
+  assert.doesNotMatch(music[0].prompt,/Lyrics:/)
+  await post('/suggest',{})
+  assert.match(JSON.parse(requests[1].input).recent[0].prompt,/light.*fast.*instrumental/)
+})
+
+http('invalid choices and explicit lyrics with instrumental are blocked before any provider',async t=>{
+  let calls=0
+  const {post}=await fixture(t,async()=>{ calls++;throw new Error() },{OPENAI_API_KEY:'mock'})
+  for(const choices of [null,[],42,{genre:'jazz'},{bass:'loud'},{pace:'toString'},{energy:true},
+    {voice:'opera'},{style:'x'.repeat(51)},{mood:'x\ny'},{bass:'heavy',style:4}]) {
+    assert.equal((await post('/song',song({choices}))).status,400)
+  }
+  for(const path of ['/refine','/song']) {
+    for (const prompt of ['Lyrics: Shout now','[Verse]\nShout now','Rap "Shout now"','Sing these lines: “Shout now”','Lyrics are “Shout now”','Sing the words "Shout now"']) {
+      const response=await post(path,song({prompt,choices:{voice:'instrumental'}}))
+      assert.equal(response.status,400)
+      assert.match((await response.json()).error,/lyrics/i)
+    }
+    assert.equal((await post(path,song({prompt:'',choices:{style:' '}}))).status,400)
+  }
+  assert.equal(calls,0)
+})
+
+http('conflicts and failed refinement retain the full direction and original once with a warning',async t=>{
+  const music=[]
+  let requests=0
+  const {post}=await fixture(t,async(url,opts)=>{
+    const body=JSON.parse(opts.body)
+    if(url.endsWith('/responses')) {
+      if(++requests===1) return answer(JSON.stringify({brief:'Fast tempo and light bass lead an airy waltz.',
+        seconds:154,hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''}))
+      return new Response(null,{status:503})
+    }
+    if(url.endsWith('/generations')) return new Response(null,{status:503})
+    music.push(body)
+    return audio(23)
+  },{OPENAI_API_KEY:'mock'})
+  const choices={bass:'heavy',pace:'slow',energy:'intense',style:'x'.repeat(50),mood:'y'.repeat(50)}
+  for(const prompt of ['Velvet strings','A'.repeat(500)]) {
+    const saved=await (await post('/song',song({seconds:'dynamic',prompt,choices}))).json()
+    assert.equal(saved.refineFailed,true)
+    assert.equal(saved.durationFallback,true)
+    assert.equal(saved.refinedPrompt,null)
+    assert.equal(saved.submittedPrompt,music.at(-1).prompt)
+    assert.ok(saved.submittedPrompt.endsWith(prompt))
+    assert.ok(saved.submittedPrompt.includes(choices.style))
+    assert.ok(saved.submittedPrompt.includes(choices.mood))
+    assert.match(saved.submittedPrompt,/prominent low end.*unhurried tempo.*powerful attack/)
+    assert.doesNotMatch(saved.submittedPrompt,/Fast tempo/)
+    assert.equal(music.at(-1).music_length_ms,180000)
+  }
+  assert.equal(music.length,2)
+  assert.equal(requests,2)
+})
+
+http('Dynamic endpoints reach the music provider exactly, outside values use the warned fallback',async t=>{
+  let seconds
+  const music=[]
+  const {post}=await fixture(t,async(url,opts)=>{
+    if(url.endsWith('/responses')) return answer(JSON.stringify({
+      brief:'A solo cello plays over a muted piano pulse.',lyricMode:'none',lyrics:'',
+      references:[],hasNamedReferences:false,seconds
+    }))
+    if(url.endsWith('/generations')) return new Response(null,{status:503})
+    music.push(JSON.parse(opts.body).music_length_ms)
+    return audio(11)
+  },{OPENAI_API_KEY:'mock'})
+  for(const [chosen,expected] of [[89,180],[90,90],[240,240],[241,180]]) {
+    seconds=chosen
+    const saved=await (await post('/song',song({seconds:'dynamic'}))).json()
+    assert.equal(saved.seconds,expected)
+    assert.equal(saved.refineFailed,false)
+    assert.equal(saved.durationFallback,expected!==chosen)
+  }
+  assert.deepEqual(music,[180000,90000,240000,180000])
+})
+
+http('photo-only and combined generation use one metadata-free vision call and leave media out of storage',async t=>{
+  const jpeg=(await import('jpeg-js')).default
+  const photo='data:image/jpeg;base64,'+jpeg.encode({
+    width:8,height:8,data:Buffer.alloc(256,140),exifBuffer:Buffer.from('secret-marker')
+  }).data.toString('base64')
+  const requests=[],music=[],covers=[]
+  const {post,get,list}=await fixture(t,async(url,opts)=>{
+    const body=JSON.parse(opts.body)
+    if(url.endsWith('/responses')) {
+      requests.push(body)
+      const lyrics=requests.length===1 ? '' : 'Sing the bells to sleep'
+      return answer(JSON.stringify({brief:'A rising wash of guitars turning to chimes.',
+        hasNamedReferences:false,references:[],lyricMode:lyrics?'supplied':'none',lyrics,seconds:105}))
+    }
+    if (url.endsWith('/generations')) {covers.push(body);return new Response(null,{status:503})}
+    music.push(body)
+    return audio(14)
+  },{OPENAI_API_KEY:'mock'})
+  const first=song({photo,prompt:'',seconds:'dynamic'})
+  assert.equal((await post('/song',first,false)).status,401)
+  const firstSong=await (await post('/song',first)).json()
+  assert.equal(firstSong.seconds,105)
+  assert.equal(firstSong.prompt,'')
+  assert.equal(firstSong.refinedPrompt,music[0].prompt)
+  assert.equal((await post('/song',first)).status,409)
+  const second=song({photo,prompt:'Waltz. Lyrics: Sing the bells to sleep',choices:{voice:'sung'},seconds:21})
+  const review=await (await post('/refine',second)).json()
+  assert.ok(review.token)
+  const mismatch={...second,preview:review.token,photo:undefined}
+  assert.equal((await post('/song',mismatch)).status,409)
+  assert.equal((await post('/song',{...second,preview:review.token})).status,200)
+  assert.equal(requests.length,2)
+  assert.equal(music.length,2)
+  assert.equal(music[1].music_length_ms,21000)
+  assert.match(music[1].prompt,/voice: sung/)
+  assert.ok(music[1].prompt.endsWith('Lyrics:\nSing the bells to sleep'))
+  assert.deepEqual(JSON.parse(requests[1].input[0].content[0].text).choices,second.choices)
+  for (const request of requests) {
+    assert.equal(request.store,false)
+    const image=request.input[0].content[1]
+    assert.equal(image.type,'input_image')
+    const bytes=Buffer.from(image.image_url.split(',')[1],'base64')
+    assert(!bytes.includes('secret-marker'))
+    assert.equal(jpeg.decode(bytes).width,8)
+  }
+  await post('/share',{id:firstSong.id,public:true})
+  const page=await (await get('/s/'+firstSong.id,false)).text()
+  const outputs=JSON.stringify([page,await list(),covers,music])
+  assert.doesNotMatch(outputs,/secret-marker|data:image|input_image|photoId/)
+  assert(!outputs.includes(photo.split(',')[1]))
+})
+
+http('invalid attachments and unavailable vision never spend music credits',async t=>{
+  const jpeg=(await import('jpeg-js')).default
+  const makePhoto=width=>'data:image/jpeg;base64,'+jpeg.encode({
+    width,height:1,data:Buffer.alloc(width*4,120)
+  }).data.toString('base64')
+  const calls=[]
+  const {post,list}=await fixture(t,async url=>{
+    calls.push(url)
+    return new Response('private details',{status:503})
+  },{OPENAI_API_KEY:'mock'})
+  for(const photo of [null,'data:image/png;base64,AAAA','data:image/jpeg;base64,/9j/2Q==',makePhoto(1025)]) {
+    assert.equal((await post('/song',song({photo}))).status,400)
+  }
+  assert.equal((await post('/song',song({photo:'x'.repeat(1060001)}))).status,413)
+  assert.equal(calls.length,0)
+  const job=song({photo:makePhoto(10)})
+  const response=await post('/song',job)
+  assert.equal(response.status,422)
+  const result=await response.json()
+  assert.equal(result.failed,true)
+  assert.doesNotMatch(result.error,/private details/)
+  assert.equal((await post('/song',job)).status,409)
+  assert.deepEqual(calls,['https://api.openai.com/v1/responses'])
+  assert.deepEqual(await list(),[])
+})
+
+// One short WebM Opus block in the layout emitted by MediaRecorder.
+const recording=(start=0)=>{
+  const webm=Buffer.from('1a45dfa3874282847765626d18538067ff1654ae6b8dae8b8381028686415f4f5055531f43b675ffe78100a38881000080f8123456','hex')
+  webm.writeInt16BE(start,webm.length-7)
+  return 'data:audio/webm;codecs=opus;base64,'+webm.toString('base64')
+}
+
+http('dictation validates before upload, sends only WebM and never generates or stores',async t=>{
+  const calls=[]
+  const {post,list}=await fixture(t,async(url,opts)=>{
+    calls.push({url,...opts})
+    return Response.json({text:'  A little faster  '})
+  },{OPENAI_API_KEY:'mock'})
+  const clip=recording()
+  assert.equal((await post('/transcribe',{clip},false)).status,401)
+  for(const invalid of [null,'data:audio/webm;base64,invalid',recording(31000),clip.replace('audio/webm','video/webm')]) {
+    assert.equal((await post('/transcribe',{clip:invalid})).status,400)
+  }
+  assert.equal((await post('/transcribe',{clip:'x'.repeat(2670000)})).status,413)
+  assert.equal(calls.length,0)
+  const result=await post('/transcribe',{clip,other:'private text'})
+  assert.deepEqual(await result.json(),{text:'A little faster'})
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].url,'https://api.openai.com/v1/audio/transcriptions')
+  const form=calls[0].body
+  assert.deepEqual([...form.keys()],['model','file'])
+  assert.equal(form.get('model'),'gpt-4o-mini-transcribe')
+  assert.equal(form.get('file').type,'audio/webm')
+  assert.deepEqual(Buffer.from(await form.get('file').arrayBuffer()),Buffer.from(clip.split(',')[1],'base64'))
+  assert.deepEqual(await list(),[])
+})
+
+http('dictation suppresses silent, failed and stale responses and concurrent work',async t=>{
+  let calls=0
+  const ready=Promise.withResolvers(),done=Promise.withResolvers()
+  const {post}=await fixture(t,async()=>{
+    if (++calls===1) return Response.json({text:' '})
+    if (calls===2) throw new Error('private details')
+    ready.resolve()
+    return done.promise
+  },{OPENAI_API_KEY:'mock'})
+  const submit=()=>post('/transcribe',{clip:recording()})
+  assert.equal((await submit()).status,422)
+  assert.doesNotMatch(await (await submit()).text(),/private details/)
+  const pending=submit()
+  await ready.promise
+  assert.equal((await submit()).status,429)
+  await post('/lock',{})
+  done.resolve(Response.json({text:'private speech'}))
+  const result=await pending
+  assert.equal(result.status,401)
+  assert.doesNotMatch(await result.text(),/private speech/)
 })

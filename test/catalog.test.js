@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {cleanTags,indexSong,matches} from '../public/catalog.js'
+import {indexSong,matches} from '../public/catalog.js'
 
 test('combined words and filters find mixed and untagged songs',()=>{
   const song=indexSong({title:'Café road',prompt:'Slow jazz with a warm guitar. No rap.',refinedPrompt:'Dreamy folk with brass'})
@@ -10,17 +10,12 @@ test('combined words and filters find mixed and untagged songs',()=>{
   assert(matches(indexSong({title:'One',prompt:'Plucked strings'}),'str one',{}))
 })
 
-test('private overrides can be empty, removed, or used for search',()=>{
-  const song={prompt:'Hip-hop in a mellow mood'}
-  const tags=cleanTags({genre:['Percussive','percussive'],mood:['Dawn']})
-  assert.deepEqual(tags.genre,['percussive'])
-  assert(matches(indexSong({...song,tags}),'dawn',{genre:'percussive'}))
-  assert(!matches(indexSong({...song,tags}),'',{mood:'mellow'}))
-  assert.deepEqual(indexSong({...song,tags:{genre:[],mood:[]}}).tags.genre,[])
-  assert.deepEqual(indexSong({...song,tags:null}).tags.genre,['Hip-hop'])
-  for(const value of [undefined,42,{},[null],['a,b'],['a'.repeat(33)],Array(9).fill('a')]){
-    assert.throws(()=>cleanTags({genre:value,mood:[]}))
-  }
+test('automatic tags ignore legacy overrides and index submitted choices on fallback',()=>{
+  const tags={genre:['Percussive'],mood:['Dawn']}
+  const song=indexSong({prompt:'',submittedPrompt:'style: Hip-hop; mood: mellow',tags})
+  assert.deepEqual(song.tags,{genre:['Hip-hop'],mood:['Mellow']})
+  assert(!matches(song,'dawn',{}))
+  assert.deepEqual(tags.genre,['Percussive'])
 })
 
 import {shortTitle} from '../public/ui.js'

@@ -46,7 +46,7 @@ p, small, .sound, .balance, #scrub, #count { color:var(--muted); font:400 .84rem
 [aria-pressed=true] svg { fill:currentColor }
 h1,h2,strong { font:bold 1.35rem/1.15 var(--serif); letter-spacing:-.03em }
 h1 { font-size:clamp(1.35rem,6vw,1.75rem) }
-.row, header, strong, .controls, #scrub, #mini, #return, .summary, ol li, .votes, #visibility, #links, nav, #chips {
+.row, header, strong, .controls, #scrub, #mini, #return, .summary, ol li, .votes, #visibility, #links, #chips {
   display:flex; align-items:center; gap:8px;
 }
 header { min-height:56px; padding-inline:4px; gap:0 }
@@ -55,7 +55,7 @@ strong svg { color:var(--rust); width:24px }
 #gate, .shared { display:grid; place-items:center; flex:1; overflow:auto; padding-bottom:max(16px,env(safe-area-inset-bottom)) }
 .welcome,.shared main { width:min(100%,320px); text-align:center; padding-block:16px }
 #login, .shared main { display:grid; gap:12px }
-#password, .tags input, #filterBody select, #seconds { padding:8px 12px; width:100%; border:1px solid var(--rule); background:var(--panel) }
+#password, #filterBody select, #seconds { padding:8px 12px; width:100%; border:1px solid var(--rule); background:var(--panel) }
 #password { min-height:48px }
 .remember { justify-content:start; font-size:.92rem }
 #remember { width:20px }
@@ -117,7 +117,7 @@ strong svg { color:var(--rust); width:24px }
 #seconds { width:88px }
 .balance { padding:4px 8px 0; flex-wrap:wrap; gap:4px; font-size:.8rem }
 #credits { margin-left:auto }
-#job button, #resume, .tags button { text-decoration:underline; text-underline-offset:4px }
+#job button, #resume { text-decoration:underline; text-underline-offset:4px }
 #count { margin-left:4px }
 ol, ul { padding:0; list-style:none }
 ol li { min-height:68px; border-bottom:1px solid var(--line) }
@@ -150,9 +150,6 @@ ol li div span, .trackInfo > *, #return span:last-child { white-space:nowrap; te
   white-space:normal; overflow-wrap:anywhere; grid-column:1/-1; font:bold 1.08rem/1.25 var(--serif); letter-spacing:-.02em }
 .trackInfo small { font-variant-numeric:tabular-nums }
 footer { padding-bottom:env(safe-area-inset-bottom); border-top:1px solid var(--line) }
-nav { gap:0 }
-nav button { flex:1; flex-direction:column; gap:4px; min-height:64px; font-size:.78rem; color:var(--muted) }
-nav [aria-current] { color:var(--rust) }
 #library[hidden] ~ footer #mini { display:none }
 #mini { border-bottom:1px solid var(--line); min-height:64px; padding:0 4px }
 #return { flex:1; justify-content:start; min-width:0; font:bold 1.08rem var(--serif); gap:12px }
@@ -168,21 +165,17 @@ dialog::backdrop { background:#101b1999 }
 #sheetBody { overflow:auto; overscroll-behavior:contain; padding:0 16px 24px }
 #filterBody, #songBody { display:grid; gap:16px }
 #songBody:empty { display:none }
-#filterBody label:not(.remember), .tags label { display:grid; min-width:0; gap:4px; font-size:.88rem }
-#filterBody select,.tags input { min-width:0; font-size:1rem }
+#filterBody label:not(.remember) { display:grid; min-width:0; gap:4px; font-size:.88rem }
+#filterBody select { min-width:0; font-size:1rem }
 .summary { gap:12px }
 .summary > div:last-child { min-width:0 }
 #favorites { width:20px }
 #signOut { margin:auto; width:min(90%,320px); padding:24px; gap:24px; border-radius:20px }
 #signOut .row { justify-content:end; gap:24px }
-.enqueue { justify-self:start; text-decoration:underline; text-underline-offset:4px }
-#songBody { gap:8px }
+#songBody { gap:12px }
 .summary .thumb { width:80px }
 #songBody > .row { border-block:1px solid var(--line) }
-.tags { display:flex; flex-wrap:wrap; gap:8px 12px }
-.tags p { width:100% }
-.tags label { flex:1 1 44% }
-.tags button { font-size:.84rem }
+#songBody details p:has(b) { margin:12px 0 }
 #songBody p { white-space:pre-wrap; font-size:.91rem }
 #songBody b { display:block; color:var(--ink); margin-bottom:4px }
 summary { line-height:44px }
@@ -200,7 +193,6 @@ summary { line-height:44px }
 }
 @media (max-height:500px) {
   header { min-height:44px }
-  nav button { flex-direction:row; min-height:44px }
   #mini { min-height:48px }
   #gate .record { display:none }
 }
@@ -239,5 +231,84 @@ body:has(#wave[data-active]) {
   #transport { margin-top:8px }
   #title { font-size:1.24rem }
 }
+
+#build { color:var(--rust) }
+#traits { padding:0 8px 6px }
+#buildBody { display:grid; gap:12px }
+#description, #flavor input { width:100%; min-width:0; padding:9px 10px; background:var(--panel); border:1px solid var(--rule); border-radius:12px }
+#description { resize:vertical; min-height:48px }
+#options, #flavor { display:grid; gap:12px }
+#options fieldset { display:flex; min-width:0; margin:0; padding:0; border:0 }
+#options legend, #flavor label { font-size:.88rem; font-weight:600 }
+#options legend { padding:0 0 4px }
+#options button { flex:1; background:var(--sage); border-radius:0; font-size:.85rem; font-weight:500 }
+#options button:first-of-type { border-radius:12px 0 0 12px }
+#options button:last-child { border-radius:0 12px 12px 0 }
+#options button[aria-pressed=true] { background:var(--action); color:var(--on-action) }
+#options button[aria-pressed=true]:focus-visible { outline-color:var(--on-action) }
+#options fieldset:last-child button:first-of-type { flex:1.5 }
+#flavor { grid-template-columns:repeat(2,minmax(0,1fr)) }
+#flavor input { margin-top:4px; font-size:1rem; font-weight:400 }
+#buildActions { border-top:1px solid var(--line); padding:10px 16px; flex:none }
+#readback { min-height:40px; max-height:60px; overflow:auto }
+#resetChoices { margin-right:auto }
+#cancelBuild { padding:0 10px }
+@media(max-height:500px) {
+  #buildActions { padding-block:4px }
+  #readback { min-height:0; max-height:22px }
+}
+
+
+#sheetBody { scroll-padding-block:10px }
+@media(max-height:730px) {
+  #sheet:has(#buildBody:not([hidden])) { max-height:97dvh }
+  #sheetBody:has(#buildBody:not([hidden])) { padding-bottom:10px }
+  #options, #buildBody { gap:6px }
+  #description { height:48px }
+  #buildActions { padding-block:5px }
+}
+@media(max-width:959px) {
+  #listen { gap:14px }
+  #player:not(:has(#transport[hidden])) .record { width:min(55vw,24svh,280px) }
+}
+.enqueue { justify-self:start }
+.votes button[value=like][aria-pressed=true] { color:light-dark(#075337,#81efba) }
+
 #settings { padding:12px 20px max(20px,env(safe-area-inset-bottom)); overflow:auto }
-#settings > button { justify-content:start; min-height:56px; border-top:1px solid var(--line) }
+#settings > button,#settings > label { justify-content:start; min-height:56px; border-bottom:1px solid var(--line); border-radius:0 }
+#settings .row:last-child { margin-top:12px }
+#settings #credits { margin:0; font-size:.9rem }
+#savedOnly { width:20px }
+#library > .row:first-child { padding-inline:6px; margin-bottom:8px }
+#cueRow { padding-inline:8px }
+#create { padding:0 8px 8px; border-bottom:1px solid var(--line) }
+#createToggle { color:var(--rust); font-size:.84rem }
+#createToggle::after { content:'+'; font-size:1.15rem }
+#createToggle[aria-expanded=true]::after { content:'−' }
+#tuning { padding:0 8px; border-bottom:1px solid var(--line); font-size:.9rem }
+#nowMood { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600 }
+#startRadio { min-width:68px; padding-inline:14px }
+.composer { padding:6px 8px }
+.balance:empty, .balance:not(:has(:not(:empty))) { display:none }
+#desk { min-width:0 }
+#radioStatus { overflow-wrap:anywhere }
+#library[hidden] ~ footer { display:none }
+#prompt { padding-inline:6px; font-size:1rem }
+#listen { padding-bottom:max(28px,env(safe-area-inset-bottom)) }
+@media(max-width:359px) {
+  #cueRow { padding-inline:0 }
+  #cue { font-size:.78rem }
+}
+#photoRow { justify-content:start }
+#preview { width:52px; height:52px; object-fit:cover; border-radius:10px }
+#attach { color:var(--rust) }
+#removePhoto { margin-left:auto }
+#description { flex:1 }
+#photoStatus:empty,#voiceDescription:empty { display:none }
+#prompt:placeholder-shown { min-height:72px }
+#cueRow, #tuning { gap:4px }
+#voicePrompt { flex-wrap:wrap }
+#cueRow, #notice, #radioStatus { overflow-wrap:anywhere }
+#tracePanel { border-bottom:1px solid var(--line) }
+#traceOutput { max-height:28dvh; overflow:auto; font-size:.77rem; white-space:pre-wrap; overflow-wrap:anywhere }
+#traceOutput:empty { display:none }

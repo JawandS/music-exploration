@@ -1,5 +1,10 @@
-import { icon, setupViews, shortTitle } from './ui.js'
-import { cleanTags, fields, indexSong, matches, words } from './catalog.js'
+import { dictation } from './dictate.js'
+import { readChoices } from './choices.js'
+import { builder, describe } from './build.js'
+import { playbackLog, icon, setupViews, shortTitle } from './ui.js'
+import { fields, indexSong, matches, words } from './catalog.js'
+import { createMix, enqueueManual, moveTrack } from './mix.js'
+import { radioPlayer } from './radio.js'
 import { playerArt } from './art.js'
 const views = setupViews()
 const $ = selector => document.querySelector(selector)
@@ -66,6 +71,7 @@ systemDark.addEventListener('change',updateThemeButton)
 updateThemeButton()
 
 const queue = []
+const mix = createMix()
 // Only remember recordings that actually started in this unlocked tab.
 const played = []
 let started = false
@@ -76,6 +82,7 @@ const number = new Intl.NumberFormat(undefined,{maximumFractionDigits:2})
 let libraryTimer, libraryVersion = 0, creditsVersion = 0
 
 const audio = new Audio()
+const clearPlaybackLog=playbackLog(audio)
 const art = playerArt(audio)
 let sessionId = null, checking = true, active, generating = false
 const playing = () => !audio.paused && !audio.error
@@ -129,8 +136,9 @@ function render() {
   if (sessionId) art.update(active)
   updateMedia()
   $('#count').textContent = queue.length
-  $('#upnext').hidden = !queue.length
-  $('#add').disabled = !sessionId || checking || Boolean(pausedJob) || queue.filter(item=>!item.ready).length >= 5
+  const blocked = !sessionId || checking || Boolean(pausedJob) || $('#suggest').hasAttribute('aria-busy')
+  $('#add').disabled = blocked || queue.filter(item=>!item.ready).length >= 5
+  $('#startRadio').disabled = blocked || generating || queue.some(item=>!item.ready) || !libraryReady
   const focus = document.activeElement
   const list = $('ol')
   const focusIndex = [...list.children].findIndex(row=>row.contains(focus))
@@ -140,14 +148,14 @@ function render() {
       li = createQueueRow(track)
       queueRows.set(track,li)
     }
-    const title = track.title ? shortTitle(track) : track.prompt
+    const title = track.title ? shortTitle(track) : track.prompt || describe(track.choices) || 'Photo song'
     const key = track.id+':'+track.cover
     if (li.dataset.art !== key) {
       li.dataset.art = key
       li.querySelector('.thumb').replaceWith(thumbnail(track))
     }
     li.querySelector(':scope > div > span').textContent = title
-    li.querySelector('small').textContent = (track.ready ? '' : queueStatus(track)+' · ') + trackTime(track)
+    li.querySelector('small').textContent = (track.auto ? 'Auto · ' : track.ready ? '' : queueStatus(track)+' · ') + trackTime(track)
     for (const button of li.querySelectorAll('button')) {
       button.setAttribute('aria-label',button.dataset.label + ' ' + title + ', position ' + (index+1))
     }
@@ -182,14 +190,13 @@ function createQueueRow(track) {
     const at = queue.indexOf(track)
     if (at<0) return
     queue.splice(at,1)
+    mix.remove(track.id || track.requestId)
     $('#queueStatus').textContent = track.pending ? 'Removed from playback. Generation continues and credits may apply.' : ''
     playFrontOrRender()
   }
   function move(to) {
     const at = queue.indexOf(track)
-    if (at<0 || to<0 || to>=queue.length || at===to) return
-    queue.splice(at,1)
-    queue.splice(to,0,track)
+    if (!moveTrack(queue,at,to)) return
     $('#queueStatus').textContent = 'Moved to position '+(to+1)
     playFrontOrRender()
     if (handle.isConnected) handle.focus({preventScroll:true})
@@ -235,8 +242,37 @@ function createQueueRow(track) {
   return li
 }
 
-// Pending work remains in Up next. Only a playable front row can leave it.
+const catalog = new Map()
+let libraryReady=false
+const radio=radioPlayer({
+  audio,current:()=>active,queue,catalog,mix,request:ownerRequest,render,advance,play,
+  busy:()=>generating || pausedJob || $('#suggest').hasAttribute('aria-busy'),
+  async compose(track,live) {
+    const epoch=revision
+    try {
+      const song=await jobResponse(track,sessionId,false,epoch,live)
+      if (song && epoch===revision) {
+        applySong(song)
+        if (live()) $('#fallback').textContent=fallbackMessage(song)
+        return song
+      }
+    } catch (error) {
+      if (epoch===revision && error.status===401) resetStation()
+      throw error
+    } finally {
+      if (epoch===revision) {
+        refreshLibrary()
+        refreshCredits()
+      }
+    }
+  }
+})
+const refill=radio.refill
+const speech=dictation({audio,request:ownerRequest,hold:radio.hold})
+$('#sheet').addEventListener('dismissbuild',()=>speech.reset(true))
+
 function playFrontOrRender() {
+  refill()
   if (!active && queue[0]?.ready) advance()
   else render()
 }
@@ -246,6 +282,7 @@ function dispose(track) {
 }
 
 function playbackFailure() {
+  radio.pause()
   if (!active) return
   $('#playerAlert').textContent = audio.error ? 'Audio unavailable. Try Play again or skip this song.' : 'Tap Play to listen, or skip this song.'
   syncMedia()
@@ -265,6 +302,7 @@ async function play() {
 function previous() {
   if (!active || !played.length) return
   const focus = document.activeElement===$('#previous')
+  delete active.auto
   queue.unshift(active)
   advance(played.pop(),true)
   if (focus && $('#previous').disabled) $('#play').focus({preventScroll:true})
@@ -272,6 +310,10 @@ function previous() {
 
 function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false) {
   if (!back && started && active && sessionId) {
+    let listened = 0
+    const ranges = audio.played
+    for (let i=0;i<ranges.length;i++) listened+=ranges.end(i)-ranges.start(i)
+    mix.finish(active.id,listened/(audio.duration || active.seconds))
     played.push(active)
     if (played.length>50) played.shift()
   }
@@ -280,7 +322,9 @@ function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false)
   audio.removeAttribute('src')
   audio.load()
   dispose(active)
+  radio.change(next)
   active = next
+  refill()
   $('#playerAlert').textContent = ''
   if (active?.id) audio.src = '/songs/' + active.id + '/audio'
   render()
@@ -304,7 +348,8 @@ async function api(path, data, signal = AbortSignal.timeout(20000)) {
   return result
 }
 
-let pausedJob, savedDraft, interruptedView
+let pausedJob, interruptedView
+const savedDrafts=[]
 const job = $('#job')
 // Keep progress by the composer only while the pending row is out of view.
 let progress = ''
@@ -331,18 +376,22 @@ function showJob(text, failed = false) {
   if (failed) requestAnimationFrame(()=>{ if (job.hasAttribute('data-failed')) revealFeedback() })
   syncProgress()
 }
+let edits=0
 $('#prompt').oninput = () => {
+  edits++
   const input = $('#prompt')
   input.style.height='auto'
   input.style.height=input.scrollHeight+'px'
   if (document.activeElement===input) $('.composer').scrollIntoView({block:'nearest'})
 }
+const build = builder(views)
 function draft() {
-  return {prompt:$('#prompt').value.trim(), seconds:duration(),
+  return {prompt:$('#prompt').value.trim(), seconds:duration(),choices:build.get(),photo:build.photo(),
     durationChoice:$('#duration').value}
 }
 
 function fillDraft(track) {
+  build.set(track.choices,track.photo)
   $('#prompt').value = track.prompt
   $('#duration').value = track.durationChoice
   if (track.durationChoice==='custom') $('#seconds').value = track.seconds
@@ -350,12 +399,18 @@ function fillDraft(track) {
   $('#prompt').oninput()
 }
 
+function showDrafts() {
+  const restore=$('#restoreRequest')
+  restore.hidden=!savedDrafts.length
+  restore.textContent=savedDrafts.length>1 ? 'Next draft ('+savedDrafts.length+')' : 'Swap requests'
+  job.hidden=restore.hidden && !job.hasAttribute('data-failed')
+}
+
 $('#restoreRequest').onclick = () => {
   const current = draft()
-  fillDraft(savedDraft)
-  $('#prompt').oninput()
-  savedDraft = current
-  $('#restoreRequest').textContent = 'Swap requests'
+  if (current.prompt || current.choices || current.photo) savedDrafts.push(current)
+  fillDraft(savedDrafts.shift())
+  showDrafts()
   $('#prompt').focus()
 }
 
@@ -363,24 +418,28 @@ function fallbackMessage(result) {
   if (result.refineFailed) return result.durationFallback ? 'Refinement unavailable. Using your original for 3:00.' : 'Refinement unavailable. Using your original.'
   return result.durationFallback ? 'Duration unavailable. Using 3:00.' : ''
 }
-async function jobResponse(track, session, checkOnly, epoch) {
+async function jobResponse(track, session, checkOnly, epoch, live=()=>true) {
   let interrupted = 0
   let submit = !checkOnly
-  while (sessionId === session && epoch === revision) {
+  while (sessionId === session && epoch === revision && live()) {
     const {prompt,seconds,requestId} = track
     try {
-      const response = submit ? await api('/song',{prompt,seconds,requestId})
+      const response = submit ? await api('/song',{prompt,seconds,requestId,choices:track.choices,photo:track.photo,radioId:track.radioId})
         : await api('/jobs/' + requestId)
-      if (response.status !== 202) return await response.json()
       const status = await response.json()
+      if (response.status !== 202) {
+        if (status.id!==requestId) throw Error('Unexpected recording')
+        return status
+      }
+      if (status.requestId!==requestId) throw Error('Unexpected request')
       if (sessionId!==session || epoch!==revision) return
       if (Number.isInteger(status.seconds)) track.seconds=status.seconds
       if (status.title) track.title=status.title
-      $('#fallback').textContent=fallbackMessage(status)
+      if (!track.radioId) $('#fallback').textContent=fallbackMessage(status)
       render()
       interrupted = 0
     } catch (error) {
-      if (error.status && !error.gateway) throw error
+      if (track.radioId || (error.status && !error.gateway)) throw error
       if (++interrupted > 2) throw new Error('Status unknown')
     }
     if (sessionId !== session || revision !== epoch) return
@@ -390,7 +449,7 @@ async function jobResponse(track, session, checkOnly, epoch) {
     }
     // Only the first attempt may submit. A lost reply always recovers via GET.
     submit = false
-    showJob(interrupted ? 'Reconnecting…' : 'Composing · '+trackTime(track))
+    if (!track.radioId) showJob(interrupted ? 'Reconnecting…' : 'Composing · '+trackTime(track))
     await wait(2000)
   }
 }
@@ -413,6 +472,7 @@ async function generate(checkOnly = false) {
     $('#fallback').textContent=fallbackMessage(song)
     showJob('')
     applySong(song)
+    delete track.photo
     Object.assign(track,song,{ready:true})
   } catch (error) {
     if (revision !== epoch || sessionId !== originalSession) return
@@ -430,10 +490,10 @@ async function generate(checkOnly = false) {
     }
     showJob(error.status === 409 ? error.message : 'Song failed. ' + error.message,true)
     track.pending = false
-    if ($('#prompt').value.trim()) {
-      savedDraft = track
-      $('#restoreRequest').textContent = 'Swap with failed request'
-      $('#restoreRequest').hidden = false
+    if ($('#prompt').value.trim() || build.get() || build.photo() || !$('#buildBody').hidden) {
+      savedDrafts.push(track)
+      showDrafts()
+      if (savedDrafts.length===1) $('#restoreRequest').textContent='Swap with failed request'
     } else fillDraft(track)
     if (queue.includes(track)) queue.splice(queue.indexOf(track),1)
     // Do not submit more paid jobs after a failure without another owner action.
@@ -459,16 +519,42 @@ $('#resume').onclick = () => {
   notice('')
   generate()
 }
+$('#createToggle').onclick=()=>{
+  const open=$('#create').hidden
+  $('#create').hidden=!open
+  $('#createToggle').setAttribute('aria-expanded',String(open))
+}
+$('#startRadio').onclick=()=>{
+  if (speech.busy()) return notice('Finish dictating first.')
+  if (build.photo()) return notice('Use Generate to make a song from your photo.')
+  if ($('#startRadio').disabled || !sessionId || checking) return
+  try {
+    if ($('#duration').value==='custom' && !$('#seconds').reportValidity()) return
+    radio.start($('#prompt').value,build.get(),!$('#suggest').hidden,duration())
+    notice('')
+    build.set()
+    $('#prompt').value=''
+    $('#prompt').oninput()
+  } catch (error) { notice(error.message) }
+}
 let lastSubmission
 $('#request').onsubmit = event => {
   event.preventDefault()
+  if (speech.busy()) return notice('Finish dictating first.')
+  if ($('#add').disabled || $('#create').hidden) return
   const request = draft()
-  if (!sessionId || checking || !request.prompt || queue.filter(item=>!item.ready).length >= 5 || pausedJob) return
+  if (!sessionId || checking || (!request.prompt && !request.choices && !request.photo) || queue.filter(item=>!item.ready).length >= 5 || pausedJob) return
+  try { request.choices=readChoices(request.choices,request.prompt) }
+  catch (error) { showJob(error.message,true); return }
   const signature = JSON.stringify(request)
   if (lastSubmission?.signature === signature && performance.now() < lastSubmission.until) return
-  lastSubmission = {signature,until:performance.now()+800}
+  const marker=lastSubmission = {signature,until:performance.now()+800}
+  setTimeout(()=>{ if (lastSubmission===marker) lastSubmission=null },850)
+  if (request.photo && !navigator.onLine) return showJob('Reconnect to generate from this photo.',true)
   notice('')
-  queue.push({...request,ready:false,requestId:crypto.randomUUID()})
+  radio.stop()
+  enqueueManual(queue,{...request,ready:false,requestId:crypto.randomUUID()})
+  build.set()
   $('#prompt').value = ''
   $('#prompt').oninput()
   render()
@@ -531,17 +617,20 @@ function syncMedia() {
     media.setPositionState?.({duration:audio.duration,position:Math.min(audio.duration,audio.currentTime),playbackRate:1})
   }
 }
-audio.onloadedmetadata = audio.onseeked = syncMedia
+audio.onloadedmetadata = syncMedia
+audio.onseeked = () => { syncMedia(); radio.progress(true) }
+audio.onwaiting = audio.onseeking = () => { if (started) radio.pause() }
 audio.onerror = playbackFailure
-audio.onpause = syncMedia
+audio.onpause = () => { if (active && audio.paused && !audio.ended) radio.pause(); syncMedia() }
 audio.onplaying = () => {
   if (active && playing()) {
     started=true
+    radio.progress(true)
     $('#playerAlert').textContent=''
   }
   syncMedia()
 }
-audio.ontimeupdate = controls
+audio.ontimeupdate = () => { controls(); radio.progress() }
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('radio') : null
 let revision = 0
 let loginRequest
@@ -555,7 +644,7 @@ function changeAccess(action) {
 
 function waitForAccess() {
   checking = true
-  $('#retryAccess').hidden = $('#login').hidden = true
+  $('#retryLock').hidden = $('#retryAccess').hidden = $('#login').hidden = true
   $('#gateMessage').textContent = 'Checking station access…'
   $('#prompt').disabled = $('#add').disabled = $('#access').disabled = true
 }
@@ -566,14 +655,15 @@ function setMode(id, ai = false) {
   checking = false
   $('#gate').hidden = Boolean(id)
   $('#station').hidden = !id
-  $('#gear').hidden = !id
-  $('#retryLock').hidden = true
+  $('#retryLock').hidden=true
+  $('#gear').hidden = $('#access').hidden = !id
   $('#access').disabled = false
   $('#login').hidden = Boolean(id) || !configured
   $('#gateMessage').textContent = configured === null ? 'Refresh to check station access.' : configured
     ? ''
     : 'Station setup is incomplete. The owner needs to configure the station password and ElevenLabs access.'
   $('#prompt').disabled = !id
+  if (id) $('#prompt').oninput()
   const openai = Boolean(id && ai)
   $('#suggest').hidden = !openai
   $('#noAI').hidden = !id || openai
@@ -594,9 +684,16 @@ function setMode(id, ai = false) {
 }
 
 function resetStation() {
+  clearPlaybackLog()
+  speech.reset()
   revision++
   interruptedView = null
   lastSubmission = null
+  radio.stop()
+  libraryReady=false
+  $('#create').hidden=true
+  $('#createToggle').setAttribute('aria-expanded','false')
+  mix.reset()
   played.length=0
   started=false
   $('#fallback').textContent = $('#queueStatus').textContent = ''
@@ -604,13 +701,15 @@ function resetStation() {
   sharingPending.clear()
   art.clear()
   views.reset()
+  build.reset()
   clearCatalog()
   $('#prompt').style.height=''
   $('#duration').value='dynamic'
   $('#duration').onchange()
   libraryVersion++
   creditsVersion++
-  savedDraft = pausedJob = null
+  savedDrafts.length=0
+  pausedJob = null
   $('#restoreRequest').hidden = $('#checkJob').hidden = true
   showJob('')
   notice('')
@@ -656,6 +755,8 @@ async function restore(initial) {
         setMode(session,openai)
         if (session && session === view?.session) {
           fillDraft(view.draft)
+          savedDrafts.push(...view.savedDrafts)
+          showDrafts()
           queue.push(...view.queue)
           active = view.active
           if (active?.ready) audio.src = '/songs/' + active.id + '/audio'
@@ -680,7 +781,7 @@ async function restore(initial) {
     }
   }
   if (!initial) {
-    const view = {session:sessionId,draft:{...draft(),prompt:$('#prompt').value},active,queue:[...queue],
+    const view = {session:sessionId,savedDrafts:[...savedDrafts],draft:{...draft(),prompt:$('#prompt').value},active,queue:queue.filter(track=>!track.auto),
       pending:pausedJob || [active,...queue].find(item=>item?.pending)}
     resetStation()
     interruptedView = view
@@ -712,7 +813,8 @@ window.addEventListener('pagehide',()=>{
 window.addEventListener('pageshow', event => { if (event.persisted) restore(true) })
 window.addEventListener('online',revisit)
 
-$('#retryLock').onclick = $('#access').onclick = () => {
+$('#retryLock').onclick = lockStation
+$('#access').onclick = () => {
   if (retryLock) lockStation()
   else if (sessionId) views.confirmExit()
 }
@@ -733,7 +835,7 @@ async function lockStation() {
   } catch {
     retryLock = true
     $('#gateMessage').textContent = 'Station lock incomplete.'
-    $('#retryLock').hidden = false
+    $('#retryLock').hidden=false
     notice('Lock not confirmed. Retry before leaving this browser.')
   }
 }
@@ -759,11 +861,11 @@ $('#login').onsubmit = async event => {
   finally { loginRequest = null; submit.disabled = false; submit.textContent = 'Unlock' }
 }
 
-async function ownerRequest(path, data) {
+async function ownerRequest(path, data, signal=AbortSignal.timeout(40000)) {
   const owner = sessionId, epoch = revision
   if (!owner) return null
   try {
-    const response = await api(path,data,AbortSignal.timeout(40000))
+    const response = await api(path,data,signal)
     const value = await response.json()
     return owner === sessionId && epoch === revision ? value : null
   } catch (error) {
@@ -780,14 +882,22 @@ async function ownerRequest(path, data) {
 $('#suggest').onclick = async () => {
   const epoch = revision
   const button = $('#suggest')
+  if (speech.busy()) return notice('Finish dictating first.')
+  const edit=edits
   const before = $('#prompt').value
   button.disabled = true
   button.setAttribute('aria-busy','true')
+  render()
   notice('')
   try {
     const idea = await ownerRequest('/suggest',{})
-    if (!idea) return
-    if ($('#prompt').value !== before) return notice('Suggestion: ' + idea.prompt)
+    if (!idea || edit!==edits || speech.busy()) return
+    if ($('#prompt').value !== before || !$('#buildBody').hidden) return
+    if (before.trim()) {
+      savedDrafts.unshift(draft())
+      showDrafts()
+      $('#restoreRequest').textContent='Restore previous draft'
+    }
     $('#prompt').value = idea.prompt
     $('#prompt').oninput()
     $('#prompt').focus()
@@ -796,6 +906,7 @@ $('#suggest').onclick = async () => {
     if (revision === epoch) {
       button.disabled = false
       button.removeAttribute('aria-busy')
+      render()
     }
   }
 }
@@ -867,6 +978,7 @@ async function updateSong(song,path,change) {
     if (!updated) return
     sharingPending.delete(song.id)
     applySong(updated)
+    if (path==='/rate') refill()
     render()
     refreshLibrary()
   } catch (error) {
@@ -964,7 +1076,6 @@ function sharing(container,song) {
   if (focused) share.focus({preventScroll:true})
 }
 
-const catalog = new Map()
 const search = $('#search')
 const selections = () => ({genre:$('#genre').value,mood:$('#mood').value,favorites:$('#favorites').checked})
 
@@ -981,7 +1092,7 @@ function filterLibrary(rebuild=false) {
     const select = $('#'+field)
     const options = new Map()
     for (const {index} of catalog.values()) for (const label of index.tags[field]) options.set(words(label),label)
-    // Retain an active filter even if a tag edit removed its last result.
+    // Retain an active filter even if a refresh removed its last result.
     if (filters[field] && !options.has(filters[field])) options.set(filters[field],select.selectedOptions[0].textContent)
     const sorted = [...options].sort(([a],[b])=>a.localeCompare(b))
     const key = JSON.stringify(sorted)
@@ -1049,79 +1160,6 @@ function clearCatalog() {
   $('#refresh').removeAttribute('aria-busy')
 }
 
-function tagEditor(song,tags) {
-  const form = element('form','','tags')
-  form.dataset.version=String(song.tagVersion ?? 0)
-  const status = element('p')
-  status.setAttribute('role','status')
-  form.autocomplete = 'off'
-  form.append(element('p','Private tags · Separate with commas'))
-  for (const field of fields) {
-    const label = element('label',field==='genre' ? 'Genres' : 'Moods')
-    const input = element('input')
-    input.name = field
-    input.value = tags[field].join(', ')
-    input.maxLength = 270
-    input.spellcheck = false
-    label.append(input)
-    form.append(label)
-  }
-  const save = element('button','Save tags')
-  const infer = element('button','Use suggested tags')
-  infer.type = 'button'
-  const latest = element('button','Load latest tags')
-  latest.type = 'button'
-  latest.hidden = true
-  latest.onclick = () => {
-    const current = catalog.get(song.id)
-    form.replaceWith(tagEditor(current.song,current.index.tags))
-    $('#songBody .tags input').focus({preventScroll:true})
-  }
-  form.oninput = () => { form.dataset.dirty='true'; status.textContent='' }
-  form.onsubmit = event => {
-    event.preventDefault()
-    try {
-      const values = Object.fromEntries(fields.map(field=>[field,form.elements[field].value.split(',').map(value=>value.trim()).filter(Boolean)]))
-      persist(cleanTags(values))
-    } catch (error) { status.textContent=error.message }
-  }
-  infer.onclick = () => persist(null)
-  async function persist(tags) {
-    if (save.disabled) return
-    const epoch = revision
-    const focused = document.activeElement
-    form.dataset.dirty='true'
-    save.disabled = infer.disabled = true
-    for (const input of form.querySelectorAll('input')) input.readOnly = true
-    status.textContent = 'Saving…'
-    try {
-      const updated = await ownerRequest('/tags',{id:song.id,version:song.tagVersion ?? 0,tags})
-      if (!updated) return
-      delete form.dataset.dirty
-      applySong(updated)
-      filterLibrary(true)
-      if ($('#songBody').dataset.song===song.id) {
-        $('#songBody .tags p[role=status]').textContent = 'Tags saved.'
-        if (form.contains(focused) && !form.isConnected && document.activeElement===document.body)
-          $('#songBody .tags button').focus({preventScroll:true})
-      }
-      refreshLibrary()
-    } catch(error) {
-      if (epoch !== revision) return
-      status.textContent = error.message
-      if (error.status===409) {
-        await refreshLibrary()
-        latest.hidden = false
-      }
-    } finally {
-      save.disabled = infer.disabled = false
-      for (const input of form.querySelectorAll('input')) input.readOnly = false
-    }
-  }
-  form.append(save,infer,status,latest)
-  return form
-}
-
 function thumbnail(song) {
   const box = element('span','','thumb')
   const canvas = element('canvas')
@@ -1148,13 +1186,16 @@ function details(song,tags) {
   const body=$('#songBody')
   if (body.dataset.song!==song.id) {
     body.dataset.song=song.id
-    body.innerHTML='<div class="summary"><div id="detailArt"></div><div><h2 id="sheetHeading"></h2><p id="date"></p><p id="cost"></p></div></div>'+
-      '<button class="enqueue">Add to queue</button><div class="row"><div id="ratings"></div><div id="links"></div></div><p id="sheetError" role="alert"></p>'
+    body.innerHTML='<div class="summary"><div id="detailArt"></div><div><h2 id="sheetHeading"></h2><p id="length"></p><p id="sound"></p></div></div>'+
+      '<button class="enqueue primary" aria-label="Add to queue"><span></span>Queue</button><div class="row"><div id="ratings"></div><div id="links"></div></div><p id="sheetError" role="alert"></p>'
     $('#sheetHeading').textContent=song.title
+    icon($(".enqueue span"),"queue")
+    $('#length').textContent=timeText(song.seconds)
+    $('#sound').textContent=[tags.genre[0],...tags.mood.slice(0,2)].filter(Boolean).join(' · ')
     $('.enqueue').onclick=()=>{
       const row=catalog.get(song.id).entry
       const more=row.querySelector('.more')
-      queue.push({...song,ready:true})
+      enqueueManual(queue,{...song,ready:true})
       playFrontOrRender()
       views.close()
       $('#added').textContent='Added to queue · '+shortTitle(song)
@@ -1163,28 +1204,20 @@ function details(song,tags) {
       more.feedback=setTimeout(()=>icon(more,'more'),1200)
     }
     const date=song.createdAt && new Date(song.createdAt)
-    $('#date').textContent=timeText(song.seconds)+(date && Number.isFinite(date.getTime()) ? ' · '+date.toLocaleDateString() : '')
-    if (fallbackMessage(song)) body.append(element('p',fallbackMessage(song),'warning'))
-    body.append(tagEditor(song,tags),promptNote('Original prompt',song.prompt))
-    if (song.refinedPrompt) {
-      const refined=element('details')
-      refined.append(element('summary','Refined prompt'),element('p',song.refinedPrompt))
-      body.append(refined)
-    }
+    const info=element('details')
+    info.innerHTML='<summary>Details</summary><p id="date"></p><p id="cost"></p>'
+    if (date && Number.isFinite(date.getTime())) info.querySelector('#date').textContent=date.toLocaleDateString()
+    if (fallbackMessage(song)) info.append(element('p',fallbackMessage(song),'warning'))
+    if (song.prompt) info.append(promptNote('Original prompt',song.prompt))
+    const expanded=song.submittedPrompt || song.refinedPrompt
+    if (expanded) info.append(promptNote('Expanded prompt',expanded))
+    body.append(info)
   }
   $('#detailArt').replaceChildren(thumbnail(song))
   $('#cost').textContent=Number.isFinite(song.cost)
     ? (song.estimated ? 'Estimated ' : '')+number.format(song.cost)+' credits' : song.costPending ? 'Cost pending' : 'Cost unavailable'
   showVotes($('#ratings'),song)
   sharing($('#links'),song)
-  const editor=body.querySelector('.tags')
-  if (!editor.dataset.dirty && editor.dataset.version!==String(song.tagVersion ?? 0)) {
-    const focus=document.activeElement
-    const input=editor.contains(focus) && focus.name
-    const replacement=tagEditor(song,tags)
-    editor.replaceWith(replacement)
-    if (input) replacement.elements[input].focus({preventScroll:true})
-  }
 }
 
 function libraryEntry(song) {
@@ -1219,7 +1252,7 @@ function applySong(update,batch=false) {
   }
   const old=catalog.get(update.id)
   const song=Object.assign(old?.song || {},update)
-  const version=JSON.stringify([song.cover,song.coverPending,song.public,song.rating,song.cost,song.estimated,song.costPending,song.tagVersion])
+  const version=JSON.stringify([song.cover,song.coverPending,song.public,song.rating,song.cost,song.estimated,song.costPending])
   if (old?.entry.dataset.version===version) return
   const index=indexSong(song)
   const entry=old?.entry || libraryEntry(song)
@@ -1258,7 +1291,9 @@ async function refreshLibrary() {
     const nextCheck = songs.reduce((delay,song)=>Math.min(delay,
       song.coverPending ? 5000 : song.checkAfter ?? Infinity),Infinity)
     if (!document.hidden && Number.isFinite(nextCheck)) libraryTimer = setTimeout(refreshLibrary,nextCheck)
-    if (active?.id || queue.length) render()
+    libraryReady=true
+    refill()
+    render()
   } catch {
     if (sessionId && version === libraryVersion) {
       $('#libraryStatus').textContent = 'Library unavailable. Try refreshing.'
