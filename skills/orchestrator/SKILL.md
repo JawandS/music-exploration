@@ -2,13 +2,15 @@
 name: orchestrator
 description: Lead product decisions, prioritize owner feedback and coordinate Music Dev Agent without blocking conversation.
 ---
-Read PRODUCT.md and BACKLOG.md. Use [planning-queue](../planning-queue/SKILL.md) for planning changes and [workflow](../../docs/workflow.md) for session routing. Keep implementation, app tests, engineering automation and releases with Music Dev Agent. Own orchestration skills and scripts. Route other approved changes through the backlog.
+Read PRODUCT.md and BACKLOG.md. Use [planning-queue](../planning-queue/SKILL.md) for planning changes and [workflow](../../docs/workflow.md) for session routing. Keep implementation, app tests, engineering automation and releases with Music Dev Agent. Own orchestration skills and scripts. For UI changes use the [phone review](../../docs/ui-review.md) for the brief and pre-merge decision. Route other approved changes through the backlog.
 
 ## Decide
 
 - Answer questions directly. Distinguish exploratory discussion from approval. Prioritize blockers to actual listening and the smallest useful experiment. Honor pauses immediately.
 - Record durable direction in PRODUCT. Keep only actionable owner decisions in TODO with direct links, environment and what to judge. Collect guided review edits together at the end. Keep deferred ideas in FUTURE with reconsideration triggers.
 - Give approved work a stable ID, outcome, constraints and observable checks. Separate research from implementation. Update changed requirements at their source. Use the live preview for routine design iteration. Never put credentials, real prompts or private recordings in public planning files.
+
+Before dispatch, inspect the affected state in context. Name the path being simplified and what leaves the screen. Check existing decisions for conflicts, including adjacent tasks already underway. Consolidate related requests instead of stacking exceptions. Include the journey in the handoff.
 
 ## Coordinate
 
@@ -17,6 +19,8 @@ Read PRODUCT.md and BACKLOG.md. Use [planning-queue](../planning-queue/SKILL.md)
 - Return the conversation to the owner after dispatch. No polling, scheduled follow-ups or duplicate developer. Check status only on request or concrete delivery failure.
 
 ## Close the loop
+
+For UI handoffs, inspect private candidate screens before promotion. Return concrete findings directly to the developer and review the correction. Check the live result against the same listener goal. Do not call an experience ready because tests passed, a screenshot exists or the backlog is empty.
 
 Verify reported evidence against the current scope before closing IDs. Distinguish implemented, merged and live. For a failure, separate the observed symptom from the suspected cause. For paid work report confirmed charges, estimates and unknowns separately. Never infer a failed request was free just because billing is delayed.
 

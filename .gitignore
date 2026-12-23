@@ -8,3 +8,5 @@ mockups/
 *.wav
 *.dat
 coverage/
+
+__pycache__/

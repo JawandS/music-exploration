@@ -1,3 +1,4 @@
+import { recording } from './recording.mjs'
 // Run with Node 24, playwright-core and its Chromium installed. PLAYWRIGHT_MODULE
 // may point to a separate Playwright installation. Only loopback is used.
 import assert from 'node:assert/strict'
@@ -20,24 +21,6 @@ const clearing = Promise.withResolvers()
 const submitted = [], refined = [], composed = []
 let suggestion = 0
 
-// Native audio playback with an in-memory mono PCM fixture.
-function recording() {
-  const size = 8000*20
-  const bytes = Buffer.alloc(44+size,128)
-  bytes.write('RIFF')
-  bytes.writeUInt32LE(36+size,4)
-  bytes.write('WAVEfmt ',8)
-  bytes.writeUInt32LE(16,16)
-  bytes.writeUInt16LE(1,20)
-  bytes.writeUInt16LE(1,22)
-  bytes.writeUInt32LE(8000,24)
-  bytes.writeUInt32LE(8000,28)
-  bytes.writeUInt16LE(1,32)
-  bytes.writeUInt16LE(8,34)
-  bytes.write('data',36)
-  bytes.writeUInt32LE(size,40)
-  return bytes
-}
 
 async function provider(url,options) {
   if (url.endsWith('/subscription')) return Response.json({character_count:0,character_limit:100000})
@@ -91,7 +74,7 @@ try {
     return route.continue()
   })
   const tap = selector=>page.tap(selector)
-  const waitDraft = idea=>page.waitForFunction(value=>document.querySelector('#prompt').value===value,idea)
+  const waitDraft = idea=>page.waitForFunction(value=>document.querySelector('#description').value===value,idea)
   const row = text=>page.locator('ol li').filter({hasText:text})
   const playing = async index=>{
     const id = submitted[index].requestId
@@ -113,6 +96,7 @@ try {
   await tap('#add')
   await row(tracks[0].prompt).waitFor()
   await row(tracks[0].title).waitFor()
+  await tap('#createToggle')
   await tap('#suggest')
   await waitDraft(tracks[1].prompt)
   // Follow the second DOM row itself across reorders and the first completion.
@@ -157,6 +141,7 @@ try {
   assert.deepEqual(composed,tracks.map(t=>t.brief))
   console.log('Two Sparkle requests retained their own draft, title, labels, saved record and audio through reorder, refresh and reconnect.')
 
+  await tap('#createToggle')
   await tap('#suggest')
   await waitDraft(suggestions[2])
   await tap('#suggest')
@@ -171,16 +156,17 @@ try {
   await page.waitForSelector('#suggest:enabled')
   assert.equal(submitted.length,2,'Generate submitted the earlier idea while Sparkle was pending')
   await waitDraft(suggestions[3])
-  await tap('#restoreRequest')
+  await tap('#undoIdea')
   await waitDraft(suggestions[2])
-  await page.fill('#prompt','')
+  await page.fill('#description','')
   await tap('#suggest')
   await page.waitForSelector('#suggest[aria-busy=true]')
-  await page.fill('#prompt','Temporary draft')
-  await page.fill('#prompt','')
+  await page.fill('#description','Temporary draft')
+  await page.fill('#description','')
   clearing.resolve()
   await page.waitForSelector('#suggest:enabled')
-  assert.equal(await page.inputValue('#prompt'),'','A late suggestion restored a cleared draft')
+  assert.equal(await page.inputValue('#description'),'','A late suggestion restored a cleared draft')
+  await tap('#close')
   await tap('#gear')
   await tap('#libraryTab')
   await page.waitForSelector('#library')

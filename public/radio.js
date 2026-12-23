@@ -1,12 +1,16 @@
+import { icon } from './ui.js'
 import { steer } from './mix.js'
 import { describe } from './build.js'
 
 const $=id=>document.getElementById(id)
-const status=text=>{ $('radioStatus').textContent=text }
+const status=text=>{
+  $('radioStatus').textContent=text
+  $('checkRadio').hidden=true
+}
 
 // A run belongs to one explicit Play or steering gesture. Every async result
 // must still belong to that run and its current playback turn.
-export function radioPlayer({audio,current,queue,catalog,mix,request,compose,render,advance,play,busy}) {
+export function radioPlayer({audio,current,queue,catalog,mix,request,compose,render,advance,busy}) {
   let run
   const playback=()=>current() && !audio.paused && !audio.ended && !audio.error && !audio.seeking &&
     audio.readyState>=3 ? {id:current().id,position:audio.currentTime} : undefined
@@ -19,14 +23,21 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
     s.id=null
   }
 
+  function action(label) {
+    const button=$('startRadio')
+    button.setAttribute('aria-label',label)
+    if (label==='Update radio') icon(button,'arrow')
+    else button.textContent=label
+  }
+
   function stop() {
     retire(run)
     run=null
     mix.stop(queue)
     $('tuning').hidden=true
     $('nowMood').textContent=''
-    $('startRadio').textContent='Play'
-    $('prompt').placeholder='What are you in the mood for?'
+    action('Start radio')
+    $('prompt').placeholder='Your mood…'
     status('')
   }
 
@@ -45,12 +56,15 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
     const ranked=rank(s)
     const next=ranked.matches.find(song=>!s.id || !ranked.recent.includes(song.id))
     if (next) enqueue(next)
-    else if (!current() && s.advanced && s.id) status('No more matches. Update to continue.')
+    else if (!current() && s.advanced && s.id) {
+      action('Resume')
+      status('No more matches.')
+    }
     else if (!current() && !s.id) status(s.failed ? 'Radio unavailable. Try a different mood.' : 'No saved match. Try another mood.')
   }
 
   function fallback(s) {
-    if (s!==run || !s.id) return
+    if (s!==run || !s.id || s.submitted) return
     retire(s)
     s.turn=null
     s.failed=true
@@ -76,64 +90,103 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
         status(current() || queue.length ? '' : 'Update to continue.')
         return
       }
-      let song
       if (answer.pick) {
         if (!rank(s).candidates.includes(answer.pick)) throw Error()
-        song=catalog.get(answer.pick).song
+        complete(s,catalog.get(answer.pick).song)
       } else {
         if (!answer.prompt) throw Error()
-        status('Composing…')
-        song=await compose({radioId:s.id,requestId:turn,prompt:answer.prompt,choices,seconds:s.seconds},live)
-        if (!live() || !song) return
+        s.submitted={radioId:s.id,requestId:turn,prompt:answer.prompt,choices,seconds:s.seconds}
+        await collect(s,false)
       }
-      s.intent.original=false
-      s.turn=null
-      status('')
-      if (song.rating!=='dislike' && song.id!==current()?.id && !queue.some(item=>item.id===song.id)) enqueue(song)
-      if (!current() && queue[0]?.ready) advance()
-      else render()
     } catch {
       if (live()) fallback(s)
     }
   }
 
+  // Pausing revokes permission for further spending. A submitted request
+  // still owns its status reads until Stop, a new mood or sign-out.
+  async function collect(s,checkOnly) {
+    const track=s.submitted
+    const owned=()=>run===s && s.submitted===track && s.turn===track.requestId
+    status(checkOnly ? 'Checking status…' : 'Composing…')
+    try {
+      const song=await compose(track,owned,checkOnly)
+      if (owned() && song) complete(s,song)
+    } catch (error) {
+      if (!owned()) return
+      if (!error.status) {
+        status('Connection lost.')
+        $('checkRadio').hidden=false
+      } else {
+        s.submitted=s.turn=null
+        fallback(s)
+      }
+    }
+  }
+
+  $('checkRadio').onclick=()=>{
+    if (run?.submitted && !$('checkRadio').hidden) collect(run,true)
+  }
+
+  function complete(s,song) {
+    const autoplay=!s.paused && !document.hidden
+    s.intent.original=false
+    action('Update radio')
+    s.turn=s.submitted=null
+    status('')
+    if (song.rating!=='dislike' && song.id!==current()?.id && !queue.some(item=>item.id===song.id)) enqueue(song)
+    if (!current() && queue[0]?.ready) advance(queue.shift(),false,autoplay)
+    else render()
+  }
+
   function start(input,choices,allowPaid,seconds='dynamic') {
-    const intent=steer(run?.intent,input,choices)
+    if (!input.trim() && !choices && (run?.turn || run?.starting)) return
+    if (run && current() && !input.trim() && !choices) {
+      status('Enter a new mood to update radio.')
+      return
+    }
+    const resume=run && !current() && !input.trim() && !choices
+    const intent=resume ? run.intent : steer(run?.intent,input,choices)
     stop()
     const paid=allowPaid && !$('savedOnly').checked
     if (!paid) intent.original=false
     const s=run={intent,seconds,id:paid ? crypto.randomUUID() : null}
     $('tuning').hidden=false
     $('nowMood').textContent=[intent.mood,describe(intent.choices)].filter(Boolean).join(' · ') || 'For you'
-    $('startRadio').textContent='Update'
-    $('prompt').placeholder='A little faster, less bass…'
+    action('Update radio')
+    $('prompt').placeholder='Change the mood…'
     const sample=playback()
     const initialGap=!current() && !queue.length
     if (s.id) {
+      s.starting=true
+      status('Starting…')
       s.ready=command(s,'start',{playback:sample})
       s.ready.then(ok=>{
-        if (!ok || run!==s || !s.id) return
+        s.starting=false
+        if (!ok || run!==s || !s.id || s.paused) return
+        if (!s.turn) status('')
         if (initialGap && !current() && !queue.length && !document.hidden && !s.advanced) plan(s)
         else if (sample) progress(true)
       }).catch(()=>fallback(s))
     }
     refill()
     if (!current() && queue[0]?.ready) advance()
-    else {
-      render()
-      if (current() && audio.paused) play()
-    }
+    else render()
   }
 
   function pause() {
     const s=run
     if (!s?.id || s.paused) return
     s.paused=true
-    s.turn=null
+    s.starting=false
     s.sample=null
-    status('Radio paused')
-    s.ready=command(s,'pause')
-    s.ready.catch(()=>fallback(s))
+    if (!s.submitted) {
+      s.turn=null
+      if (!current()) action('Resume')
+      status(current() ? '' : 'Tap Resume to continue.')
+    }
+    const pause=command(s,'pause')
+    s.ready=pause.catch(()=>{ if (!s.submitted) fallback(s) })
   }
 
   function progress(begin=false) {
@@ -143,7 +196,8 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
     if (s.paused) {
       if (!begin) return
       s.paused=false
-      status('')
+      action('Update radio')
+      if (!s.submitted) status('')
       s.ready=s.ready.then(()=>s===run && s.id && command(s,'resume'))
       s.ready.catch(()=>fallback(s))
     }
@@ -173,7 +227,7 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
     // if no successor is ready. A submitted recording can still be saved.
     if (s.turn) {
       pause()
-      status(next ? '' : 'Playback ended. Update to continue.')
+      if (!s.submitted) status('')
     }
   }
 
@@ -185,16 +239,24 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
     audio.pause()
     render()
   }
-  $('savedOnly').onchange=()=>{
+  try { $('savedOnly').checked=localStorage.getItem('savedOnly')==='true' } catch {}
+  function updateCue() {
     $('cue').textContent=$('savedOnly').checked ? 'Saved songs only' : 'New songs use credits'
+  }
+  $('savedOnly').onchange=()=>{
+    try { localStorage.setItem('savedOnly',String($('savedOnly').checked)) } catch {}
+    updateCue()
     if (run && $('savedOnly').checked) {
       retire(run)
-      run.turn=null
+      if (!run.submitted) {
+        run.turn=null
+        status('')
+      }
       run.intent.original=false
-      status('')
       refill()
       render()
     }
   }
-  return {start,stop,pause,progress,change,refill,hold(){ if (run) run.planned=current()?.id }}
+  updateCue()
+  return {get active(){ return Boolean(run) },get pending(){ return run?.submitted },start,stop,pause,progress,change,refill,hold(){ if (run) run.planned=current()?.id }}
 }

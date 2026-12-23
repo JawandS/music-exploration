@@ -1,5 +1,9 @@
 // Only fixed icon paths belong in this table. Song text always uses textContent.
 const paths = {
+  plus:'M12 4v16M4 12h16',back:'M20 12H4l7-7m-7 7 7 7',right:'M9 5l7 7-7 7',
+  arrow:'M4 12h16l-7-7m7 7-7 7',system:'M3 4h18v13H3zM12 17v3m-4 0h8',
+  coins:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M15 8a5 5 0 1 0 0 8',
+  pulse:'M2 12h5l3-9 4 18 3-9h5',download:'M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5',
   camera:'M3 6h4l2-3h6l2 3h4v14H3zM16 13a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
   mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-3 0h6',
   gear:'M9 3l.5-1h5l.5 2 2 1 2-.5 2.5 4-1.5 2v3l1.5 2-2.5 4-2-.5-2 1-.5 2h-5L9 20l-2-1-2 .5-2.5-4 1.5-2v-3l-1.5-2 2.5-4 2 .5 2-1zM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
@@ -32,110 +36,103 @@ export function setupViews() {
   const $ = id => document.getElementById(id)
   for (const node of document.querySelectorAll('[data-icon]')) icon(node,node.dataset.icon)
   $('suggest').querySelector('svg').insertAdjacentHTML('beforeend','<path d="M19 2v6m-3-3h6"/>')
-  const panes = [$('listen'),$('library')]
-  let previous = panes[0]
-  const positions = new Map()
-  function switchTo(next) {
-    if (previous===next) return
-    positions.set(previous,previous.scrollTop)
-    previous.hidden = true
+  // A reload always starts on Radio, even if the old document was in Settings.
+  history.replaceState({page:'listen'},'')
+  const panes=['listen','settings','library','tracePanel'].map($)
+  const sheet=$('sheet'), signOut=$('signOut')
+  let current=$('listen'), opener
+  const depth=()=>current===$('listen') ? 0 : current===$('settings') ? 1 : 2
+  function show(next) {
+    if (current===next) return
+    current.position=current.scrollTop
+    current.hidden=true
+    current=next
+    current.hidden=false
+    const home=current===$('listen')
+    document.querySelector('header').hidden=!home
+    $('pageHeading').hidden=home
+    $('pageHeading').querySelector('h1').textContent=current.getAttribute('aria-label')
+    current.scrollTop=current.position || 0
+    const focus=current.lastFocus
+    if (focus?.getClientRects().length) focus.focus({preventScroll:true})
+    else current.focus({preventScroll:true})
+  }
+  for (const pane of panes) pane.addEventListener('focusin',event=>{
+    if (event.target!==pane) pane.lastFocus=event.target
+  })
+  function visit(page) {
+    history.pushState({page},'')
+    show($(page))
+  }
+  $('gear').onclick=()=>visit('settings')
+  $('libraryTab').onclick=()=>visit('library')
+  $('diagnostics').onclick=()=>visit('tracePanel')
+  $('back').onclick=()=>history.back()
+  $('return').onclick=()=>{
+    history.go(-depth())
+    $('listen').position=0
+    $('listen').lastFocus=$('play')
+  }
 
-    previous = next
-    next.hidden = false
-
-    next.scrollTop = positions.get(next) || 0
-    const focus = next.lastFocus
-    if (focus?.isConnected && focus.getClientRects().length) focus.focus({preventScroll:true})
-    else next.focus({preventScroll:true})
-  }
-  for (const pane of panes) {
-    pane.addEventListener('focusin',event => { if (event.target!==pane) pane.lastFocus=event.target })
-    $(pane.id+'Tab').onclick = () => switchTo(pane)
-  }
-  $('return').onclick = () => {
-    switchTo(panes[0])
-    panes[0].scrollTop=0
-    $('play').focus({preventScroll:true})
-  }
-
-  const settings=$('settings')
-  $('gear').onclick=()=>{
-    $('libraryTab').hidden=!$('library').hidden
-    history.pushState({settings:true},'')
-    settings.showModal()
-  }
-  function closeSettings(back=false) {
-    if (!settings.open) return
-    settings.close()
-    if (!back && history.state?.settings) history.back()
-  }
-  settings.oncancel=e=>{e.preventDefault();closeSettings()}
-  settings.onclick=e=>{if(e.target===settings) closeSettings()}
-  $('settingsClose').onclick=()=>closeSettings()
-  $('libraryTab').onclick=()=>{closeSettings();switchTo(panes[1])}
-  const signOut=$('signOut')
-  function confirmExit() {
-    if (signOut.open) return
-    if (settings.open) {
-      settings.close()
-      history.replaceState({signOut:true},'')
-    } else history.pushState({signOut:true},'')
-    signOut.showModal()
-  }
-  function cancelExit(back=false) {
-    if (!signOut.open) return
-    signOut.close()
-    if (!back && history.state?.signOut) history.back()
-  }
-  signOut.oncancel=event=>{ event.preventDefault(); cancelExit() }
-  signOut.onclick=event=>{ if (event.target===signOut) cancelExit() }
-  $('cancelSignOut').onclick=()=>cancelExit()
-
-  const sheet = $('sheet')
-  let opener
-  function open(song,building=false) {
-    opener = document.activeElement
-    $('buildBody').hidden = $('buildActions').hidden = !building
-    $('filterBody').hidden = building || Boolean(song)
-    sheet.setAttribute('aria-labelledby',building ? 'buildHeading' : song ? 'sheetHeading' : 'filterHeading')
-    history.pushState({sheet:true},'')
+  function open(kind='filters') {
+    if (sheet.open || signOut.open) return
+    opener=document.activeElement
+    $('buildBody').hidden=$('buildActions').hidden=kind!=='create'
+    $('filterBody').hidden=kind!=='filters'
+    $('themeBody').hidden=kind!=='theme'
+    $('sheetTitle').textContent={create:'Create song',theme:'Theme',filters:'Filters',song:'Song'}[kind]
+    history.pushState({page:current.id,sheet:true},'')
     sheet.showModal()
     $('sheetBody').scrollTop=0
   }
+  function confirmExit() {
+    if (signOut.open) return
+    history.pushState({page:current.id,sheet:true},'')
+    signOut.showModal()
+  }
   function close(back=false) {
-    if (!sheet.open) return
+    if (!sheet.open && !signOut.open) return
+    if (!back && history.state?.sheet) history.back()
+    if (signOut.open) {
+      signOut.close()
+      $('access').focus({preventScroll:true})
+      return
+    }
     if (!$('buildBody').hidden) sheet.dispatchEvent(new Event('dismissbuild'))
     sheet.close()
-    $('buildActions').hidden = $('buildBody').hidden = true
+    $('buildActions').hidden=$('buildBody').hidden=true
     $('songBody').replaceChildren()
     delete $('songBody').dataset.song
-    if (!back && history.state?.sheet) history.back()
     if (opener?.getClientRects().length) opener.focus({preventScroll:true})
-    else (document.querySelector('ul li:not([hidden]) .more') || document.querySelector('#resetFilters:not([hidden])') || $('search')).focus()
-    opener = null
+    else current.focus({preventScroll:true})
+    opener=null
   }
-  window.addEventListener('popstate',()=>{ closeSettings(true); cancelExit(true); close(true) })
-  sheet.oncancel = event => { event.preventDefault(); close() }
-  sheet.onclick = event => { if (event.target===sheet) close() }
-  $('done').onclick = $('close').onclick = () => close()
-  $('filters').onclick = () => open()
+  window.addEventListener('popstate',event=>{
+    close(true)
+    if (!$('station').hidden) show($(event.state?.page || 'listen'))
+  })
+  document.addEventListener('keydown',event=>{
+    if (event.key==='Escape' && depth() && !sheet.open && !signOut.open) history.back()
+  })
+  for (const dialog of [sheet,signOut]) {
+    dialog.oncancel=event=>{event.preventDefault(); close()}
+    dialog.onclick=event=>{ if (event.target===dialog) close() }
+  }
+  $('done').onclick=$('close').onclick=$('cancelSignOut').onclick=()=>close()
+  $('filters').onclick=()=>open()
+  $('theme').onclick=()=>open('theme')
   let start
-  sheet.ontouchstart = event => {
-    start = !$('sheetBody').scrollTop || $('grip').contains(event.target) ? event.touches[0].clientY : null
-  }
-  sheet.ontouchend = event => {
-    if (start!==null && event.changedTouches[0].clientY-start>64) close()
-  }
+  $('grip').ontouchstart=event=>{ start=event.touches[0].clientY }
+  $('grip').ontouchend=event=>{ if (event.changedTouches[0].clientY-start>64) close() }
   return {open,close,confirmExit,reset(){
-    closeSettings()
-    cancelExit()
-    close()
-    positions.clear()
+    const count=depth()+Number(sheet.open || signOut.open)
+    close(true)
+    if (count) history.go(-count)
+    show($('listen'))
     for (const pane of panes) {
       pane.lastFocus=null
-      pane.scrollTop=0
+      pane.position=pane.scrollTop=0
     }
-    switchTo(panes[0])
   }}
 }
 
@@ -144,7 +141,6 @@ export function setupViews() {
 export function playbackLog(audio) {
   const button=document.getElementById('traceToggle')
   const output=document.getElementById('traceOutput')
-  const panel=document.getElementById('tracePanel')
   let controller
   const entries=[]
   function record(event) {
@@ -179,8 +175,8 @@ export function playbackLog(audio) {
         if (event.isTrusted) record({type:audio.paused?'tap-play':'tap-pause'})
       },{capture:true,signal})
     }
-    panel.addEventListener('toggle',()=>{if(panel.open) record({type:'check'})},{signal})
+    document.getElementById('diagnostics').addEventListener('click',()=>record({type:'check'}),{signal})
     record({type:'start'})
   }
-  return ()=>{reset();panel.open=false}
+  return reset
 }

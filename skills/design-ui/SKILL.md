@@ -1,19 +1,14 @@
 ---
 name: design-ui
-description: Design and check a listening experience on real rendered screens.
+description: Design or change a listener journey, including small additions to an existing screen.
 ---
-## Principles
+Start from PRODUCT.md and inspect the current phone screen. Name the listener's intent, the next tap and what can be removed. Before adding a control, check every place the same operation appears. A request for a capability does not automatically require a permanent button.
 
-Start with listening. Sketch the whole 390px screen and the next tap, then check 320px before widening. Give each view one purpose and one clear primary action. Ask of every element “What would the listener lose if we removed this?” Remove before adding. Let music and artwork provide character.
+## Make the decision clear
 
-Use familiar icons with accessible names, generous targets and visible focus. Keep words for ambiguous actions and states. Cut repeated copy and provider mechanics. Reveal secondary choices and details on demand. Keep controls, focus, drafts and scroll stable through updates. Preserve playback through navigation.
+- Give each state one obvious next step. Keep current playback separate from instructions about future music. Use distinct verbs for distinct outcomes. Show the consequence of a paid action before submission.
+- Use consistent placement and behavior for like actions. Pages are destinations, sheets complete one bounded task, disclosures reveal secondary information and confirmations protect consequential actions. Keep a predictable way back.
+- Align shared edges, type, icon weight and controls across complete screens. Give status less emphasis than action. Use accessible icons for familiar operations and labels where guessing would be costly. Preserve keyboard focus, scroll and at least 44px touch targets.
+- Make motion serve the music. Keep content readable against changing art, respect reduced motion and preserve native audio. Make progress, empty states, errors and recovery understandable without tutorial copy.
 
-Show waiting where the action happened. Keep progress honest and recovery reachable. Preserve privacy, prevent accidental repeat spending and make it easy to back out.
-
-## Review
-
-Judge complete rendered screens with realistic titles, costs, missing art, empty and busy lists, delays and failures. Inspect both themes on small and large phones and desktop. Measure what fits and what moves. Try touch, keyboard, reduced motion, contrast, background return and interrupted playback. Correct problems and inspect the result again.
-
-## Station practice
-
-Read PRODUCT.md and the approved backlog for current layout decisions. Iterate on the live preview within approved scope. Keep mockups, fixture screens and screenshots private and outside deployments. When asked for alternatives, compare private interactive versions with the same plausible requests and explain tradeoffs. Retire obsolete previews and flags after approval. Keep access and spending safeguards.
+Follow [the phone review](../../docs/ui-review.md) before release. If the owner asks for alternatives, compare distinct private interactive versions with the same content. Retire obsolete review paths without removing operational safeguards.

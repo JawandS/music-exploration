@@ -7,6 +7,13 @@ root = Path(__file__).resolve().parents[1]
 errors = []
 files = [root / (name + ".md") for name in "AGENTS BACKLOG TODO FUTURE PRODUCT README".split()]
 files.extend((root / "docs").glob("*.md"))
+review = root / "docs/ui-review.md"
+if not review.is_file():
+    errors.append("Missing UI review instructions")
+for role in ("orchestrator", "dev-agent", "implement-feature", "review-change", "release"):
+    skill = root / "skills" / role / "SKILL.md"
+    if skill.is_file() and "docs/ui-review.md" not in skill.read_text():
+        errors.append(f"Missing UI review routing in {role}")
 required = set("orchestrator planning-queue dev-agent implement-feature design-ui review-change improve-skill release".split())
 for name in sorted(required | {p.parent.name for p in (root / "skills").glob("*/SKILL.md")}):
     path = root / "skills" / name / "SKILL.md"

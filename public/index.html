@@ -15,8 +15,7 @@
 <canvas id="wave" width="1" height="1" aria-hidden="true"></canvas>
 <header>
   <strong><svg viewBox="0 0 30 28" aria-hidden="true"><path d="M2 11v6m6-12v18m7-21v24m7-19v14m6-10v6" stroke-width="3"/></svg>Unheard</strong>
-  <button id="theme" aria-label="Switch to dark mode"></button>
-  <button id="gear" hidden data-icon="gear" aria-label="Settings" aria-haspopup="dialog"></button>
+  <button id="gear" hidden data-icon="gear" aria-label="Settings"></button>
 </header>
 <main id="gate">
   <div class="welcome">
@@ -59,44 +58,17 @@
       <span id="playerAlert" role="alert"></span>
     </section>
     <section id="desk" aria-label="Song request">
-      <form id="request">
-        <div class="composer">
-          <div class="row" id="tuning" hidden><span id="nowMood"></span><button type="button" id="stopRadio">Stop</button></div>
-          <div class="row">
-            <textarea id="prompt" disabled maxlength="500" rows="1" aria-label="What are you in the mood for?" placeholder="What are you in the mood for?"></textarea>
-            <button type="button" id="dictatePrompt" data-icon="mic"></button>
-            <button type="button" id="startRadio" class="primary">Play</button>
-          </div>
-          <div id="voicePrompt"></div>
-          <p id="traits"></p>
+      <div class="row" id="tuning" hidden><span id="nowMood"></span><button id="stopRadio">Stop</button></div>
+      <div class="composer">
+        <div class="row">
+          <textarea id="prompt" disabled maxlength="500" rows="1" aria-label="Radio mood" placeholder="Your mood…"></textarea>
+          <button id="dictatePrompt" data-icon="mic"></button>
+          <button id="startRadio" class="primary">Start radio</button>
         </div>
-        <div class="row" id="cueRow"><p id="cue">New songs use credits</p><button type="button" id="createToggle" aria-expanded="false" aria-controls="create">Create song</button></div>
-        <div id="create" hidden>
-          <div class="row">
-            <button type="button" id="build" aria-haspopup="dialog">Build</button>
-            <button type="button" id="suggest" aria-label="Suggest ideas" data-icon="spark" hidden></button>
-          </div>
-          <div class="row" id="custom" hidden>
-            <label for="seconds">Seconds (3–600)</label>
-            <input id="seconds" type="number" inputmode="numeric" disabled min="3" max="600" value="30" required>
-          </div>
-          <div class="row">
-            <select id="duration" aria-label="Duration">
-              <option value="dynamic" selected>Dynamic 1:30–4:00</option>
-              <option value="15">15 sec</option>
-              <option value="30">30 sec</option>
-              <option value="60">1 min</option>
-              <option value="120">2 min</option>
-              <option value="180">3 min</option>
-              <option value="240">4 min</option>
-              <option value="300">5 min</option>
-              <option value="600">10 min</option>
-              <option value="custom">Custom</option>
-            </select>
-            <button class="primary" id="add" disabled>Generate</button>
-          </div>
-        </div>
-        <div class="row balance"><span id="progress" role="status"></span><span id="radioStatus" role="status"></span></div>
+        <div id="voicePrompt"></div>
+      </div>
+      <div class="row" id="cueRow"><p id="cue">New songs use credits</p><button id="createToggle" aria-haspopup="dialog"><span data-icon="plus"></span>Create song</button></div>
+        <div class="row balance"><span id="progress" role="status"></span><span id="radioStatus" role="status"></span><button type="button" id="checkRadio" hidden>Check status</button></div>
         <p id="noAI" class="warning" hidden>Refinement unavailable. Your original will be used.</p>
         <p class="warning" id="fallback" role="status"></p>
         <div id="job" hidden>
@@ -104,7 +76,6 @@
           <button type="button" id="checkJob" hidden>Check status</button>
           <button type="button" id="restoreRequest" hidden>Swap with failed request</button>
         </div>
-      </form>
       <p id="notice" role="alert"></p>
       <button id="resume" hidden>Resume generation</button>
     </section>
@@ -117,8 +88,24 @@
     </section>
     <p id="queueStatus" role="status"></p>
   </div>
+  <div class="row" id="pageHeading" hidden><button id="back" data-icon="back" aria-label="Back"></button><h1></h1></div>
+  <section id="settings" class="pane" hidden tabindex="-1" aria-label="Settings">
+    <h2>Music</h2>
+    <button id="libraryTab"><span data-icon="library"></span>Library<span data-icon="right"></span></button>
+    <label><span data-icon="listen"></span>Saved songs only<input id="savedOnly" type="checkbox" role="switch"></label>
+    <div><span data-icon="coins"></span>Credits<span id="credits"></span></div>
+    <h2>App</h2>
+    <button id="theme" aria-haspopup="dialog"><span id="themeIcon"></span>Theme<span id="themeValue"></span><span data-icon="right"></span></button>
+    <button id="install" hidden><span data-icon="download"></span>Install Unheard</button>
+    <button id="diagnostics"><span data-icon="pulse"></span>Playback log<span data-icon="right"></span></button>
+    <button id="access" hidden><span data-icon="exit"></span>Sign out</button>
+  </section>
+  <section id="tracePanel" class="pane" hidden tabindex="-1" aria-label="Playback log">
+    <p>Only on this screen. Clears on sign-out or reload.</p>
+    <button id="traceToggle" class="primary">Start log</button>
+    <pre id="traceOutput" tabindex="0"></pre>
+  </section>
   <section id="library" class="pane" tabindex="-1" hidden aria-label="Library">
-    <div class="row"><button id="listenTab">‹ Radio</button><h2>Library</h2></div>
     <div class="row" id="tools">
       <div class="search row">
         <span data-icon="search"></span>
@@ -141,39 +128,32 @@
     </div>
   </footer>
 </main>
-<dialog id="settings" aria-labelledby="settingsTitle">
-  <div class="row"><h2 id="settingsTitle">Settings</h2><button id="settingsClose" data-icon="close" aria-label="Close" autofocus></button></div>
-  <button id="install" hidden>Install Unheard</button>
-  <button id="libraryTab"><span data-icon="library"></span>Library</button>
-  <label class="remember"><input type="checkbox" id="savedOnly">Saved songs only</label>
-  <details id="tracePanel">
-    <summary>Playback log</summary>
-    <p>Only on this screen. Clears on sign-out or reload.</p>
-    <button id="traceToggle">Start log</button>
-    <pre id="traceOutput" tabindex="0"></pre>
-  </details>
-  <div class="row"><span id="credits" hidden></span><button id="access" hidden><span data-icon="exit"></span>Sign out</button></div>
-</dialog>
 <dialog id="signOut" aria-labelledby="signOutHeading">
   <h2 id="signOutHeading">Sign out?</h2>
   <div class="row"><button id="cancelSignOut" autofocus>Cancel</button><button class="primary" id="confirmSignOut">Sign out</button></div>
 </dialog>
-<dialog id="sheet" aria-labelledby="sheetHeading">
-  <div id="grip"><button id="close" aria-label="Close" data-icon="close" autofocus></button></div>
+<dialog id="sheet" aria-labelledby="sheetTitle">
+  <div id="grip"><h2 id="sheetTitle"></h2><button id="close" aria-label="Close" data-icon="close" autofocus></button></div>
   <div id="sheetBody">
+    <div id="themeBody" hidden>
+      <button value="system"><span data-icon="system"></span>System</button>
+      <button value="light"><span data-icon="sun"></span>Light</button>
+      <button value="dark"><span data-icon="moon"></span>Dark</button>
+    </div>
     <div id="buildBody" hidden>
-      <h2 id="buildHeading">Build a song</h2>
-      <div class="row"><textarea id="description" aria-label="Optional description" placeholder="Describe it (optional)" rows="2" maxlength="500"></textarea><button id="dictateDescription" data-icon="mic"></button></div>
+      <div class="writing">
+        <textarea id="description" aria-label="Song description" placeholder="Describe your song…" rows="3" maxlength="500"></textarea>
+        <div class="row"><button id="undoIdea" hidden>Undo</button><button id="dictateDescription" data-icon="mic"></button><button id="suggest" aria-label="Suggest ideas" data-icon="spark" hidden></button></div>
+      </div>
       <div id="voiceDescription"></div>
       <div class="row" id="photoRow">
         <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" hidden>
-        <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
-        <button id="camera" data-icon="camera" aria-label="Take a photo"></button>
         <img id="preview" alt="Selected photo" hidden>
-        <button id="attach">Add photo</button>
+        <button id="attach"><span data-icon="camera"></span><span>Add photo</span></button>
         <button id="removePhoto" hidden>Remove</button>
       </div>
       <p id="photoStatus" role="status"></p>
+      <details id="soundChoices"><summary>Sound <span id="readback"></span></summary>
       <div id="options"></div>
       <div id="flavor">
         <label>Style<input id="style" maxlength="50" placeholder="Pop, jazz…" list="styles" autocomplete="off"></label>
@@ -181,19 +161,39 @@
         <datalist id="styles"><option>Pop</option><option>Jazz</option><option>Rock</option><option>Hip-hop</option></datalist>
         <datalist id="moods"><option>Dreamy</option><option>Happy</option><option>Dark</option><option>Hopeful</option></datalist>
       </div>
+      <button id="resetChoices">Reset sound</button>
+      </details>
     </div>
     <div id="filterBody" hidden>
-      <h2 id="filterHeading">Filters</h2>
-      <label class="remember"><input id="favorites" type="checkbox">Favorites only</label>
+      <label class="remember">Favorites only<input id="favorites" type="checkbox" role="switch"></label>
       <label>Genre<select id="genre"></select></label>
       <label>Mood<select id="mood"></select></label>
-      <button class="primary" id="done">Done</button>
+      <div class="row"><button id="clearFilters">Reset</button><button class="primary" id="done">Done</button></div>
     </div>
     <div id="songBody"></div>
   </div>
   <div id="buildActions" hidden>
-    <p id="readback" role="status"></p>
-    <div class="row"><button id="resetChoices">Reset</button><button id="cancelBuild">Cancel</button><button id="applyBuild" class="primary">Apply</button></div>
+    <p id="buildError" role="alert"></p>
+    <p>Generation uses credits</p>
+          <div class="row" id="custom" hidden>
+            <label for="seconds">Seconds (3–600)</label>
+            <input id="seconds" type="number" inputmode="numeric" disabled min="3" max="600" value="30" required>
+          </div>
+          <div class="row">
+            <select id="duration" aria-label="Duration">
+              <option value="dynamic" selected>Dynamic 1:30–4:00</option>
+              <option value="15">15 sec</option>
+              <option value="30">30 sec</option>
+              <option value="60">1 min</option>
+              <option value="120">2 min</option>
+              <option value="180">3 min</option>
+              <option value="240">4 min</option>
+              <option value="300">5 min</option>
+              <option value="600">10 min</option>
+              <option value="custom">Custom</option>
+            </select>
+            <button type="button" class="primary" id="add" disabled>Generate</button>
+          </div>
   </div>
 </dialog>
 <script type="module" src="/app.js"></script>

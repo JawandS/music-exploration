@@ -11,35 +11,32 @@ export function describe(choices={}) {
     voice && capital(voice),style,mood].filter(Boolean).join(' · ')
 }
 
-export function builder(views) {
+export function builder() {
   const $ = id => document.getElementById(id)
   const fields = {style:$('style'), mood:$('moodText')}
-  let applied, editing
-  let appliedPhoto, selected, version=0
+  let editing={}, selected, version=0
   function showPhoto(photo) {
     selected=photo
-    $('camera').hidden=Boolean(photo) || !('capture' in $('cameraInput'))
     $('preview').hidden=$('removePhoto').hidden=!photo
-    $('attach').textContent=photo ? 'Replace photo' : 'Add photo'
+    $('attach').lastElementChild.textContent=photo ? 'Replace photo' : 'Add photo'
     if (photo) $('preview').src=photo
     else $('preview').removeAttribute('src')
-    $('photoStatus').textContent=photo ? 'OpenAI interprets the photo when you generate.' : ''
-    $('applyBuild').disabled=false
+    $('photoStatus').textContent=photo ? 'OpenAI uses this photo for the music. It becomes your private cover.' : ''
+    $('add').removeAttribute('data-preparing')
   }
-  $('camera').onclick=()=>$('cameraInput').click()
   $('attach').onclick=()=>$('photoInput').click()
   $('removePhoto').onclick=()=>{ version++; showPhoto() }
   $('sheet').addEventListener('dismissbuild',()=>{
     version++
-    showPhoto()
+    showPhoto(selected)
     $('photoInput').value=''
   })
-  $('cameraInput').onchange=$('photoInput').onchange=async event=>{
+  $('photoInput').onchange=async event=>{
     const file=event.target.files[0]
     event.target.value=''
     if (!file) return
     const ticket=++version
-    $('applyBuild').disabled=true
+    $('add').dataset.preparing='true'
     $('photoStatus').textContent='Preparing photo…'
     try {
       if (file.size>12*1024*1024 || !['image/jpeg','image/png','image/webp'].includes(file.type)) throw Error()
@@ -61,22 +58,14 @@ export function builder(views) {
     } catch {
       if (ticket!==version) return
       $('photoStatus').textContent='Photo unchanged. Choose a JPG, PNG or WebP up to 12 MB.'
-      $('applyBuild').disabled=false
+      $('add').removeAttribute('data-preparing')
     }
-  }
-  function set(value,photo) {
-    appliedPhoto=photo
-    applied = value
-    $('prompt').required = !value && !photo
-    $('traits').textContent = [photo && 'Photo',describe(value)].filter(Boolean).join(' · ')
-    $('build').textContent = value || photo ? 'Edit' : 'Build'
-    $('build').setAttribute('aria-label',value || photo ? 'Edit song choices' : 'Build a song')
   }
   function update() {
     for (const button of $('options').querySelectorAll('button')) {
       button.setAttribute('aria-pressed',editing[button.name]===button.value)
     }
-    $('readback').textContent = describe(editing) || 'Choose any combination'
+    $('readback').textContent = describe(editing)
   }
   function load(choices) {
     editing = {...choices}
@@ -109,24 +98,16 @@ export function builder(views) {
       update()
     }
   }
-  $('build').onclick = () => {
-    $('description').value = $('prompt').value
-    showPhoto(appliedPhoto)
-    load(applied)
-    views.open(null,true)
+  $('resetChoices').onclick=()=>load()
+  return {
+    get:()=>Object.keys(editing).length ? {...editing} : undefined,
+    photo:()=>selected,
+    set(choices,photo){ version++; load(choices); showPhoto(photo) },
+    reset(){
+      this.set()
+      $('description').value=''
+      $('soundChoices').open=false
+      $('buildError').textContent=''
+    }
   }
-  $('resetChoices').onclick = () => load()
-  $('cancelBuild').onclick = () => views.close()
-  $('applyBuild').onclick = () => {
-    $('prompt').value = $('description').value
-    set(Object.keys(editing).length ? editing : undefined,selected)
-    views.close()
-    $('prompt').oninput()
-    document.querySelector('.composer').scrollIntoView({block:'nearest'})
-  }
-  return {get:()=>applied,photo:()=>appliedPhoto,set,reset(){
-    set()
-    load()
-    $('description').value=''
-  }}
 }
