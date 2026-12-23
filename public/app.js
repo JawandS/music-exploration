@@ -196,7 +196,7 @@ function render() {
   showVotes($('#vote'),active)
   sharing($('#visibility'),active)
   $('#vote').inert=$('#visibility').inert=Boolean(active?.streaming)
-  if (sessionId) art.update(active,queue)
+  if (sessionId) art.update(active)
   updateMedia()
   $('#count').textContent = queue.length || ''
   const blocked = !sessionId || checking || Boolean(pausedJob) || $('#suggest').hasAttribute('aria-busy')
@@ -333,7 +333,9 @@ function dispose(track) {
   if (track?.pending && !track.streaming) notice('Already submitted. Credits may still apply.')
 }
 
+let retryTrack
 function playbackFailure() {
+  retryTrack=active
   mix.remove(active?.id)
   if (!active) return
   $('#playerAlert').textContent = audio.error ? 'Audio unavailable. Try Play again or skip this song.' : 'Tap Play to listen, or skip this song.'
@@ -343,6 +345,7 @@ function playbackFailure() {
 async function play(source='tap') {
   const track = active
   if (!track?.ready) return
+  retryTrack=null
   if (audio.error) audio.load()
   try { await trace.start(source) }
   catch (error) {
@@ -374,6 +377,7 @@ function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false,
   audio.load()
   dispose(active)
   mediaCover=null
+  retryTrack=null
   active = next
   if (next && ['library','previous','queue'].includes(source)) mix.accept(next.id)
   const queued=next && ['ended','advance','skip'].includes(source)
@@ -732,6 +736,7 @@ function updateMedia() {
 }
 function syncMedia() {
   controls()
+  if (!$('#picker').hidden) syncPicker()
   if (!media) return
   media.playbackState = !sessionId || !active?.ready ? 'none' : playing() ? 'playing' : 'paused'
   if (media.playbackState==='none') media.setPositionState?.()
@@ -1376,6 +1381,19 @@ function syncPicker() {
     const chosen=picked.get(row)
     const added=chosen && queue.includes(chosen.track)
     const present=queue.some(track=>track.id===row.dataset.id && !track.auto)
+    const current=active?.id===row.dataset.id
+    const retry=current && retryTrack===active
+    const detail=row.querySelector('small')
+    if (current) {
+      const label=retry ? 'Retry' : playing() ? (started?'Playing':'Starting…') : 'Paused'
+      detail.textContent=label
+      button.disabled=!retry
+      button.removeAttribute('aria-pressed')
+      button.setAttribute('aria-label',label+' · '+row.querySelector('b').textContent)
+      icon(button,retry?'play':playing()?'pulse':'pause')
+      continue
+    }
+    detail.textContent=row.dataset.duration
     button.disabled=present && !added
     button.setAttribute('aria-pressed',String(present))
     button.setAttribute('aria-label',(added?'Undo add':present?'Already queued':'Add')+' · '+row.querySelector('b').textContent)
@@ -1400,12 +1418,20 @@ function fillPicker() {
   for (const song of recent) {
     const row=element('li','','track')
     row.dataset.id=song.id
+    row.dataset.duration=timeText(song.seconds)
     row.rank=ids.get(song.id) ?? ids.size+pickList.children.length
     const info=element('span','','trackInfo')
     info.append(element('b',shortTitle(song)),element('small',timeText(song.seconds)))
     const button=element('button','')
     row.append(thumbnail(song),info,button)
     button.onclick=()=>{
+      if (active?.id===song.id) {
+        if (retryTrack===active) {
+          play()
+          syncPicker()
+        }
+        return
+      }
       const saved=picked.get(row)
       if (saved && queue.includes(saved.track)) {
         queue.splice(queue.indexOf(saved.track),1)
@@ -1421,6 +1447,7 @@ function fillPicker() {
         picked.set(row,{track,position,auto:queue[position]})
         mix.accept(song.id)
         enqueueManual(queue,track)
+        if (queue[0]===track && !generating && !pausedJob) return playFrontOrRender()
       }
       render()
     }

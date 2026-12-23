@@ -61,7 +61,7 @@ For a manual check before spending music credits, an unlocked owner can POST the
 
 ## Artwork and background audio
 
-The sleeve shows the selected song. Media controls use its artwork or the station icon for photo songs. Switching tracks or clearing playback removes its art. A separate offline decoder estimates energy in 40 ms windows from an authenticated audio read of up to 12 MB. The full Listen background follows measured energy, low frequencies and transients at native playback time. During playback, artwork dissolves into a queued cover and back each minute. The 2D canvas draws waves only when analysis detects sound. Artwork remains visible during silence or unavailable analysis. Missing or delayed covers use a stable locally drawn landscape per recording. The server checks orphaned generated JPEGs on read and distinguishes pending, failed, absent and ready art. No automatic paid retries. Pause, reduced motion, hidden tabs and secondary pages suspend drawing. Previous uses the last 50 started tracks in memory in this unlocked tab. Going back moves the displaced song to the front of Up next. Lock or loss of session clears this history. Playback does not depend on analysis.
+The sleeve shows the selected song. Media controls use its artwork or the station icon for photo songs. Switching tracks or clearing playback removes its art. A separate offline decoder estimates energy in 40 ms windows from an authenticated audio read of up to 12 MB. The full Listen background follows measured energy, low frequencies and transients at native playback time. The background uses only the selected track’s sleeve and palette. Pausing retains a still frame. The 2D canvas draws waves only when analysis detects sound. Artwork remains visible during silence or unavailable analysis. Missing or delayed covers use a stable locally drawn landscape per recording. The server checks orphaned generated JPEGs on read and distinguishes pending, failed, absent and ready art. No automatic paid retries. Pause, reduced motion, hidden tabs and secondary pages suspend drawing. Previous uses the last 50 started tracks in memory in this unlocked tab. Going back moves the displaced song to the front of Up next. Lock or loss of session clears this history. Playback does not depend on analysis.
 
 Search and filters run locally on the unlocked library. The station suggests genres and moods from explicit terms in descriptions. Select Favorites only in Filters for songs rated thumbs up. Tap the title or three dots for queue, ratings and sharing. Details reveals date, cost, original text and the expanded prompt together. Legacy private tags stay on disk but do not influence discovery. Lock clears search and loaded songs from the page.
 
@@ -127,7 +127,7 @@ The ideas journey checks one structured suggestion, editable sound controls, rer
 
 Settings → Music → Sound match opens the latest private set. Starting a set explicitly commissions four 15-second music requests, one at a time. The displayed estimate uses 825 credits per minute. Only returned provider costs are confirmed. Stop prevents the next submission. The first complete pair can play while later clips finish. Check set reads state without repeating the request. A restart cannot retry an uncertain charge. A new set replaces the previous set in the private `.match` directory. Quiz audio never belongs to the Library, sharing routes, or ordinary listening history. Undo and reset affect learned signals. Reset keeps recordings and the current set.
 
-Up next → Add to queue opens saved songs. Recommended uses local ranking, Recent uses creation date. An added song stays checked until undone or played. Adding leaves an idle player idle and promotes an automatic suggestion to a manual position. Shared song pages use the same offline audio analysis and native playback as the main player, with only the public artwork.
+Up next → Add to queue opens saved songs. Recommended uses local ranking, Recent uses creation date. An added song stays checked until undone or played. The first manual add starts that song on an empty idle player. The picker stays open. A failed start offers Retry in the same row. Further adds promote automatic suggestions to manual positions and preserve paused playback. Shared song pages use the same offline audio analysis and native playback as the main player, with only the public artwork.
 
 Run the following with the same Playwright environment and synthetic data. Never commission a set or cast live votes to verify a release.
 
@@ -136,4 +136,5 @@ node scripts/sound-match.mjs
 node scripts/queued.mjs
 node scripts/shared.mjs
 node scripts/picker.mjs
+node scripts/first-add.mjs
 ```

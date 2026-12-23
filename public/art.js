@@ -141,14 +141,6 @@ function ribbons(ctx,w,h,hues,dark,energy,bass,hit,phase) {
   }
 }
 
-// Visit one queued sleeve per minute, spending half that minute back home.
-export function cycle(time,ids) {
-  const slot=Math.floor(time/60)
-  const t=time-slot*60
-  const x=Math.max(0,Math.min(1,(Math.min(t,84-t)-24)/6))
-  return {id:ids[slot%ids.length],amount:ids.length ? x*x*(3-2*x) : 0}
-}
-
 function texture(image) {
   const scale=Math.min(1,768/Math.max(image.naturalWidth,image.naturalHeight))
   const copy=document.createElement('canvas')
@@ -165,7 +157,7 @@ export function playerArt(audio,decoded,sharedImage) {
   const listen=document.querySelector(sharedImage ? '.shared main' : '#listen')
   const motion=matchMedia('(prefers-reduced-motion: reduce)')
   let track, streaming, cover, request, levels, animation, pending
-  let current, preview, next, ids=[]
+  let current
   let stalled=true, decoding=false, unavailable=false, last=0, slow=0, quality=1
   const enabled=()=>track && !listen.hidden && !document.hidden && !motion.matches
   const moving=()=>!stalled && !audio.paused && !audio.ended && !audio.seeking
@@ -177,22 +169,10 @@ export function playerArt(audio,decoded,sharedImage) {
     canvas.removeAttribute('data-active')
   }
 
-  function select(id) {
-    if (preview?.id===id) return
-    next=preview=null
-    if (!id) return
-    const image=new Image()
-    preview={id,image}
-    loadCover(image,id,()=>preview?.image===image,()=>{
-      next=texture(image)
-      preview.at=audio.currentTime
-    },()=>{ preview.failed=true })
-  }
-
   function draw(now) {
     animation=undefined
-    if (!enabled() || !moving()) return stop()
-    if (last && now-last<32) return start()
+    if (!enabled() || (!moving() && (sharedImage || !current))) return stop()
+    if (moving() && last && now-last<32) return start()
     if (last && quality===1) {
       slow=Math.max(0,slow+(now-last>56 ? 1 : -1))
       if (slow>8) quality=.68
@@ -208,9 +188,6 @@ export function playerArt(audio,decoded,sharedImage) {
     }
     const energy=sample(levels?.energy),bass=sample(levels?.swell)
     const hit=sample(levels?.attack),travel=sample(levels?.travel)
-    const cycleNow=cycle(time,ids)
-    select(cycleNow.id)
-    const amount=next ? cycleNow.amount*Math.min(1,Math.abs(time-preview.at)/5) : 0
     const w=canvas.clientWidth,h=canvas.clientHeight
     if (!w || !h) return stop()
     const scale=Math.min(devicePixelRatio,1.25,Math.sqrt(640000/(w*h)))*quality
@@ -225,28 +202,19 @@ export function playerArt(audio,decoded,sharedImage) {
     ctx.globalAlpha=1
     ctx.fillStyle=dark ? '#191a21' : '#fbf8ef'
     ctx.fillRect(0,0,width,height)
-    for (const [item,alpha] of [[current,.66],[next,.79*amount]]) {
-      if (!item || !alpha) continue
-      const w=Math.max(width,height*item.ratio),h=w/item.ratio
-      ctx.globalAlpha=alpha
-      ctx.drawImage(item.image,(width-w)/2,(height-h)/2,w,h)
+    if (current) {
+      const w=Math.max(width,height*current.ratio),h=w/current.ratio
+      ctx.globalAlpha=.66
+      ctx.drawImage(current.image,(width-w)/2,(height-h)/2,w,h)
     }
-    if (energy>.001) {
-      let hues=current?.hues
-      if (amount && next.hues) {
-        const from=hues || next.hues, to=next.hues
-        hues=Array.from({length:3},(_,i)=>{
-          const start=from[i%from.length]
-          return start+((to[i%to.length]-start+540)%360-180)*amount
-        })
-      }
-      ribbons(ctx,width,height,hues,dark,energy,bass,hit,travel)
-    }
+    // A stationary player keeps one frame of this sleeve without an animation loop.
+    if (!moving()) return
+    if (energy>.001) ribbons(ctx,width,height,current?.hues,dark,energy,bass,hit,travel)
     start()
   }
 
   function start() {
-    if (enabled() && moving() && animation===undefined) animation=requestAnimationFrame(draw)
+    if (enabled() && (moving() || (!sharedImage && current)) && animation===undefined) animation=requestAnimationFrame(draw)
   }
 
   async function analyze() {
@@ -290,15 +258,14 @@ export function playerArt(audio,decoded,sharedImage) {
     request=null
     stop()
     canvas.width=canvas.height=1
-    track=cover=levels=pending=current=next=preview=null
-    ids=[]
+    track=cover=levels=pending=current=null
     unavailable=false
     stalled=true
     frame.replaceChildren()
     frame.hidden=true
   }
 
-  function update(song,queue=[]) {
+  function update(song) {
     if (song?.id !== track) {
       clear()
       track=song?.id
@@ -306,8 +273,6 @@ export function playerArt(audio,decoded,sharedImage) {
     const saved=streaming && !song?.streaming
     streaming=song?.streaming
     if (saved) analyze()
-    ids=queue.filter(item=>item.ready && item.cover && item.id!==track).map(item=>item.id)
-    if (preview && !ids.includes(preview.id)) select()
     if (!track || document.hidden) return
     if (!frame.firstChild) {
       const local=new Image()
@@ -317,7 +282,7 @@ export function playerArt(audio,decoded,sharedImage) {
       frame.replaceChildren(local)
       frame.hidden=false
       local.decode().then(()=>{
-        if (frame.firstChild===local) current=texture(local)
+        if (frame.firstChild===local) { current=texture(local); start() }
       }).catch(()=>{})
     }
     if (!song.cover || cover) return
@@ -328,12 +293,12 @@ export function playerArt(audio,decoded,sharedImage) {
     loadCover(image,track,()=>image===cover,()=>{
       frame.replaceChildren(image)
       current=texture(image)
+      start()
       decoded(track,image.src)
     },()=>{ image.failed=true })
   }
 
   function resume() {
-    if (preview?.failed) select()
     if (cover?.failed) cover=null
     stalled=audio.readyState<3
     analyze()

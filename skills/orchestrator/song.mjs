@@ -46,7 +46,7 @@ export async function ownerAPI(password) {
     requireValue(status===200 && data.session===login.data.session,'Session check failed')
     return {configured:data.configured,refinement:data.openai}
   }
-  async function generate({requestId,prompt='',seconds='dynamic',choices,slot=period(),public:visibility}) {
+  async function generate({requestId,prompt='',seconds='dynamic',choices,slot=period(),public:visibility,requiredCues=[]}) {
     requireValue(validId(requestId),'Provide a stable request UUID')
     requireValue(typeof prompt==='string' && prompt.trim().length<=500,'Invalid prompt')
     const sound=readChoices(choices,prompt)
@@ -54,14 +54,22 @@ export async function ownerAPI(password) {
     requireValue(seconds==='dynamic'||(Number.isInteger(seconds)&&seconds>=3&&seconds<=600),'Invalid duration')
     requireValue(['morning','afternoon','evening','night'].includes(slot),'Invalid time period')
     requireValue(visibility===undefined || typeof visibility==='boolean','Invalid visibility')
+    const normalize=value=>value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+    requireValue(Array.isArray(requiredCues) && requiredCues.every(group=>
+      Array.isArray(group) && group.length && group.every(term=>typeof term==='string' && normalize(term))),
+      'Invalid cue groups')
     const prior=await status(requestId)
     if (prior.state!=='unknown' || prior.status!==409) return prior
     const input={prompt:prompt.trim(),seconds,choices:sound,slot,public:visibility}
     const plan=await call('/refine',input)
     const {token,brief,seconds:resolvedSeconds,durationFallback}=plan.data
-    requireValue(plan.status===200 && token && brief && !durationFallback &&
+    requireValue(plan.status===200 && token && typeof brief==='string' && brief.trim() && !durationFallback &&
       Number.isInteger(resolvedSeconds) && (seconds==='dynamic'?resolvedSeconds>=90 && resolvedSeconds<=240:seconds===resolvedSeconds),
       'Refinement failed. No music submitted.')
+    const direction=' '+normalize(brief.split(/^\s*lyrics\s*:/im,1)[0])+' '
+    requiredCues.forEach((group,index)=>requireValue(
+      group.some(term=>direction.includes(' '+normalize(term)+' ')),
+      'Missing cue group '+(index+1)+'. No music submitted.'))
     // Server binds preview to this session and exact inputs, and reserves the UUID on disk.
     try {
       return summary(requestId,await call('/song',{...input,requestId,preview:token,resolvedSeconds}))

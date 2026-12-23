@@ -1,0 +1,27 @@
+---
+name: music-generation
+description: Translate listener feedback into a brief, review an ElevenLabs integration or evaluate an authorized recording.
+---
+## Choose the next experiment
+
+- Before a take, read the latest private listener notes and active profile in the shared checkout under `private/earlab/` when available. Update the notes after feedback with the track, accepted traits, fatigue point and one open question. Distinguish repeat favorites from occasional variety. A saved brief describes intent. Only listening establishes what came through. Never infer a vote, genre ban or permanent preference from one reaction.
+- Pick one question. Hold the strongest accepted traits steady and vary one factor where practical. A favorite voice can inform delivery without importing its beat. Keep personal examples out of Git and public metadata.
+- Honor explicit controls and exclusions first. Fill gaps with a coherent pulse, sound palette and hook. Set beat impact independently of vocal force. Specify register, cadence, processing and placement separately. A liked effect can be an accent. Avoid applying it at maximum strength to every lead. Distinguish wordless texture from full verses. For fatigue, name what stays recognizable and which backing part changes by the next return. Preserve intentional loops. Avoid generic adjective stacks, artist names and borrowed lyrics.
+
+## Check the provider boundary
+
+Read the [prompt guide](https://elevenlabs.io/docs/overview/capabilities/music/best-practices), [stream contract](https://elevenlabs.io/docs/api-reference/music/stream) and [plans guide](https://elevenlabs.io/docs/eleven-api/guides/how-to/music/composition-plans) when changing the integration. Check installed SDK support and inspect the serialized request with synthetic inputs.
+
+Use text for fast iteration. For timing or repeated arrangement misses, evaluate a composition plan with distinct section durations, words and local style changes. Verify model compatibility, total duration, limits, exclusions and transitions offline. Send only one representation. Never silently switch modes or retry a paid call. A timed section can land on cue yet repeat the same backing. Compare returns by ear. Measure latency to audible playback and preserve quality, recovery and billing.
+
+## Verify one handoff
+
+Use standing authorization for useful local and live listening experiments without repeated approval. Separate private comparisons from the one recommended song. Keep lyrics, model, length and format fixed where possible. Compare the same time points and actual hook returns. Record changes in voice or groove that complicate attribution. Stop once the question is answered. Explicit spend limits or pauses override this.
+
+- For chat follow the [owner client](../orchestrator/SKILL.md). Where a term must survive refinement, set private input `requiredCues` to groups of acceptable phrases, e.g. `[["double time","rapid verse"],["sub bass","808"]]`. Each group needs a match outside lyrics. This lexical check cannot judge negation, meaning or audio. A miss stops before music but refinement can cost money. Do not weaken a failed check just to submit.
+- For implementation test dropped cues, exact lyrics, an instrumental, a backing-only exclusion and a lost response with fixtures. Keep automated tests offline.
+## Review a saved take
+
+Run `node skills/music-generation/review.mjs PUBLIC_UUID EXPECTED_SECONDS` from the shared checkout, or substitute a local MP3 path for a private experiment. The [review script](review.mjs) needs ffmpeg and ffprobe. It checks guest page and byte ranges for public IDs, decodes the recording, checks duration and returns format plus sample offsets in an ignored private folder. It never submits or publishes music. Keep the request UUID for separate status and cost reconciliation. A failed review only warrants a read retry.
+
+Listen to the WAV excerpts at the returned offsets, then check any missed transitions in the full recording. Separate sampled impressions from decode success. Compare vocal force, groove and fatigue. Report one recommendation, verified link, available costs and one useful listening question. Run `node --test skills/music-generation/review.test.mjs skills/orchestrator/song.test.mjs` after tooling changes.
