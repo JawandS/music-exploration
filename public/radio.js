@@ -6,6 +6,7 @@ const $=id=>document.getElementById(id)
 const status=text=>{
   $('radioStatus').textContent=text
   $('checkRadio').hidden=true
+  $('resumeRadio').hidden=true
 }
 
 // A run belongs to one explicit Play or steering gesture. Every async result
@@ -19,8 +20,13 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
 
   function retire(s) {
     if (!s?.id) return
-    command(s,'stop').catch(()=>{})
+    // Revocation is safe to repeat for the old radio ID. Never repeat /song.
+    const previous={id:s.id}
+    command(previous,'stop').catch(error=>{
+      if (!error.status || error.gateway) command(previous,'stop').catch(()=>{})
+    })
     s.id=null
+    s.starting=false
   }
 
   function action(label) {
@@ -52,7 +58,7 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
       const item=queue[i]
       if (item.auto && (item.id===current()?.id || item.rating==='dislike')) queue.splice(i,1)
     }
-    if (s.turn || queue.length) return
+    if (s.turn || queue.length || s.recovery) return
     const ranked=rank(s)
     const next=ranked.matches.find(song=>!s.id || !ranked.recent.includes(song.id))
     if (next) enqueue(next)
@@ -60,18 +66,34 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
       action('Resume')
       status('No more matches.')
     }
-    else if (!current() && !s.id) status(s.failed ? 'Radio unavailable. Try a different mood.' : 'No saved match. Try another mood.')
+    else if (!current() && !s.id) status('No saved match. Try another mood.')
   }
 
-  function fallback(s) {
-    if (s!==run || !s.id || s.submitted) return
+  // A fresh start is an explicit gesture. A cancelled turn may already have
+  // consumed its planning grant, so never reuse it, even for the same track.
+  function recover(s,error) {
+    if (s!==run || s.recovery || s.submitted || $('savedOnly').checked) return
     retire(s)
     s.turn=null
-    s.failed=true
-    s.intent.original=false
-    status('Radio unavailable. Saved songs only.')
-    refill()
+    s.recovery=true
+    const reason=error?.reason
+    const message={
+      radio_cancelled:'Selection interrupted. No music submitted.',
+      radio_expired:'Selection expired. Check the Library.',
+      busy:'Station busy. Try again shortly.',
+      budget:'No music credits left. Check Settings.',
+      provider:'Music unavailable. Check credits before continuing.',
+      radio_unavailable:'Radio unavailable. Try again shortly.'
+    }[reason]
+    status(message || (error?.status===429 ? 'Request limit reached. Try later.'
+      : error?.status ? 'Radio unavailable. Check the Library.' : 'Connection lost. Reconnect to continue.'))
+    $('resumeRadio').hidden=false
     render()
+  }
+
+  $('resumeRadio').onclick=()=>{
+    if (!run?.recovery || busy() || $('savedOnly').checked || $('startRadio').disabled) return
+    start('',undefined,true,run.seconds)
   }
 
   async function plan(s,sample) {
@@ -86,8 +108,7 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
       const answer=await command(s,'plan',{...s.intent,candidates,recent,turn,playback:sample})
       if (!live() || !answer) return
       if (queue.length || busy() || (sample ? playback()?.id!==sample.id : current() || document.hidden)) {
-        s.turn=null
-        status(current() || queue.length ? '' : 'Update to continue.')
+        recover(s,{reason:'radio_cancelled'})
         return
       }
       if (answer.pick) {
@@ -98,8 +119,8 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
         s.submitted={radioId:s.id,requestId:turn,prompt:answer.prompt,choices,seconds:s.seconds}
         await collect(s,false)
       }
-    } catch {
-      if (live()) fallback(s)
+    } catch (error) {
+      if (live()) recover(s,error)
     }
   }
 
@@ -114,12 +135,13 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
       if (owned() && song) complete(s,song)
     } catch (error) {
       if (!owned()) return
-      if (!error.status) {
-        status('Connection lost.')
+      if (!error.status || error.reason==='status_unknown') {
+        status(error.status ? 'Status unknown. Check the Library.' : 'Connection lost.')
         $('checkRadio').hidden=false
       } else {
         s.submitted=s.turn=null
-        fallback(s)
+        if (!$('savedOnly').checked) recover(s,error)
+        else { status(''); refill(); render() }
       }
     }
   }
@@ -135,17 +157,18 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
     s.turn=s.submitted=null
     status('')
     if (song.rating!=='dislike' && song.id!==current()?.id && !queue.some(item=>item.id===song.id)) enqueue(song)
+    offerRestart(s)
     if (!current() && queue[0]?.ready) advance(queue.shift(),false,autoplay)
     else render()
   }
 
   function start(input,choices,allowPaid,seconds='dynamic') {
     if (!input.trim() && !choices && (run?.turn || run?.starting)) return
-    if (run && current() && !input.trim() && !choices) {
+    if (run && !run.recovery && current() && !input.trim() && !choices) {
       status('Enter a new mood to update radio.')
       return
     }
-    const resume=run && !current() && !input.trim() && !choices
+    const resume=run && (run.recovery || !current()) && !input.trim() && !choices
     const intent=resume ? run.intent : steer(run?.intent,input,choices)
     stop()
     const paid=allowPaid && !$('savedOnly').checked
@@ -164,10 +187,10 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
       s.ready.then(ok=>{
         s.starting=false
         if (!ok || run!==s || !s.id || s.paused) return
-        if (!s.turn) status('')
+        if (!s.turn) status(current() && audio.paused ? 'Press Play to continue.' : '')
         if (initialGap && !current() && !queue.length && !document.hidden && !s.advanced) plan(s)
         else if (sample) progress(true)
-      }).catch(()=>fallback(s))
+      }).catch(error=>{ if (!s.paused) recover(s,error) })
     }
     refill()
     if (!current() && queue[0]?.ready) advance()
@@ -180,13 +203,21 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
     s.paused=true
     s.starting=false
     s.sample=null
+    if (s.turn && !s.submitted) {
+      recover(s,{reason:'radio_cancelled'})
+      return
+    }
     if (!s.submitted) {
-      s.turn=null
       if (!current()) action('Resume')
       status(current() ? '' : 'Tap Resume to continue.')
     }
     const pause=command(s,'pause')
-    s.ready=pause.catch(()=>{ if (!s.submitted) fallback(s) })
+    s.ready=pause
+    pause.catch(error=>{
+      if (s!==run || !s.id) return
+      if (s.submitted) retire(s)
+      else if (s.ready===pause) recover(s,error)
+    })
   }
 
   function progress(begin=false) {
@@ -198,10 +229,10 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
       s.paused=false
       action('Update radio')
       if (!s.submitted) status('')
-      s.ready=s.ready.then(()=>s===run && s.id && command(s,'resume'))
-      s.ready.catch(()=>fallback(s))
+      s.ready=s.ready.then(()=>s===run && s.id && !s.paused && command(s,'resume'))
     }
     if (!begin && !s.sample) return
+    if (begin && !s.sample && !s.turn) status('')
     const changed=s.sample?.id!==sample.id
     if (!changed && sample.position-s.sample.position<3) return
     const elapsed=performance.now()-(s.at || 0)
@@ -214,10 +245,14 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
         return ok
       }
       return command(s,'progress',{playback:sample})
-    }).catch(()=>fallback(s))
+    }).catch(error=>{
+      if (!s.paused && s.sample===sample) recover(s,error)
+      // An obsolete read must not poison a newer progress update in the chain.
+      return {}
+    })
   }
 
-  function change(next) {
+  function change() {
     const s=run
     if (!s?.id) return
     s.advanced=true
@@ -225,10 +260,7 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
     s.planned=null
     // A track transition ends the old playback permission immediately, even
     // if no successor is ready. A submitted recording can still be saved.
-    if (s.turn) {
-      pause()
-      if (!s.submitted) status('')
-    }
+    if (s.turn) pause()
   }
 
   document.addEventListener('visibilitychange',()=>{
@@ -239,6 +271,12 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
     audio.pause()
     render()
   }
+  function offerRestart(s) {
+    if (!s || s.id || s.submitted || $('savedOnly').checked) return
+    s.recovery=true
+    status('Ready to use new songs.')
+    $('resumeRadio').hidden=false
+  }
   try { $('savedOnly').checked=localStorage.getItem('savedOnly')==='true' } catch {}
   function updateCue() {
     $('cue').textContent=$('savedOnly').checked ? 'Saved songs only' : 'New songs use credits'
@@ -248,6 +286,7 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
     updateCue()
     if (run && $('savedOnly').checked) {
       retire(run)
+      run.recovery=false
       if (!run.submitted) {
         run.turn=null
         status('')
@@ -255,7 +294,7 @@ export function radioPlayer({audio,current,queue,catalog,mix,request,compose,ren
       run.intent.original=false
       refill()
       render()
-    }
+    } else offerRestart(run)
   }
   updateCue()
   return {get active(){ return Boolean(run) },get pending(){ return run?.submitted },start,stop,pause,progress,change,refill,hold(){ if (run) run.planned=current()?.id }}

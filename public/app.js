@@ -148,6 +148,7 @@ function render() {
   $('#add').disabled = blocked || full
   $('#createToggle').disabled=full || Boolean(pausedJob)
   $('#startRadio').disabled = blocked || generating || queue.some(item=>!item.ready) || !libraryReady
+  $('#resumeRadio').disabled=$('#startRadio').disabled
   const focus = document.activeElement
   const list = $('ol')
   const focusIndex = [...list.children].findIndex(row=>row.contains(focus))
@@ -341,7 +342,7 @@ function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false,
   audio.removeAttribute('src')
   audio.load()
   dispose(active)
-  radio.change(next)
+  radio.change()
   active = next
   refill()
   $('#playerAlert').textContent = ''
@@ -362,6 +363,7 @@ async function api(path, data, signal = AbortSignal.timeout(20000)) {
     error.refineFailed = details?.refineFailed
     error.durationFallback = details?.durationFallback
     error.status = result.status
+    error.reason = details?.reason
     error.gateway = result.status >= 500 && details?.failed !== true
     throw error
   }

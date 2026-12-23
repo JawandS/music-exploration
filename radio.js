@@ -2,7 +2,7 @@ import { validId } from './library.js'
 import { indexSong } from './public/catalog.js'
 import { conflicts, lyricBlock, readChoices } from './public/choices.js'
 
-const unavailable = () => new Error('Radio inactive')
+const unavailable = reason => Object.assign(new Error('Radio inactive'),{reason})
 const fresh = (at, window) => Date.now() - at < window
 
 // Only station vocabulary and temporary candidate handles reach the planner.
@@ -123,7 +123,8 @@ export function createRadio(store,ai) {
     }
     if (s.paused) throw unavailable()
     if (action==='progress') { observe(s,playback); return {} }
-    if (action!=='plan' || planning || busy || !ai || !authorized()) throw unavailable()
+    if (planning || busy) throw unavailable('busy')
+    if (action!=='plan' || !ai || !authorized()) throw unavailable()
     if (typeof body.mood!=='string' || body.mood.length>500 ||
         [body.candidates,body.recent].some(ids=>ids!==undefined && (!Array.isArray(ids) || !ids.every(validId)))) throw unavailable()
     const choices=readChoices(body.choices,body.mood)
@@ -153,6 +154,9 @@ export function createRadio(store,ai) {
       turn.prompt=lyricBlock(mood) || expanded.length>500 ? mood : expanded
       readChoices(choices,turn.prompt)
       return {prompt:turn.prompt}
+    } catch (error) {
+      if (!live(s,turn)) throw unavailable('radio_cancelled')
+      throw error
     } finally { if (planning===turn) planning=null }
   }
 

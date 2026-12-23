@@ -390,3 +390,6 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
   #sheet { max-height:100dvh }
   #listen:has(#transport[hidden]) #player { display:none }
 }
+#resumeRadio,#checkRadio { min-height:44px; padding-inline:12px; border-radius:24px; background:var(--sage); color:var(--ink) }
+.balance:has(#resumeRadio:not([hidden]),#checkRadio:not([hidden])) { gap:8px; justify-content:start }
+.balance #radioStatus:not(:empty) { flex:1 1 140px }

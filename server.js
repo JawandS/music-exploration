@@ -40,7 +40,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     if (activeJob === requestId) return [202,progress]
     const song = store.get(requestId)
     if (song) return [200,song]
-    return failures.get(requestId) || [409,{error:'Status unknown. Check the library and credits before retrying.'}]
+    return failures.get(requestId) || [409,{reason:'status_unknown',error:'Status unknown. Check the library and credits before retrying.'}]
   }
 
   function failureFlags() {
@@ -65,17 +65,22 @@ export function station(env = process.env, request = fetch, shutdown) {
 
   async function generate({requestId,seconds:mode},prompt,choices,sessionId,plan,permission,photo) {
     const live = () => !shutdown?.aborted && !revoked.has(sessionId) && (!permission || permission())
-    const interrupted = () => failures.set(requestId,[409,{failed:true,error:'Radio stopped. No music submitted.'}])
+    // Only the provider boundary can establish that music was never sent.
+    let stage='permission', submittedAt
+    const interrupted = () => failures.set(requestId,[409,{failed:true,reason:'radio_cancelled',stage,
+      error:'Radio stopped. No music submitted.'}])
     try {
       if (!live()) return interrupted()
       if (permission) {
+        stage='balance'
         const account=await balance(key,request)
         if (!live()) return interrupted()
         if (account && account.used>=account.limit) {
-          failures.set(requestId,[429,{failed:true,error:'No ElevenLabs credits remaining.'}])
+          failures.set(requestId,[429,{failed:true,reason:'budget',stage,error:'No ElevenLabs credits remaining.'}])
           return
         }
       }
+      stage='refinement'
       if (!plan && ai) {
         try { plan = await prepare(prompt,mode,choices,photo) }
         catch {
@@ -92,9 +97,10 @@ export function station(env = process.env, request = fetch, shutdown) {
       const refinedPrompt=plan?.brief ?? null
       progress={requestId,title,seconds,refineFailed:!plan,durationFallback:plan ? plan.durationFallback : mode==='dynamic'}
       const description = refinedPrompt || withDirection(choices,prompt)
-      let submittedAt
+      stage='dispatch'
       const result = await compose(description,seconds,key,(url, options) => {
         if (!live()) throw new Error()
+        stage='music'
         submittedAt = Date.now()
         return request(url,options)
       })
@@ -115,10 +121,11 @@ export function station(env = process.env, request = fetch, shutdown) {
         store.illustrate(requestId,()=>ai.cover(choices && art.length>500 ? direction(choices) : art)).catch(()=>{})
       }
     } catch (error) {
+      if (permission && submittedAt===undefined && !live()) return interrupted()
       const details = error instanceof ProviderError
         ? {error:error.message,code:error.code}
         : {error:'Generation interrupted. Check your credits before trying again.'}
-      failures.set(requestId,[502,{...failureFlags(),...details}])
+      failures.set(requestId,[502,{...failureFlags(),...details,...(permission && {stage,reason:'provider'})}])
     } finally {
       if (failures.size > 100) failures.delete(failures.keys().next().value)
       activeJob = null
@@ -295,7 +302,11 @@ export function station(env = process.env, request = fetch, shutdown) {
       const authorized=()=>!abandoned && !shutdown?.aborted && !revoked.has(id) && expiry>Date.now()
       try {
         return send(200,await radio.command(body,id,authorized,activeJob || suggesting))
-      } catch { return fail(409,'Radio unavailable. Check playback or choose a saved song.') }
+      } catch (error) {
+        return send(409,{reason:error.reason==='radio_cancelled' ? 'radio_cancelled' :
+          error.reason==='busy' ? 'busy' : 'radio_unavailable',stage:body?.action==='plan'?'planning':'playback',
+          error:'Radio unavailable. Check playback or choose a saved song.'})
+      }
     }
     if (req.url === '/share' || req.url === '/rate') {
       const share = req.url === '/share'
@@ -364,14 +375,14 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(422,photo ? photoError : refinementError) }
       finally { suggesting = false }
     }
-    if (activeJob) return activeJob === requestId ? send(202,progress) : fail(409,'Station is composing. Try again later.')
-    if (radio.planning) return fail(409,'Radio is still tuning. Try again later.')
+    if (activeJob) return activeJob === requestId ? send(202,progress) : send(409,{reason:'busy',error:'Station is composing. Try again later.'})
+    if (radio.planning) return send(409,{reason:'busy',error:'Radio is still tuning. Try again later.'})
     let permission
     if (body.radioId!==undefined || radio.owns(requestId)) {
       try {
         const allowed=radio.redeem(id,body,prompt,choices)
         permission=()=>!abandoned && allowed()
-      } catch { return send(409,{failed:true,error:'This radio selection is no longer active.'}) }
+      } catch { return send(409,{failed:true,reason:'radio_expired',stage:'permission',error:'This radio selection is no longer active.'}) }
     }
     let approved = null
     if (body.preview !== undefined) {
@@ -386,7 +397,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     if (jobs.length >= 12) return fail(429, 'Station limit reached. Try again in an hour.')
     try {
       if (!store.reserve(requestId,audioLimit(seconds==='dynamic' ? 240 : seconds))) {
-        return fail(409,'Already submitted. Check the library before retrying.')
+        return send(409,{reason:'status_unknown',error:'Already submitted. Check the library before retrying.'})
       }
     } catch {
       return send(507,{failed:true,error:'Library storage unavailable. Nothing submitted.'})
