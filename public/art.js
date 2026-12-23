@@ -1,4 +1,4 @@
-import {scene} from "./scene.js"
+import { sleeve } from './sleeve.js'
 
 // One 8 kHz offline decode, independent of the native audio graph.
 const steps = 25
@@ -96,7 +96,7 @@ function ribbons(ctx,w,h,hues,dark,energy,bass,hit,phase) {
   const count=Math.min(144,Math.ceil(w/5))
   const span=Math.min(h,w*1.6)
   const speed=phase*.73
-  const strength=Math.min(1,energy*1.6)
+  const strength=Math.min(.74,energy*1.35)
   const color=(n,l)=>'hsl('+tones[n%tones.length]+' 91% '+l+'%)'
   for (let band=0;band<5;band++) {
     const direction=band%2 ? 1 : -1
@@ -160,11 +160,12 @@ function texture(image) {
 
 export function playerArt(audio) {
   const frame=document.querySelector('#art')
-  let canvas=document.querySelector('#wave')
+  const canvas=document.querySelector('#wave')
+  const ctx=canvas.getContext('2d')
   const listen=document.querySelector('#listen')
   const motion=matchMedia('(prefers-reduced-motion: reduce)')
   let track, cover, request, levels, animation, pending
-  let current, preview, next, ids=[], gpu, ctx
+  let current, preview, next, ids=[]
   let stalled=true, decoding=false, unavailable=false, last=0, slow=0, quality=1
   const enabled=()=>track && !listen.hidden && !document.hidden && !motion.matches
   const moving=()=>!stalled && !audio.paused && !audio.ended && !audio.seeking
@@ -174,25 +175,6 @@ export function playerArt(audio) {
     animation=undefined
     last=0
     canvas.removeAttribute('data-active')
-  }
-
-  function fallback() {
-    gpu?.dispose()
-    gpu=null
-    const replacement=canvas.cloneNode(false)
-    canvas.replaceWith(replacement)
-    canvas=replacement
-    ctx=canvas.getContext('2d')
-    start()
-  }
-
-  function prepare() {
-    if (gpu || ctx) return
-    try {
-      if (!(navigator.deviceMemory<=2)) gpu=scene(canvas)
-      if (gpu) canvas.addEventListener('webglcontextlost',fallback,{once:true})
-      else ctx=canvas.getContext('2d')
-    } catch { fallback() }
   }
 
   function select(id) {
@@ -207,7 +189,7 @@ export function playerArt(audio) {
         next=texture(image)
         preview.at=audio.currentTime
       }
-    }).catch(()=>{})
+    }).catch(()=>{ if (preview?.image===image) preview.failed=true })
   }
 
   function draw(now) {
@@ -240,25 +222,28 @@ export function playerArt(audio) {
       canvas.width=width
       canvas.height=height
     }
-    prepare()
-    if (!gpu && !ctx) return stop()
+    if (!ctx) return stop()
     canvas.toggleAttribute('data-active',true)
     const dark=getComputedStyle(canvas).color==='rgb(255, 255, 255)'
-    if (gpu) {
-      try { gpu.draw(current,next,amount,dark,time,energy,bass,hit,travel) }
-      catch { fallback() }
-    } else {
-      ctx.globalAlpha=1
-      ctx.fillStyle=dark ? '#191a21' : '#fbf8ef'
-      ctx.fillRect(0,0,width,height)
-      for (const [item,alpha] of [[current,.55],[next,.65*amount]]) {
-        if (!item || !alpha) continue
-        const w=Math.max(width,height*item.ratio),h=w/item.ratio
-        ctx.globalAlpha=alpha
-        ctx.drawImage(item.image,(width-w)/2,(height-h)/2,w,h)
+    ctx.globalAlpha=1
+    ctx.fillStyle=dark ? '#191a21' : '#fbf8ef'
+    ctx.fillRect(0,0,width,height)
+    for (const [item,alpha] of [[current,.66],[next,.79*amount]]) {
+      if (!item || !alpha) continue
+      const w=Math.max(width,height*item.ratio),h=w/item.ratio
+      ctx.globalAlpha=alpha
+      ctx.drawImage(item.image,(width-w)/2,(height-h)/2,w,h)
+    }
+    if (energy>.001) {
+      let hues=current?.hues
+      if (amount && next.hues) {
+        const from=hues || next.hues, to=next.hues
+        hues=Array.from({length:3},(_,i)=>{
+          const start=from[i%from.length]
+          return start+((to[i%to.length]-start+540)%360-180)*amount
+        })
       }
-      ribbons(ctx,width,height,(amount>.5 ? next : current)?.hues,dark,
-        .24+energy*.76,bass,hit,time*.4+travel)
+      ribbons(ctx,width,height,hues,dark,energy,bass,hit,travel)
     }
     start()
   }
@@ -307,9 +292,6 @@ export function playerArt(audio) {
     request?.abort()
     request=null
     stop()
-    gpu?.dispose()
-    gpu=null
-    canvas.removeEventListener('webglcontextlost',fallback)
     canvas.width=canvas.height=1
     track=cover=levels=pending=current=next=preview=null
     ids=[]
@@ -326,7 +308,18 @@ export function playerArt(audio) {
     }
     ids=queue.filter(item=>item.ready && item.cover && item.id!==track).map(item=>item.id)
     if (preview && !ids.includes(preview.id)) select()
-    if (!track || document.hidden || !song.cover || cover) return
+    if (!track || document.hidden) return
+    if (!frame.firstChild) {
+      const local=new Image()
+      local.alt=''
+      local.src=sleeve(track)
+      frame.replaceChildren(local)
+      frame.hidden=false
+      local.decode().then(()=>{
+        if (frame.firstChild===local) current=texture(local)
+      }).catch(()=>{})
+    }
+    if (!song.cover || cover) return
     const image=new Image()
     image.alt=''
     if (song.photoCover) image.className='photo'
@@ -335,13 +328,12 @@ export function playerArt(audio) {
     image.decode().then(()=>{
       if (image!==cover) return
       frame.replaceChildren(image)
-      frame.hidden=false
       current=texture(image)
     }).catch(()=>{ if (image===cover) cover=null })
   }
 
   function resume() {
-    if (frame.hidden) cover=null
+    if (preview?.failed) select()
     stalled=audio.readyState<3
     analyze()
     start()

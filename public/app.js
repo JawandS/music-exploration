@@ -1,3 +1,4 @@
+import { sleeve } from './sleeve.js'
 import { dictation } from './dictate.js'
 import { readChoices } from './choices.js'
 import { builder, describe } from './build.js'
@@ -88,7 +89,7 @@ const number = new Intl.NumberFormat(undefined,{maximumFractionDigits:2})
 let libraryTimer, libraryVersion = 0, creditsVersion = 0
 
 const audio = new Audio()
-const clearPlaybackLog=playbackLog(audio)
+const trace=playbackLog(audio,()=>!queue.length ? 'empty' : queue[0].ready ? 'ready' : 'pending')
 const art = playerArt(audio)
 let sessionId = null, checking = true, active, generating = false
 const playing = () => !audio.paused && !audio.error
@@ -255,7 +256,7 @@ function createQueueRow(track) {
     const index=queue.indexOf(track)
     if (index<0 || !track.ready) return
     queue.splice(index,1)
-    advance(track)
+    advance(track,false,true,'queue')
   }
   text.append(ready)
   li.append(handle,thumbnail(track),text,remove)
@@ -265,7 +266,7 @@ function createQueueRow(track) {
 const catalog = new Map()
 let libraryReady=false
 const radio=radioPlayer({
-  audio,current:()=>active,queue,catalog,mix,request:ownerRequest,render,advance,
+  audio,current:()=>active,queue,catalog,mix,request:ownerRequest,render,advance:(next,back,auto)=>advance(next,back,auto,'radio'),
   busy:()=>generating || pausedJob || $('#suggest').hasAttribute('aria-busy'),
   async compose(track,live,checkOnly) {
     const epoch=revision
@@ -288,7 +289,7 @@ const radio=radioPlayer({
   }
 })
 const refill=radio.refill
-const speech=dictation({audio,request:ownerRequest,hold:radio.hold})
+const speech=dictation({audio,request:ownerRequest,hold:radio.hold,trace})
 $('#sheet').addEventListener('dismissbuild',()=>speech.reset(true))
 
 function playFrontOrRender() {
@@ -308,11 +309,11 @@ function playbackFailure() {
   syncMedia()
 }
 
-async function play() {
+async function play(source='tap') {
   const track = active
   if (!track?.ready) return
   if (audio.error) audio.load()
-  try { await audio.play() }
+  try { await trace.start(source) }
   catch (error) {
     if (track===active && error.name!=='AbortError') playbackFailure()
   }
@@ -324,11 +325,12 @@ function previous() {
   const focus = document.activeElement===$('#previous')
   delete active.auto
   queue.unshift(active)
-  advance(played.pop(),true)
+  advance(played.pop(),true,true,'previous')
   if (focus && $('#previous').disabled) $('#play').focus({preventScroll:true})
 }
 
-function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false, autoplay=true) {
+function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false, autoplay=true, source='advance') {
+  trace.note(source+(!next ? (queue.length ? '-pending' : '-empty') : autoplay ? '-selected' : '-held'))
   if (!back && started && active && sessionId) {
     let listened = 0
     const ranges = audio.played
@@ -348,7 +350,7 @@ function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false,
   $('#playerAlert').textContent = ''
   if (active?.id) audio.src = '/songs/' + active.id + '/audio'
   render()
-  if (autoplay) play()
+  if (autoplay) play(source)
   else $('#playerAlert').textContent='Ready. Tap Play to listen.'
 }
 
@@ -618,7 +620,8 @@ $('#seek').oninput = event => {
   controls()
 }
 $('#previous').onclick = previous
-$('#skip').onclick = audio.onended = () => advance()
+$('#skip').onclick=()=>advance(undefined,false,true,'skip')
+audio.onended=()=>advance(undefined,false,true,'ended')
 const media = navigator.mediaSession
 let metadataKey
 function updateMedia() {
@@ -629,20 +632,23 @@ function updateMedia() {
   metadataKey = key
   if (window.MediaMetadata) media.metadata = song ? new MediaMetadata({
     title:shortTitle(song),artist:'Unheard',
-    artwork:song.photoCover ? [{src:location.origin+'/icon-512.png',type:'image/png'}] : song.cover ? [{src:location.origin+'/songs/'+song.id+'/cover',type:'image/jpeg'}] : []
+    artwork:song.photoCover ? [{src:location.origin+'/icon-512.png',type:'image/png'}] : song.cover ? [{src:location.origin+'/songs/'+song.id+'/cover',type:'image/jpeg'}] : [{src:sleeve(song.id),type:'image/svg+xml'}]
   }) : null
   const seek = seconds => {
     if (Number.isFinite(audio.duration) && Number.isFinite(seconds)) audio.currentTime = Math.max(0,Math.min(seconds,audio.duration))
   }
   const handlers = {
-    play:()=>play(),pause:()=>audio.pause(),nexttrack:()=>advance(),
+    play:()=>play('system'),pause:()=>audio.pause(),nexttrack:()=>advance(),
     previoustrack:played.length ? previous : null,
     seekto:event=>seek(event.seekTime),
     seekbackward:event=>seek(audio.currentTime-(event.seekOffset || 10)),
     seekforward:event=>seek(audio.currentTime+(event.seekOffset || 10))
   }
   for (const [action,handler] of Object.entries(handlers)) {
-    try { media.setActionHandler(action,song ? handler : null) } catch { /* Optional platform action. */ }
+    try { media.setActionHandler(action,song && handler ? event=>{
+      trace.note('system-'+action)
+      return handler(event)
+    } : null) } catch { /* Optional platform action. */ }
   }
   syncMedia()
 }
@@ -722,7 +728,7 @@ function setMode(id, ai = false) {
 }
 
 function resetStation() {
-  clearPlaybackLog()
+  trace.reset()
   speech.reset()
   revision++
   interruptedView = null
@@ -1216,17 +1222,15 @@ function clearCatalog() {
 
 function thumbnail(song) {
   const box = element('span','','thumb')
-  const canvas = element('canvas')
-  canvas.width=canvas.height=112
-  canvas.getContext('2d').drawImage($('#sleeve'),0,0,112,112)
-  box.append(canvas)
+  box.style.backgroundImage='url("'+sleeve(song.id || song.requestId)+'")'
+  box.style.backgroundSize='cover'
   if (song.cover) {
     const image = element('img')
     if (song.photoCover) image.className='photo'
     image.alt=''
     image.loading='lazy'
     image.onerror=()=>{
-      const entry=box.closest('li')
+      const entry=box.closest('li,#return')
       if (entry) entry.dataset.broken='true'
       image.remove()
     }
@@ -1285,7 +1289,7 @@ function libraryEntry(song) {
   // authenticated media endpoint. No publishing, upload or persisted setting.
   playNow.onclick=()=>{
     if (location.search==='?audio-check') location.assign('/songs/'+song.id+'/audio')
-    else advance({...song,ready:true})
+    else advance({...song,ready:true},false,true,'library')
   }
   const info=element('button','','trackInfo')
   info.append(element('b',shortTitle(song)),element('span','','sound'),element('small',timeText(song.seconds)))
@@ -1308,7 +1312,7 @@ function applySong(update,batch=false) {
   const old=catalog.get(update.id)
   const song=Object.assign(old?.song || {},update)
   const version=JSON.stringify([song.cover,song.coverPending,song.public,song.rating,song.cost,song.estimated,song.costPending])
-  if (old?.entry.dataset.version===version) return
+  if (old?.entry.dataset.version===version && !old.entry.dataset.broken) return
   const index=indexSong(song)
   const entry=old?.entry || libraryEntry(song)
   catalog.set(song.id,{entry,index,song})
@@ -1359,7 +1363,11 @@ async function refreshLibrary() {
   }
 }
 function recoverLibrary() {
-  for (const row of document.querySelectorAll('ul li[data-broken]')) delete row.dataset.version
+  for (const row of document.querySelectorAll('ol li[data-broken],#return[data-broken]')) {
+    delete row.dataset.broken
+    delete row.dataset.art
+    delete row.dataset.version
+  }
   art.resume()
   refreshLibrary()
 }
