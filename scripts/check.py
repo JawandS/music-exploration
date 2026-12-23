@@ -7,7 +7,8 @@ root = Path(__file__).resolve().parents[1]
 errors = []
 files = [root / (name + ".md") for name in "AGENTS BACKLOG TODO FUTURE PRODUCT README".split()]
 files.extend((root / "docs").glob("*.md"))
-for name in "orchestrator dev-agent implement-feature design-ui review-change improve-skill release".split():
+required = set("orchestrator planning-queue dev-agent implement-feature design-ui review-change improve-skill release".split())
+for name in sorted(required | {p.parent.name for p in (root / "skills").glob("*/SKILL.md")}):
     path = root / "skills" / name / "SKILL.md"
     files.append(path)
     if path.exists() and not path.read_text().startswith(f"---\nname: {name}\ndescription: "):
