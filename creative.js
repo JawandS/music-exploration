@@ -1,7 +1,18 @@
 import { conflicts, direction, lyricBlock, withDirection } from './public/choices.js'
 
 const maxPrompt = 500
-const unavailable = () => new Error('OpenAI creative tools unavailable.')
+class CreativeFailure extends Error {
+  constructor(reason) {
+    super('OpenAI creative tools unavailable.')
+    this.reason=reason
+  }
+}
+const unavailable=(reason='invalid')=>new CreativeFailure(reason)
+
+// Classify only errors created here. Upstream error codes can include user data.
+export function refinementReason(error) {
+  return error instanceof CreativeFailure ? error.reason : 'internal'
+}
 
 function validPrompt(value) {
   return typeof value === 'string' && value.length <= maxPrompt && value.trim().length > 0
@@ -31,9 +42,9 @@ export function creative(key, request = fetch, preferences='') {
   }
 
   async function post(path, body, timeout, byteLimit, cancel) {
-    if (!key?.trim()) throw unavailable()
+    if (!key?.trim()) throw unavailable('unconfigured')
+    const deadline = AbortSignal.timeout(timeout)
     try {
-      const deadline = AbortSignal.timeout(timeout)
       const multipart=body instanceof FormData
       const response = await request('https://api.openai.com/v1/' + path, {
         method: 'POST', redirect: 'error', signal: cancel ? AbortSignal.any([cancel,deadline]) : deadline,
@@ -42,19 +53,20 @@ export function creative(key, request = fetch, preferences='') {
       })
       if (!response.ok || Number(response.headers.get('content-length')) > byteLimit) {
         await response.body?.cancel()
-        throw unavailable()
+        throw unavailable(response.ok ? 'oversized' : 'provider')
       }
       const chunks = []
       let size = 0
       for await (const part of response.body) {
         size += part.length
-        if (size > byteLimit) throw unavailable()
+        if (size > byteLimit) throw unavailable('oversized')
         chunks.push(part)
       }
-      return JSON.parse(Buffer.concat(chunks).toString())
-    } catch {
-      // Provider errors can include the owner's request and account details.
-      throw unavailable()
+      try { return JSON.parse(Buffer.concat(chunks).toString()) }
+      catch { throw unavailable('invalid') }
+    } catch (error) {
+      if (error instanceof CreativeFailure) throw error
+      throw unavailable(deadline.aborted || error?.name==='TimeoutError' ? 'timeout' : 'transport')
     }
   }
 
@@ -72,8 +84,11 @@ export function creative(key, request = fetch, preferences='') {
         {type:'input_image',image_url:photo,detail:'low'}
       ]}] : JSON.stringify(input)
     }, format?.name==='music_brief' ? 75000 : 30000, 64000, cancel)
+    if (result?.status==='incomplete') throw unavailable('incomplete')
+    if (result?.status==='failed') throw unavailable('provider')
     if (result?.status !== 'completed' || !Array.isArray(result.output)) throw unavailable()
     const parts = result.output.filter(item => item?.type === 'message').flatMap(item => item.content)
+    if (parts.some(part=>part?.type==='refusal')) throw unavailable('refusal')
     if (parts.length !== 1 || parts[0]?.type !== 'output_text' || typeof parts[0].text !== 'string') throw unavailable()
     const output = parts[0].text.trim()
     if (!output || output.length > limit) throw unavailable()
@@ -128,7 +143,7 @@ export function creative(key, request = fetch, preferences='') {
         'including when mixed with imagery. List their exact names or titles in references. For scenes, emotions, ' +
         'ordinary comparisons and musical styles alone, use false and an empty array. Descriptive imagery is valid ' +
         'even when vague. Convey it through musical choices. Interpret obvious spelling errors in musical context. ' +
-        'Write a complete standalone original music brief in the request language, under 450 characters. ' +
+        'Write a concise standalone original music brief in the request language, under 450 characters. Use only the detail needed. Do not repeat a structured prefix. For texture-only vocal chops use empty lyrics even when Sung is selected. Never shorten requested lyrics to save time. ' +
         'Keep genre, mood, vocal intent, language and ALL contrasting traits. Reconcile opposing ' +
         'traits musically, e.g. downbeat yet energetic can use a moody half-time pulse and rapid subdivisions. Translate inspirations into ' +
         'specific timbres, groove, sonic space, production and an arrangement arc scaled to the exact seconds. ' +
@@ -146,39 +161,43 @@ export function creative(key, request = fetch, preferences='') {
         'If impossible or asking to copy an existing work, return an empty brief.',
         {prompt,seconds,...(choices && {choices,direction:direction(choices)}),...(recentTitles.length && {recentTitles})}, 14000, format, undefined, photo)
       try {
-        if (photo && /data:image|base64,|https?:|[a-zA-Z0-9+/]{128}/i.test(raw)) throw unavailable()
+        const unsafe=value=>/data:image|base64,|https?:|[a-zA-Z0-9+/]{128}/i.test(value)
         const resultData=JSON.parse(raw)
         const {brief,references,lyrics,hasNamedReferences,lyricMode,title,alternateTitle}=resultData
         if (!validPrompt(brief) || brief.trim().length < 20 || !Array.isArray(references) ||
             typeof lyrics !== 'string' || references.some(value=>typeof value!=='string')) throw unavailable()
-        if (echoes(brief) || [lyrics,title,alternateTitle].some(value=>typeof value==='string' && echoes(value,true))) throw unavailable()
-        if (conflicts(choices, brief)) throw unavailable()
+        if (echoes(brief) || echoes(lyrics,true) || (photo && [brief,lyrics,...references].some(unsafe))) {
+          throw unavailable('privacy')
+        }
+        // A rejected title is optional. Do not discard the song or duration.
+        const titles=[title,alternateTitle].filter(value=>typeof value==='string' && !unsafe(value) && !echoes(value,true))
+        if (conflicts(choices, brief)) throw unavailable('choices')
         const marked = lyricBlock(prompt)
         const supplied=marked?.[1].trim()
         const prose=marked ? prompt.slice(0,marked.index) : prompt
         const instrumental=choices?.voice ? choices.voice==='instrumental' : /\b(?:(?:instrumental|wordless)(?!\s+(?:intro|break|passage|bridge|section|solo|outro|interlude|chorus|hook|verse)\b)|(?:no|without) (?:vocals?|lyrics|singing))\b/i.test(prose)
         const texture=/\b(?:wordless|vocal (?:texture|chops?)|no words)\b/i.test(prose)
-        if (texture && lyrics && !supplied) throw unavailable()
-        if (instrumental && !texture && conflicts({voice:'instrumental'},brief)) throw unavailable()
+        if (texture && lyrics && !supplied) throw unavailable('lyrics')
+        if (instrumental && !texture && conflicts({voice:'instrumental'},brief)) throw unavailable('voice')
         // Reject a direct reversal even without structured Sound choices.
         const bans=/\b(?:no|without|avoid|exclude) (?:any )?(?:electric |acoustic )?(guitar|cello|piano|drum|violin|saxophone|flute)s?\b/gi
         const positive=brief.replace(bans,'')
         for (const [,instrument] of (prose+' '+(choices?.instruments || '')).matchAll(bans)) {
-          if (new RegExp('\\b'+instrument+'s?\\b','i').test(positive)) throw unavailable()
+          if (new RegExp('\\b'+instrument+'s?\\b','i').test(positive)) throw unavailable('exclusion')
         }
         const extend=/\b(?:(?:extend|continue|complete|finish|expand) (?:my |the |this |these )?(?:song|lyrics|lines|verse|chorus)|(?:add|write) (?:a |an |another |more |new |second |extra )*(?:verse|chorus|bridge|more lyrics|extra lines)|(?:añade|continúa|ajoute) (?:un |una )?(?:verso|letra|estrofa|couplet|refrain))\b/iu.test(prose)
         const exact=/\b(?:exact(?:ly)?|verbatim|only these|do not add|no more|don't add)\b/i.test(prose)
-        if (instrumental && lyrics) throw unavailable()
+        if (instrumental && lyrics) throw unavailable('lyrics')
         if (lyricMode==='none') {
-          if (lyrics || supplied || (['sung','rap'].includes(choices?.voice) && !texture)) throw unavailable()
+          if (lyrics || supplied || (['sung','rap'].includes(choices?.voice) && !texture)) throw unavailable('lyrics')
         } else if (lyricMode==='supplied') {
-          if (!lyrics.trim() || (supplied ? lyrics.trim()!==supplied : !prompt.includes(lyrics))) throw unavailable()
+          if (!lyrics.trim() || (supplied ? lyrics.trim()!==supplied : !prompt.includes(lyrics))) throw unavailable('lyrics')
         } else if (lyricMode==='extend') {
-          if (!supplied || !lyrics.includes(supplied) || !extend || exact) throw unavailable()
+          if (!supplied || !lyrics.includes(supplied) || !extend || exact) throw unavailable('lyrics')
         } else if (lyricMode==='original') {
-          if (supplied || !lyrics.trim() || instrumental || prompt.includes(lyrics)) throw unavailable()
-        } else throw unavailable()
-        if (hasNamedReferences !== (references.length > 0)) throw unavailable()
+          if (supplied || !lyrics.trim() || instrumental || prompt.includes(lyrics)) throw unavailable('lyrics')
+        } else throw unavailable('lyrics')
+        if (hasNamedReferences !== (references.length > 0)) throw unavailable('references')
         const result = withDirection(choices,brief.trim()) + (lyrics ? '\n\nLyrics:\n' + lyrics : '')
         const normalize = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
         const plain = ' ' + normalize(supplied ? result.replace(supplied,'') : result) + ' '
@@ -187,15 +206,19 @@ export function creative(key, request = fetch, preferences='') {
           .map(match=>match[1])
         const titled = [...prompt.matchAll(/\b(?:[Aa]lbum|[Ss]ong|[Bb]and|[Aa]rtist|[Tt]rack)\s+(\p{Lu}[\p{L}\p{N}]+(?:\s+\p{Lu}[\p{L}\p{N}]+)+)/gu)]
           .map(match=>match[1])
-        if (result.length>4100 || normalize(brief) === normalize(prompt) ||
+        if (result.length>4100) throw unavailable('length')
+        if (normalize(brief) === normalize(prompt)) throw unavailable('unchanged')
+        if (
             (!marked && lyrics && /\b(?:inspired by|in the style of|sounds? like)\b/i.test(lyrics)) ||
             [...references,...quoted,...titled].some(name => !normalize(name) || plain.includes(' ' + normalize(name) + ' ')) ||
-            (hasNamedReferences && /\b(?:inspired by|in the style of|sounds? like)\b/i.test(brief))) throw unavailable()
+            (hasNamedReferences && /\b(?:inspired by|in the style of|sounds? like)\b/i.test(brief))) throw unavailable('references')
         const chosen=resultData.seconds
         const durationFallback=dynamic && !(Number.isInteger(chosen) && chosen>=90 && chosen<=240)
         return {brief:result,seconds:dynamic ? (durationFallback ? 180 : chosen) : seconds,
-          durationFallback,titles:[title,alternateTitle],references:[...references,...quoted,...titled]}
-      } catch { throw unavailable() }
+          durationFallback,titles,references:[...references,...quoted,...titled]}
+      } catch (error) {
+        throw error instanceof CreativeFailure ? error : unavailable()
+      }
     },
     async transcribe(data,signal) {
       const form=new FormData()

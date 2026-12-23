@@ -1,3 +1,4 @@
+import {withDirection} from '../public/choices.js'
 // Keep cold SDK imports outside the four-second fixture response window.
 import '@elevenlabs/elevenlabs-js'
 import test from 'node:test'
@@ -847,4 +848,41 @@ http('current constraints survive creative defaults and exact music serializatio
     index++
   }
   assert.equal(sent.length,cases.length)
+})
+
+http('Dynamic preserves negated choices, filters optional titles and logs a bounded reason on real conflicts',async t=>{
+  const prompt='A mysterious midnight road trip through a desert. Follow the sweep of passing headlights with a wide, gritty beat, a bright electric piano riff and a short bridge. Let the ending hang for a breath and drop to a whisper. Keep the groove unhurried.'
+  const choices={bass:'heavy',pace:'slow',energy:'intense',voice:'instrumental'}
+  const brief='Slow piano ostinato. No vocal chops, no sung lines. Avoid a fast tempo.'
+  const profile='Fictional orchard orchestra with crisp mallet percussion'
+  const music=[]
+  const warnings=t.mock.method(console,'warn',()=>{})
+  const {post,list,restart}=await fixture(t,async(url,opts)=>{
+    if (url.endsWith('subscription')) return Response.json({character_limit:2000,character_count:0})
+    if (url.endsWith('/responses')) return answer(JSON.stringify({
+      brief:music.length ? brief+' Add a fast tempo.' : brief,seconds:164,
+      references:[],hasNamedReferences:false,lyrics:'',lyricMode:'none',
+      title:'Low Beams',alternateTitle:'Fictional Orchard Orchestra'
+    }))
+    if (url.endsWith('/generations')) return new Response(null,{status:503})
+    music.push(JSON.parse(opts.body))
+    return audio(41)
+  },{OPENAI_API_KEY:'fixture',MUSIC_PREFERENCES:profile})
+  for (const [seconds,text] of [[164,brief],[180,prompt]]) {
+    const response=await post('/song',song({choices,prompt,seconds:'dynamic'}))
+    assert.equal(response.headers.get('server-timing'),null)
+    const result=await response.json()
+    assert.equal(result.seconds,seconds)
+    assert.equal(result.refinement,seconds===180?'rejected':undefined)
+    assert.deepEqual(music.at(-1),{model_id:'music_v2_5',music_length_ms:seconds*1000,prompt:withDirection(choices,text)})
+  }
+  assert.equal(music.length,2)
+  const failures=warnings.mock.calls.filter(call=>call.arguments[0]==='Refinement failed')
+  assert.equal(failures.length,1)
+  const [label,fields]=failures[0].arguments
+  assert.equal(label,'Refinement failed')
+  assert.deepEqual(fields,{reason:'choices',stage:'refinement',elapsedMs:fields.elapsedMs})
+  assert(fields.elapsedMs>=0 && fields.elapsedMs<=120000)
+  await restart()
+  assert.equal((await list()).find(s=>s.seconds===180).refinement,'rejected')
 })

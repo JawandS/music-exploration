@@ -23,7 +23,7 @@ try {
     const page=await browser.newPage({viewport:{width:360,height:740},hasTouch:true,isMobile:true})
     page.setDefaultTimeout(8500)
     const errors=[],posts=[],reads=[]
-    const sent=Promise.withResolvers()
+    const sent=Promise.withResolvers(),removed=Promise.withResolvers()
     const blocked=mode==='blocked'
     page.on('pageerror',error=>errors.push(error.message))
     await page.addInitScript(block=>{
@@ -54,6 +54,7 @@ try {
       }
       if (path.startsWith('/jobs/')) {
         reads.push(path.slice(6))
+        if (mode==='removed') await removed.promise
         if (mode==='unknown' && reads.length===1) return route.abort('connectionreset')
         if ((mode==='hidden' && reads.length===1) || (mode==='offline' && reads.length<=3)) return route.abort('connectionreset')
         return route.fulfill({json:store.get(path.slice(6))})
@@ -85,8 +86,9 @@ try {
     if (mode==='offline') {
       await tap('#checkJob')
     }
-    if (mode==='removed') await tap('ol .remove')
     if (mode==='removed') {
+      await tap('ol .remove')
+      removed.resolve()
       await page.waitForTimeout(2400)
       assert.equal(await page.locator('ol li,#transport:visible').count(),0)
     } else {

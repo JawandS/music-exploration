@@ -6,7 +6,7 @@ import { direction, lyricBlock, readChoices, withDirection } from './public/choi
 import { accounting } from './billing.js'
 import { library, sharedPage, titleFor, validId } from './library.js'
 import { audioLimit, compose, ProviderError, balance } from './music.js'
-import { creative } from './creative.js'
+import { creative, refinementReason } from './creative.js'
 import { createServer } from 'node:http'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
@@ -30,6 +30,7 @@ function timing(res,clock) {
   const values=['refine;dur='+(clock.refined-clock.start)]
   if (clock.dispatched) values.push('setup;dur='+(clock.dispatched-clock.refined))
   if (clock.first) values.push('music;dur='+(clock.first-clock.dispatched))
+  if (clock.buffered) values.push('buffer;dur='+(clock.buffered-clock.first))
   res.setHeader('Server-Timing',values.join(', '))
 }
 
@@ -46,7 +47,7 @@ export function station(env = process.env, request = fetch, shutdown) {
   const ai = env.OPENAI_API_KEY?.trim() ? creative(env.OPENAI_API_KEY,request,env.MUSIC_PREFERENCES) : null
   const failures = new Map()
   let recordings=[], microphone
-  let activeJob, feed, progress, preview, suggestions = [], suggesting = false, processingPhoto = false
+  let activeJob, measured, feed, progress, preview, suggestions = [], suggesting = false, processingPhoto = false
 
   function jobResult(requestId) {
     if (!validId(requestId)) return [400,{error:'Invalid request ID.'}]
@@ -57,7 +58,7 @@ export function station(env = process.env, request = fetch, shutdown) {
   }
 
   function failureFlags() {
-    return {failed:true,refineFailed:progress.refineFailed,...(progress.durationFallback && {durationFallback:true})}
+    return {failed:true,refineFailed:progress.refineFailed,...(progress.refinement && {refinement:progress.refinement}),...(progress.durationFallback && {durationFallback:true})}
   }
 
   function availableTitle(prompt,plan) {
@@ -70,17 +71,28 @@ export function station(env = process.env, request = fetch, shutdown) {
   }
 
   async function prepare(prompt,mode,choices,photo) {
-    const recent=store.list().slice(0,12).map(song=>song.title)
-    const plan=await ai.refine(prompt,mode,recent,choices,photo)
-    const title=availableTitle([prompt,direction(choices)].filter(Boolean).join(' '),plan)
-    return {brief:plan.brief,title,seconds:plan.seconds,durationFallback:plan.durationFallback}
+    const start=Date.now()
+    let stage='history'
+    try {
+      const recent=store.list().slice(0,12).map(song=>song.title)
+      stage='refinement'
+      const plan=await ai.refine(prompt,mode,recent,choices,photo)
+      stage='title'
+      const title=availableTitle([prompt,direction(choices)].filter(Boolean).join(' '),plan)
+      return {brief:plan.brief,title,seconds:plan.seconds,durationFallback:plan.durationFallback}
+    } catch (error) {
+      const reason=refinementReason(error)
+      const elapsedMs=Math.max(0,Math.min(120000,Date.now()-start))
+      console.warn('Refinement failed',{stage,reason,elapsedMs})
+      throw error
+    }
   }
 
   async function generate({requestId,seconds:mode},prompt,choices,sessionId,plan,photo) {
     const live = () => !shutdown?.aborted && !revoked.has(sessionId)
     // Only the provider boundary can establish that music was never sent.
-    let stage='permission', submittedAt
-    const clock=feed?.clock
+    let stage='permission', submittedAt, refinement
+    const clock=measured?.clock
     const interrupted = () => failures.set(requestId,[409,{failed:true,reason:'cancelled',stage,
       error:'Request cancelled. No music submitted.'}])
     try {
@@ -91,7 +103,9 @@ export function station(env = process.env, request = fetch, shutdown) {
       stage='refinement'
       if (!plan && ai) {
         try { plan = await prepare(prompt,mode,choices,photo) }
-        catch {
+        catch (error) {
+          const reason=refinementReason(error)
+          refinement=['timeout','transport','provider','internal'].includes(reason) ? 'unavailable' : 'rejected'
           // A visual request cannot safely fall back to text alone.
           if (photo) {
             failures.set(requestId,[422,{failed:true,error:photoError}])
@@ -104,7 +118,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       const seconds=plan?.seconds ?? (mode==='dynamic' ? 180 : mode)
       const title=plan?.title || availableTitle(prompt,null)
       const refinedPrompt=plan?.brief ?? null
-      progress={requestId,title,seconds,refineFailed:!plan,durationFallback:plan ? plan.durationFallback : mode==='dynamic'}
+      progress={requestId,title,seconds,refineFailed:!plan,...(refinement && {refinement}),durationFallback:plan ? plan.durationFallback : mode==='dynamic'}
       const description = refinedPrompt || withDirection(choices,prompt)
       stage='dispatch'
       const result = await compose(description,seconds,key,(url, options) => {
@@ -117,7 +131,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       const {cost} = result
       const song = {id:requestId, title, createdAt:new Date().toISOString(),
         ...(choices && {choices,submittedPrompt:description}),
-        prompt, refinedPrompt, refineFailed:!plan, durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
+        prompt, refinedPrompt, refineFailed:!plan,...(refinement && {refinement}), durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
         costPending:cost === null, public:false, rating:null, cover:false}
       try {
         await store.record(song,result.audio,photo && Buffer.from(photo.split(',')[1],'base64'))
@@ -235,7 +249,7 @@ export function station(env = process.env, request = fetch, shutdown) {
           return send(200,{remaining:account ? Math.max(0,account.limit-account.used) : null})
         }
         if (path.startsWith('/jobs/')) {
-          const clock=activeJob===path.slice(6) && feed?.owner===session() && feed.clock
+          const clock=measured?.requestId===path.slice(6) && measured.owner===session() && measured.clock
           if (feed && activeJob===path.slice(6) && session()===feed.owner && !feed.available && req.url.endsWith('?wait')) {
             let timer
             await Promise.race([feed.ready,new Promise(resolve=>{timer=setTimeout(resolve,4000)})])
@@ -413,6 +427,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     progress={requestId,refineFailed:false,seconds}
     activeJob = requestId
     const clock=req.headers['x-measure-music']==='1' ? {start:Date.now()} : null
+    measured=clock ? {requestId,owner:id,clock} : null
     if (body.progressive===true) feed=progressive(id,clock)
     let timer
     await Promise.race([...(feed ? [feed.ready] : []),generate(body,prompt,choices,id,approved,photo),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])

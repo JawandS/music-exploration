@@ -20,3 +20,27 @@ export function sleeve(id) {
   </svg>`
   return 'data:image/svg+xml,'+encodeURIComponent(svg)
 }
+
+// Retry only the existing private read. Never ask the provider for new art.
+// The owner predicate also prevents a late response painting another track.
+export function loadCover(image,id,owns,ready,failed) {
+  let retries=0
+  function retry() {
+    if (!owns()) return
+    const delay=[600,1800,4500][retries++]
+    if (!delay || document.hidden) return failed()
+    setTimeout(()=>{
+      if (!owns()) return
+      if (document.hidden) return failed()
+      load()
+    },delay)
+  }
+  function load() {
+    image.src='/songs/'+id+'/cover'+(retries ? '?retry='+retries : '')
+    if (ready) image.decode().then(()=>{
+      if (owns()) ready()
+    },retry)
+    else image.onerror=retry
+  }
+  load()
+}

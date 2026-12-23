@@ -141,14 +141,16 @@ export function setupViews() {
 export function playbackLog(audio,front) {
   const button=document.getElementById('traceToggle')
   const output=document.getElementById('traceOutput')
-  let controller
+  let controller,origin
+  const stages=new Set()
   const entries=[]
   function record(event) {
     if (!controller) return
     const state=audio.error ? 'error '+audio.error.code : audio.ended ? 'ended' : audio.paused ? 'paused' : 'running'
     const visibility=document.hidden ? 'hidden' : 'visible'
     const time=new Date().toTimeString().slice(0,8)
-    entries.push(time+' '+event.type+' '+visibility+' '+state+' '+audio.currentTime.toFixed(1)+'s ready='+audio.readyState+
+    const elapsed=origin===undefined ? '' : ' +'+Math.round(performance.now()-origin)+'ms'
+    entries.push(time+elapsed+' '+event.type+' '+visibility+' '+state+' '+audio.currentTime.toFixed(1)+'s ready='+audio.readyState+
       ' vol='+audio.volume.toFixed(2)+(audio.muted ? ' muted' : '')+' next='+front())
     if (entries.length>80) entries.shift()
     output.textContent=entries.join('\n')
@@ -157,6 +159,7 @@ export function playbackLog(audio,front) {
   function reset() {
     controller?.abort()
     controller=null
+    origin=undefined
     entries.length=0
     output.textContent=''
     button.textContent='Start log'
@@ -167,7 +170,7 @@ export function playbackLog(audio,front) {
     const signal=controller.signal
     button.textContent='Stop and clear'
     for (const [target,events] of [
-      [audio,'play playing pause waiting stalled volumechange error ended emptied seeking seeked'],
+      [audio,'play loadeddata canplay playing pause waiting stalled volumechange error ended emptied seeking seeked'],
       [document,'visibilitychange freeze resume'],[window,'focus blur pageshow']]) {
       for (const type of events.split(' ')) target.addEventListener(type,record,{signal})
     }
@@ -190,5 +193,20 @@ export function playbackLog(audio,front) {
     }
     return result
   }
-  return {note,start,reset}
+  function begin() {
+    if (!controller) return
+    origin=performance.now()
+    stages.clear()
+    note('generate')
+  }
+  function timing(header) {
+    if (!controller || origin===undefined || !header) return
+    for (const field of header.split(',')) {
+      const match=/^(refine|setup|music|buffer);dur=(\d{1,6})$/.exec(field.trim())
+      if (!match || stages.has(match[1])) continue
+      stages.add(match[1])
+      note(match[1]+'='+match[2]+'ms')
+    }
+  }
+  return {note,start,reset,begin,timing,get measuring(){return Boolean(controller)}}
 }

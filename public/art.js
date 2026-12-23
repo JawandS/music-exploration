@@ -1,4 +1,4 @@
-import { sleeve } from './sleeve.js'
+import { sleeve, loadCover } from './sleeve.js'
 
 // One 8 kHz offline decode, independent of the native audio graph.
 const steps = 25
@@ -158,7 +158,7 @@ function texture(image) {
   return {image:copy,ratio:copy.width/copy.height,hues:coverHues(copy)}
 }
 
-export function playerArt(audio) {
+export function playerArt(audio,decoded) {
   const frame=document.querySelector('#art')
   const canvas=document.querySelector('#wave')
   const ctx=canvas.getContext('2d')
@@ -183,13 +183,10 @@ export function playerArt(audio) {
     if (!id) return
     const image=new Image()
     preview={id,image}
-    image.src='/songs/'+id+'/cover'
-    image.decode().then(()=>{
-      if (preview?.image===image) {
-        next=texture(image)
-        preview.at=audio.currentTime
-      }
-    }).catch(()=>{ if (preview?.image===image) preview.failed=true })
+    loadCover(image,id,()=>preview?.image===image,()=>{
+      next=texture(image)
+      preview.at=audio.currentTime
+    },()=>{ preview.failed=true })
   }
 
   function draw(now) {
@@ -328,16 +325,16 @@ export function playerArt(audio) {
     image.alt=''
     if (song.photoCover) image.className='photo'
     cover=image
-    image.src='/songs/'+track+'/cover'
-    image.decode().then(()=>{
-      if (image!==cover) return
+    loadCover(image,track,()=>image===cover,()=>{
       frame.replaceChildren(image)
       current=texture(image)
-    }).catch(()=>{ if (image===cover) cover=null })
+      decoded(track,image.src)
+    },()=>{ image.failed=true })
   }
 
   function resume() {
     if (preview?.failed) select()
+    if (cover?.failed) cover=null
     stalled=audio.readyState<3
     analyze()
     start()

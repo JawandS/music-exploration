@@ -95,6 +95,7 @@ With Node 24, Playwright Core and its Chromium installed, run the following from
 node scripts/journey.mjs
 node scripts/recovery.mjs
 node scripts/sparkle.mjs
+node scripts/late-art.mjs
 ```
 
 The journey prints a private temporary directory containing viewport PNGs. Compare both themes, especially 320 and 390 pixels, against the prior release. Verify the radio transport, direct Create song sheet, aligned Settings rows, Library, navigation focus, keyboard and ready queue action. The recovery test interrupts startup, playback and submitted jobs. Check that status reads use the same ID and do not submit music again. A simulated visibility change cannot establish whether a physical speaker remains audible.
@@ -102,3 +103,5 @@ The journey prints a private temporary directory containing viewport PNGs. Compa
 Follow [phone review](ui-review.md) for the independent walkthrough and reviewer record. Commit the candidate and send its SHA, fixture frames, verdict and device gaps to the orchestrator. Under the planning hold after the final fetch run `python3 scripts/review_ui.py check origin/main HEAD` from the clean candidate before merging its PR. Recheck any changed candidate. Verify both deployed hosts with existing recordings and check the served revision.
 
 The optional playback log keeps the last 80 transitions in memory until cleared or locked. Use start source, play result, system actions, volume, mute and queue state to distinguish interruptions from an empty queue. Media time and accepted play calls cannot establish audible output. Compare an output measurement and physical Android listening before attributing silence to an app or OS action.
+
+Start the playback log before Generate to measure elapsed milliseconds from the tap. Server durations cover refinement, SDK setup, music request to first byte and accumulation of the first 48 KB. Compare interrupted waits, stream readiness, loaded data and playing events against these stages. A response can report several earlier stages together. The log contains no prompt or song ID. The late artwork journey uses loopback fixtures for a failed first read, a corrupt image, paused playback and a visibility change. It never buys a recording.
