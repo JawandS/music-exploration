@@ -38,9 +38,7 @@ function timing(res,clock) {
 export function station(env = process.env, request = fetch, shutdown) {
   const { RADIO_PASSWORD: password = '', ELEVENLABS_API_KEY: key } = env
   // Stamp the document once. An open player keeps its own build until reload.
-  const sha=env.RAILWAY_GIT_COMMIT_SHA || ''
-  const revision=/^[a-f0-9]{7,64}$/i.test(sha) ? sha.slice(0,7) : 'local'
-  const home=Buffer.from(assets.get('/')[1].toString().replace('<!--build-->',pkg.version+' · '+revision))
+  const home=Buffer.from(assets.get('/')[1].toString().replace('<!--version-->',pkg.version))
   const configured = Boolean(password.length >= 16 && key?.trim())
   const root = env.RAILWAY_ENVIRONMENT_ID ? '/data' : (env.RADIO_DATA_DIR || 'private/radio')
   const store = library(root)
