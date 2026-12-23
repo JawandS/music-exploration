@@ -886,3 +886,51 @@ http('Dynamic preserves negated choices, filters optional titles and logs a boun
   await restart()
   assert.equal((await list()).find(s=>s.seconds===180).refinement,'rejected')
 })
+
+http('owner learning changes subsequent briefs, never leaks into shares and resets independently',async t=>{
+  const music=[],drafts=[]
+  const {post,get,restart,list}=await fixture(t,async(url,opts)=>{
+    if (url.endsWith('subscription')) return Response.json({character_limit:2000,character_count:0})
+    if (url.endsWith('/generations')) return new Response(null,{status:503})
+    const body=JSON.parse(opts.body)
+    if (url.endsWith('/responses')) {
+      drafts.push(body)
+      const chosen=JSON.parse(body.input).choices
+      const brief=chosen?.voice==='chopped'?'Slow and bouncy with intense drums and clipped wordless vocal chops.':
+        body.instructions.includes('Prefer light bass')?'Subtle bass and quiet swinging jazz. No vocals.':'Thick strings, brushed drums and mellow brass.'
+      return answer(JSON.stringify({brief,seconds:146,hasNamedReferences:false,references:[],lyrics:'',lyricMode:'none'}))
+    }
+    music.push(body)
+    return audio(11)
+  },{OPENAI_API_KEY:'mock'})
+  const job=song({prompt:'Dreamy Jazz',seconds:'dynamic'})
+  const first=await (await post('/song',job)).json()
+  assert.equal(first.refineFailed,false)
+  const data={id:job.requestId,event:randomUUID(),slot:'morning',action:'replay',epoch:0}
+  assert.equal((await post('/taste',data,false)).status,401)
+  assert.equal((await post('/taste',{...data,action:'invalid'})).status,400)
+  assert.equal((await post('/taste',data)).status,200)
+  assert.equal((await (await post('/taste',data)).json()).metrics.replay,1)
+  const update=await post('/taste',{action:'answer',epoch:0,event:randomUUID(),trait:'bass',value:'light'})
+  assert.equal(update.status,200)
+  await restart()
+  assert.equal((await (await get('/library')).json()).learning.answers.bass,'light')
+  await post('/share',{id:data.id,public:true})
+  const shared=await (await get('/s/'+data.id,false)).text()
+  assert.doesNotMatch(shared,/morning|replay|learning|Dreamy Jazz|metrics/)
+  await post('/song',song({prompt:'Quiet instrumental'}))
+  assert.match(music[1].prompt,/Subtle bass/)
+  assert.match(drafts[1].instructions,/Optional colors: Jazz/)
+  assert.doesNotMatch(JSON.stringify(drafts[1]),/morning|metrics|replay|Dreamy Jazz/)
+  const choices={bass:'heavy',groove:'bouncy',pace:'slow',energy:'intense',voice:'chopped',texture:'distortion'}
+  const result=await (await post('/song',song({prompt:'',choices,seconds:'dynamic'}))).json()
+  assert.equal(result.refineFailed,false)
+  assert.equal(music.length,3)
+  assert.equal(music[2].music_length_ms,146000)
+  assert.match(music[2].prompt,/springy syncopation.*prominent low end.*unhurried tempo.*powerful attack.*wordless vocal chops.*distortion/)
+  assert.doesNotMatch(music[2].prompt,/Lyrics:/)
+  await post('/rate',{id:data.id,rating:'like'})
+  await post('/taste',{action:'reset',event:randomUUID()})
+  assert.equal((await list()).find(s=>s.id===data.id).rating,'like')
+  assert.deepEqual((await (await get('/library')).json()).learning.answers,{})
+})

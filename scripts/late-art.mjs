@@ -74,7 +74,7 @@ async function run(width,colorScheme,mode) {
     await tap('#createToggle')
     await page.fill('#description','Night roads and low strings')
     await tap('#soundChoices summary')
-    for (const value of ['instrumental','slow','heavy','intense']) await tap('#options [value='+value+']')
+    for (const value of ['instrumental','slow','heavy','intense']) await tap('#buildBody [value='+value+']')
     await tap('#add')
     if (mode==='playing') {
       await page.waitForFunction(()=>document.querySelector('ol li small')?.textContent.includes('Refining'))

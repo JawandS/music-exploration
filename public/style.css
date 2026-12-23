@@ -235,16 +235,16 @@ body:has(#wave[data-active]) {
 #buildBody { display:grid; gap:12px }
 .writing, #flavor input { width:100%; min-width:0; padding:9px 10px; background:var(--panel); border:1px solid var(--rule); border-radius:12px }
 #description { resize:vertical; min-height:48px }
-#options, #flavor { display:grid; gap:12px }
-#options fieldset { display:flex; min-width:0; margin:0; padding:0; border:0 }
-#options legend, #flavor label { font-size:.88rem; font-weight:600 }
-#options legend { padding:0 0 4px }
-#options button { flex:1; background:var(--sage); border-radius:0; font-size:.85rem; font-weight:500 }
-#options button:first-of-type { border-radius:12px 0 0 12px }
-#options button:last-child { border-radius:0 12px 12px 0 }
-#options button[aria-pressed=true] { background:var(--action); color:var(--on-action) }
-#options button[aria-pressed=true]:focus-visible { outline-color:var(--on-action) }
-#options fieldset:last-child button:first-of-type { flex:1.5 }
+:is(#options,#extras), #flavor { display:grid; gap:12px }
+:is(#options,#extras) fieldset { display:flex; min-width:0; margin:0; padding:0; border:0 }
+:is(#options,#extras) legend, #flavor label { font-size:.88rem; font-weight:600 }
+:is(#options,#extras) legend { padding:0 0 4px }
+:is(#options,#extras) button { flex:1; background:var(--sage); border-radius:0; font-size:.85rem; font-weight:500 }
+:is(#options,#extras) button:first-of-type { border-radius:12px 0 0 12px }
+:is(#options,#extras) button:last-child { border-radius:0 12px 12px 0 }
+:is(#options,#extras) button[aria-pressed=true] { background:var(--action); color:var(--on-action) }
+:is(#options,#extras) button[aria-pressed=true]:focus-visible { outline-color:var(--on-action) }
+
 #flavor { grid-template-columns:repeat(2,minmax(0,1fr)) }
 #flavor input { margin-top:4px; font-size:1rem; font-weight:400 }
 #buildActions { border-top:1px solid var(--line); padding:12px var(--gutter); flex:none }
@@ -252,7 +252,7 @@ body:has(#wave[data-active]) {
 @media(max-height:730px) {
   #sheet:has(#buildBody:not([hidden])) { max-height:97dvh }
   #sheetBody:has(#buildBody:not([hidden])) { padding-bottom:10px }
-  #options, #buildBody { gap:6px }
+  :is(#options,#extras), #buildBody { gap:6px }
   #description { height:48px }
   #buildActions { padding-block:5px }
 }
@@ -356,7 +356,7 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
 #buildActions p { margin-bottom:4px }
 #readback { display:block; line-height:1.4; font-weight:400; font-size:.85rem; color:var(--muted) }
 #soundChoices summary { list-style-position:inside }
-#options,#flavor { margin-top:12px }
+:is(#options,#extras),#flavor { margin-top:12px }
 #resetChoices { margin-top:8px }
 #photoRow { flex-wrap:wrap }
 #photoRow:has(#preview:not([hidden])) #attach svg { display:none }
@@ -376,3 +376,32 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
 #upnext .remember { min-height:44px; font-size:.88rem }
 #flavor label:last-of-type { grid-column:1/-1 }
 #player:has(#transport:not([hidden])) #playSleeve span { visibility:hidden }
+
+#tasteTab span:last-child { margin-left:auto }
+#tastePanel label { min-height:56px; justify-content:space-between; width:100%; font-size:1rem }
+#tastePanel p { max-width:40ch; margin-bottom:16px }
+#forget,#clearTaste { color:var(--rust) }
+#forget { margin-top:16px; text-align:left }
+#question { display:flex; align-items:center; min-height:46px; gap:4px; font:500 .86rem/1.2 system-ui }
+#question span { margin-right:auto }
+#question button { min-height:44px; min-width:44px; padding:0 6px; color:var(--action); font-size:inherit; font-weight:600 }
+#question button:not([aria-label]) { background:var(--sage); border-radius:12px }
+@media(max-width:359px) { #question { gap:2px; font-size:.8rem } }
+#starters { display:flex; gap:5px }
+#starters button { flex:1; min-width:0; line-height:1.2; font-size:.81rem; border:1px solid var(--rule); border-radius:14px; padding:4px }
+#starters button[aria-pressed=true] { background:var(--action); color:var(--on-action) }
+#adjust { display:flex; justify-content:space-between }
+#adjust button { font-size:.86rem; margin:0 }
+#options { margin:0; gap:8px }
+#options button { min-width:0; padding:0 3px }
+#options button[value=chopped] { flex:1.35 }
+#suggest { margin-right:auto; gap:6px; color:var(--rust); font-size:.88rem }
+#suggest::after { content:'New idea' }
+#photoRow:has(#preview[hidden]),#photoStatus:empty { display:none }
+#flavor label:nth-last-of-type(2) { grid-column:1/-1 }
+@media(max-width:359px) { #options button { font-size:.79rem } }
+#adjust:has(#resetChoices:disabled):has(#undoSound[hidden]) { display:none }
+@media(max-width:359px) {
+  #station:has(#tastePanel:not([hidden])) #pageHeading h1 { font-size:1.13rem }
+  #readback { font-size:.8rem }
+}

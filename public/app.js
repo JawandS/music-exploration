@@ -1,3 +1,5 @@
+import {learning} from './learning.js'
+import {period} from './taste.js'
 import { sleeve, loadCover } from './sleeve.js'
 import { dictation } from './dictate.js'
 import { readChoices } from './choices.js'
@@ -87,6 +89,7 @@ const number = new Intl.NumberFormat(undefined,{maximumFractionDigits:2})
 let libraryTimer, libraryVersion = 0, creditsVersion = 0
 
 const audio = new Audio()
+const taste=learning(audio,ownerRequest)
 const trace=playbackLog(audio,()=>!queue.length ? 'empty' : queue[0].ready ? 'ready' : 'pending')
 let mediaCover
 const art = playerArt(audio,(id,src)=>{
@@ -168,10 +171,10 @@ function refill() {
   if (!sessionId) return
   if (!active && !generating && !pausedJob) {
     mix.restart()
-    idlePick=queue.length ? (queue[0].ready && queue[0]) : mix.picks(catalog,queue)[0]
+    idlePick=queue.length ? (queue[0].ready && queue[0]) : mix.picks(catalog,queue,null,taste.state)[0]
   } else if (active && started && autoQueue.checked) {
     const slots=2-queue.filter(item=>item.auto).length
-    if (slots>0) for (const song of mix.picks(catalog,queue,active).slice(0,slots)) {
+    if (slots>0) for (const song of mix.picks(catalog,queue,active,taste.state,slots).slice(0,slots)) {
       queue.push({...song,auto:true,ready:true})
     }
   }
@@ -250,7 +253,11 @@ function createQueueRow(track) {
     const at = queue.indexOf(track)
     if (at<0) return
     queue.splice(at,1)
-    mix.remove(track.id)
+    if (track.auto && mix.dismiss(track.id,catalog.get(track.id)?.index)) {
+      taste.remove(track.id)
+      // Only replace untouched suggestions, never manual or commissioned rows.
+      for (let i=queue.length-1;i>=0;i--) if (queue[i].auto) queue.splice(i,1)
+    } else if (!track.pending) mix.remove(track.id)
     $('#queueStatus').textContent = track.pending ? 'Removed from playback. Generation continues and credits may apply.' : ''
     playFrontOrRender()
   }
@@ -353,8 +360,9 @@ function previous() {
 
 function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false, autoplay=true, source='advance') {
   trace.note(source+(!next ? (queue.length ? '-pending' : '-empty') : autoplay ? '-selected' : '-held'))
+  if (source==='skip') taste.skip()
   if (!back && started && active && sessionId) {
-    mix.finish(active.id,audio.currentTime/(mediaLength() || active.seconds))
+    mix.finish(active.id)
     played.push(active)
     if (played.length>50) played.shift()
   }
@@ -365,6 +373,8 @@ function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false,
   dispose(active)
   mediaCover=null
   active = next
+  if (next && ['library','previous','queue'].includes(source)) mix.accept(next.id)
+  taste.select(next,next?.manual && ['ended','advance','skip'].includes(source) ? 'queue' : source)
   $('#playerAlert').textContent = ''
   if (active?.id) audio.src = '/songs/' + active.id + '/audio'
   render()
@@ -436,11 +446,14 @@ function showJob(text, failed = false) {
   if (failed) requestAnimationFrame(()=>{ if (job.hasAttribute('data-failed')) revealFeedback() })
   syncProgress()
 }
-let edits=0
+let edits=0,generatedIdea
+$('#buildBody').addEventListener('soundedit',()=>{edits++})
 const build = builder()
 const description=$('#description')
 description.oninput=()=>{
   edits++
+  generatedIdea=null
+  build.reconcile(description.value)
   $('#undoIdea').hidden=true
   $('#buildError').textContent=''
 }
@@ -494,7 +507,7 @@ async function jobResponse(track, session, checkOnly, epoch) {
   while (sessionId === session && epoch === revision) {
     const {prompt,seconds,requestId} = track
     try {
-      const response = submit ? await api('/song',{prompt,seconds,requestId,choices:track.choices,photo:track.photo,progressive},undefined,trace.measuring)
+      const response = submit ? await api('/song',{prompt,seconds,requestId,slot:period(),choices:track.choices,photo:track.photo,progressive},undefined,trace.measuring)
         : await api('/jobs/' + requestId + (progressive && !track.streaming ? '?wait' : ''),undefined,AbortSignal.timeout(6500))
       const status = await response.json()
       if (sessionId!==session || epoch!==revision) return
@@ -670,7 +683,7 @@ function updateMedia() {
     if (!active?.streaming && mediaLength() && Number.isFinite(seconds)) audio.currentTime = Math.max(0,Math.min(seconds,mediaLength()))
   }
   const handlers = {
-    play:()=>play('system'),pause:()=>audio.pause(),nexttrack:()=>advance(),
+    play:()=>play('system'),pause:()=>audio.pause(),nexttrack:()=>advance(undefined,false,true,'skip'),
     previoustrack:played.length ? previous : null,
     seekto:event=>seek(event.seekTime),
     seekbackward:event=>seek(audio.currentTime-(event.seekOffset || 10)),
@@ -762,6 +775,7 @@ function resetStation(keepJob=false) {
   if (!keepJob) rememberJob()
   mix.reset()
   trace.reset()
+  taste.reset()
   speech.reset()
   revision++
   interruptedView = null
@@ -776,6 +790,8 @@ function resetStation(keepJob=false) {
   art.clear()
   views.reset()
   build.reset()
+  build.clearPalette()
+  generatedIdea=null
   clearCatalog()
   $('#duration').value='dynamic'
   $('#duration').onchange()
@@ -961,20 +977,27 @@ $('#suggest').onclick = async () => {
   if (speech.busy()) return createError('Finish dictating first.')
   const edit=edits
   const before = description.value
+  const original=generatedIdea?.result===before ? generatedIdea.original : before
   button.disabled = true
   button.setAttribute('aria-busy','true')
   render()
   createError('')
   try {
-    const idea = await ownerRequest('/suggest',{})
+    const idea = await ownerRequest('/suggest',{slot:period()})
     if (!idea || edit!==edits || speech.busy()) return
     if (description.value !== before || $('#buildBody').hidden) return
-    description.value = idea.prompt
+    // Keep supplied words, including a trailing Lyrics block, intact.
+    const result=original.trim() ? idea.prompt+'\n'+original : idea.prompt
+    if (result.length>500) return createError('Not enough space for this idea. Your words are unchanged.')
+    const prior=generatedIdea
+    description.value=result
     description.oninput()
+    generatedIdea={result,original}
     $('#undoIdea').hidden=!before.trim()
     $('#undoIdea').onclick=()=>{
       description.value=before
       description.oninput()
+      generatedIdea=prior
     }
     description.focus()
   } catch (error) { if (edit===edits) createError(error.message) }
@@ -1053,6 +1076,10 @@ async function updateSong(song,path,change) {
     const updated = await ownerRequest(path,{id:song.id,...change})
     if (!updated) return
     sharingPending.delete(song.id)
+    if (path==='/rate' && updated.rating==='like') {
+      mix.accept(updated.id)
+      taste.like(song)
+    }
     applySong(updated)
     render()
     refreshLibrary()
@@ -1274,7 +1301,8 @@ function details(song,tags) {
     $('.enqueue').onclick=()=>{
       const row=catalog.get(song.id).entry
       const more=row.querySelector('.more')
-      enqueueManual(queue,{...song,ready:true})
+      mix.accept(song.id)
+      enqueueManual(queue,{...song,ready:true,manual:true})
       playFrontOrRender()
       views.close()
       $('#added').textContent='Added to queue · '+shortTitle(song)
@@ -1365,6 +1393,8 @@ async function refreshLibrary(attempt=0) {
     const result = await ownerRequest('/library')
     if (!result || version !== libraryVersion) return
     const {songs} = result
+    taste.sync(result.learning)
+    build.palette(result.palette)
     for (const song of [...songs].reverse()) applySong(song,true)
     filterLibrary(true)
     const nextCheck = songs.reduce((delay,song)=>Math.min(delay,
