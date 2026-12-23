@@ -30,7 +30,9 @@ Keep internal review requests, approvals, corrections and routine progress betwe
 
 ## Create a song in chat
 
-Only a direct owner request to make a recording authorizes one generation. Discussing an idea, requesting a prompt, reporting a failure or setting up the tool does not authorize a song. Use the existing production API from this checkout. No releases or new credentials needed.
+Use [music generation](../music-generation/SKILL.md) for briefs, feedback and provider checks.
+
+Track the latest authorized count, timing and owner of submission. One song at a time means wait for feedback before the next. A queued song waits for verified release when requested. Discussing an idea, requesting a prompt, reporting a failure or setting up the tool does not authorize a song. Use the existing production API from this checkout. No releases or new credentials needed.
 
 - Run `node --env-file=.env skills/orchestrator/song.mjs check` for access. Allocate one UUID with `node -p 'crypto.randomUUID()'` and retain it for the request before sending anything.
 - Run `node --env-file=.env skills/orchestrator/song.mjs generate` with private JSON on stdin containing requestId, prompt, optional seconds (Dynamic by default), choices per public/choices.js and optional local slot. New songs default to public by link. For an explicit private request or authorized test use `"public":false` only on a release supporting private creation. Never log credentials or commit requests. Refinement must succeed before submission.
