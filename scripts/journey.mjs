@@ -14,7 +14,7 @@ const frames=await mkdtemp(join(tmpdir(),'radio-frames-'))
 console.log('Private frames in',frames)
 const password=randomUUID()
 const store=library(dir)
-const server=station({RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'mock',OPENAI_API_KEY:'mock',RADIO_DATA_DIR:dir},
+const server=station({RAILWAY_GIT_COMMIT_SHA:'abc1234def56789',RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'mock',OPENAI_API_KEY:'mock',RADIO_DATA_DIR:dir},
   async()=>Response.json({character_count:1,character_limit:12501}))
 const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']})
 async function save(id,title,rating=null) {
@@ -37,6 +37,7 @@ async function journey(width,colorScheme) {
     const request=route.request()
     const url=new URL(request.url())
     if (url.origin!==origin) return route.abort()
+    if (url.pathname==='/health') errors.push('Live version lookup')
     if (url.pathname==='/song') {
       const body=request.postDataJSON()
       posts.push(body)
@@ -98,7 +99,16 @@ async function journey(width,colorScheme) {
   assert(await page.isChecked('#autoQueue'))
   await tap('#autoQueue')
   await button('Settings').tap()
+  assert.match(await page.textContent('#version'),/^Version .+ · abc1234$/)
+  const head=await page.evaluate(()=>player.currentTime)
   await shot('settings')
+  await page.waitForFunction(t=>!player.paused && player.currentTime>t,head)
+  assert(await page.isVisible('#return'))
+  await tap('#return')
+  await button('Pause').waitFor()
+  await button('Settings').tap()
+  await button('Sign out').tap()
+  await button('Cancel').tap()
   await page.reload()
   await page.waitForSelector('#listen')
   assert(!await page.isChecked('#autoQueue'))

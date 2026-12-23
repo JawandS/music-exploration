@@ -294,3 +294,13 @@ test('Unheard installs from the station root with correctly typed local assets',
     assert.match(script.headers.get('cache-control'),/no-store/)
   }
 })
+
+test('the delivered settings label belongs to that build, including a safe local fallback',async t=>{
+  const {default:pkg}=await import('../package.json',{with:{type:'json'}})
+  for (const [sha,label] of [['1234567deadbeef','1234567'],['89abcdef0123456','89abcde'],[undefined,'local'],['<bad>','local']]) {
+    const {send}=await setup(t,assert.fail,{...config,RAILWAY_GIT_COMMIT_SHA:sha})
+    const page=await (await send('/')).text()
+    assert(page.includes('<p id="version">Version '+pkg.version+' · '+label+'</p>'))
+    assert(!page.includes('<!--build-->'))
+  }
+})
