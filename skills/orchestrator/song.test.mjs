@@ -4,7 +4,7 @@ import {ownerAPI} from './song.mjs'
 
 test('chat song uses the exact preview once and recovers a lost response by reading',async t=>{
   const requestId=crypto.randomUUID()
-  const input={prompt:'Quiet synths',requestId,choices:{bass:'heavy'},seconds:'dynamic',slot:'night'}
+  const input={title:'Night Bus',prompt:'Quiet synths',requestId,choices:{bass:'heavy'},seconds:'dynamic',slot:'night'}
   let submitted=0, refuse=true, ready=false, shared=false
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     assert.equal(options.redirect,'error')
@@ -13,11 +13,13 @@ test('chat song uses the exact preview once and recovers a lost response by read
     if (pathname==='/unlock') return Response.json({session:'fixture'},{headers:{'set-cookie':'token=fake; Secure'}})
     assert.equal(options.headers.Cookie,'token=fake')
     assert.equal(options.headers['x-radio-session'],'fixture')
+    if (pathname==='/session') return Response.json({session:'fixture',explicitTitle:true})
     if (pathname==='/jobs/'+requestId) {
       if (ready) return Response.json({id:requestId,public:shared,seconds:123,refinedPrompt:'fixture'})
       return submitted?Response.json({requestId},{status:202}):Response.json({reason:'status_unknown'},{status:409})
     }
     if (pathname==='/refine') {
+      assert.equal(JSON.parse(options.body).title,input.title)
       if (refuse) return Response.json({},{status:422})
       return Response.json({brief:'fixture',token:'approved',seconds:123})
     }
@@ -44,11 +46,12 @@ test('chat song uses the exact preview once and recovers a lost response by read
 
 test('private cue checks run before spend and never reach the server',async t=>{
   let calls=0,paid=0,brief='Solo flute\n\nLyrics:\nDouble time'
-  const input={requestId:crypto.randomUUID(),prompt:'Quick verse',seconds:100,requiredCues:[['double time','rapid verse']]}
+  const input={title:'Night Bus',requestId:crypto.randomUUID(),prompt:'Quick verse',seconds:100,requiredCues:[['double time','rapid verse']]}
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     calls++
     const path=new URL(url).pathname
     if(path==='/unlock') return Response.json({session:'fixture'},{headers:{'set-cookie':'token=fake'}})
+    if(path==='/session') return Response.json({session:'fixture',explicitTitle:true})
     if(path.startsWith('/jobs/')) return Response.json({},{status:409})
     if(path==='/song') paid++
     if(options.body.includes('requiredCues')) throw Error('private data')
@@ -67,12 +70,12 @@ test('private cue checks run before spend and never reach the server',async t=>{
 
 test('direct brief requires support, checks cues, preserves original and skips refinement',async t=>{
   const prompt='  English vocal\n\nLyrics:\n'+'line\n'.repeat(110)
-  const input={requestId:crypto.randomUUID(),prompt,seconds:100,enhance:false,slot:'night',public:false}
+  const input={title:'Night Bus',requestId:crypto.randomUUID(),prompt,seconds:100,enhance:false,slot:'night',public:false}
   let supported=false,submits=0,refines=0
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     const path=new URL(url).pathname
     if(path==='/unlock')return Response.json({session:'s'},{headers:{'set-cookie':'token=fake'}})
-    if(path==='/session')return Response.json({session:'s',configured:true,openai:false,directBrief:supported})
+    if(path==='/session')return Response.json({session:'s',configured:true,openai:false,directBrief:supported,explicitTitle:supported})
     if(path.startsWith('/jobs/'))return Response.json({},{status:409})
     if(path==='/refine')refines++
     assert.equal(path,'/song')
@@ -91,4 +94,23 @@ test('direct brief requires support, checks cues, preserves original and skips r
   assert.equal((await api.generate({...input,requiredCues:[['English']]})).state,'pending')
   assert.equal(submits,1)
   assert.equal(refines,0)
+})
+
+test('missing and generic titles fail before either provider, old server cannot drop the title',async t=>{
+  const calls=[]
+  t.mock.method(globalThis,'fetch',async url=>{
+    const path=new URL(url).pathname
+    calls.push(path)
+    if(path==='/unlock')return Response.json({session:'s'},{headers:{'set-cookie':'token=fake'}})
+    if(path.startsWith('/jobs/'))return Response.json({},{status:409})
+    return Response.json({session:'s',directBrief:true})
+  })
+  const api=await ownerAPI('fixture password')
+  for(const enhance of [true,false]){
+    const job={prompt:'Heavy groove',requestId:crypto.randomUUID(),seconds:80,enhance}
+    for(const title of [undefined,' ','Recording 41','Untitled','x'.repeat(73)])
+      await assert.rejects(api.generate({...job,title}),/song title/)
+    await assert.rejects(api.generate({...job,title:'Low Water'}),/Title support unavailable/)
+  }
+  assert.ok(calls.every(p=>p==='/unlock'||p==='/session'||p.startsWith('/jobs/')))
 })

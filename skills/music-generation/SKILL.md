@@ -4,6 +4,8 @@ description: Translate listener feedback into a brief, review an ElevenLabs inte
 ---
 ## Feedback loop
 
+Check the shared checkout for `private/generation-paused` first. While paused record feedback only. Remove the marker only when the listener explicitly resumes or requests a new take. A discussion, compliment or critique alone does not lift a pause.
+
 For each new round of song feedback in chat, record the reaction and generate one follow-up without asking for confirmation. Act on the most useful change while retaining what worked. Combine comments about multiple songs into one take. Respect pauses, spending limits, requests for discussion only and explicit timing. A product bug, app rating or unrelated comment alone never initiates a take.
 
 Use one stable take name per feedback round. On a repeated message, handoff or resumed session, recover the existing request by name before considering a new submission. Lead with the verified listening link and one change to listen for. Let ordinary reactions drive the next iteration without requiring a questionnaire.
@@ -28,7 +30,7 @@ Use standing authorization for useful local and live listening experiments witho
 - For implementation test dropped cues, exact lyrics, an instrumental, a backing-only exclusion and a lost response with fixtures. Keep automated tests offline.
 ## Run one take
 
-Use the [take runner](take.mjs) from the shared checkout. Pipe the private JSON described in the owner client skill, omitting requestId, to `node --env-file=.env skills/music-generation/take.mjs generate NAME`. Choose one stable lowercase name per approved take. It checks configuration, reserves a private UUID, refines, submits once, follows the job and runs the public recording review. Read the returned samples together. Private recordings skip guest checks.
+Use the [take runner](take.mjs) from the shared checkout. Pipe the private JSON described in the owner client skill, omitting requestId, to `node --env-file=.env skills/music-generation/take.mjs generate NAME`. Choose one stable lowercase name per approved take. Separately supply a distinctive public-safe `title` (1–72 characters) for both direct and refined takes. Draw on a concrete image or musical gesture. Keep it out of the provider prompt. Never send a numbered placeholder or proceed without title support. Verify the saved title before sharing. It checks configuration, reserves a private UUID, refines, submits once, follows the job and runs the public recording review. Read the returned samples together. Private recordings skip guest checks.
 
 Choose `"enhance":false` for an agent-authored, ready-to-send prompt with explicit integer `seconds` (3–600). Write the complete direction, including any desired vocal language, arrangement, exclusions and original lyrics. This passes the trimmed prompt (1–4100 characters) directly to ElevenLabs. No profile, expansion, dynamic duration, preview, photo or choice controls. Cue groups check the supplied direction. Visibility, music cost and separate cover generation still apply. If unsupported, stop. Never substitute a different mode without a decision.
 
