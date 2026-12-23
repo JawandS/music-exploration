@@ -1,6 +1,60 @@
-export class ProviderError extends Error {}
+const modelAccess = 'Check access to the Music 2.5 model in ElevenLabs.'
+const quota = 'Check your ElevenLabs credit balance and key spending limit.'
+const busy = 'ElevenLabs is busy. Wait before making another request.'
+const reasons = new Map(Object.entries({
+  bad_prompt: 'ElevenLabs rejected the description. Rephrase it or turn off refinement.',
+  invalid_text: 'Check the description for unsupported characters.',
+  max_character_limit_exceeded: 'Shorten your description or turn off refinement.',
+  invalid_parameters: 'ElevenLabs rejected a request setting. Check the description and duration.',
+  invalid_music_length: 'Try a different song duration.',
+  audio_too_long: 'Choose a shorter duration.',
+  audio_too_short: 'Choose a longer duration.',
+  unsupported_model: modelAccess, model_access_denied: modelAccess, model_not_found: modelAccess,
+  invalid_output_format: 'ElevenLabs rejected the audio format. Check the station configuration.',
+  invalid_api_key: 'Check your ElevenLabs key.',
+  insufficient_permissions: 'Enable Music access on the ElevenLabs key.',
+  missing_permissions: 'Enable Music access on the ElevenLabs key.',
+  subscription_required: 'Check the ElevenLabs subscription for Music access.',
+  quota_exceeded: quota, insufficient_credits: quota,
+  rate_limit_exceeded: busy, concurrent_limit_exceeded: busy, system_busy: busy
+}))
 
-async function musicClient(key, request) {
+// Never pass provider prose, suggestions or arbitrary field values to the SDK or browser.
+async function rejection(response) {
+  const chunks = []
+  let size = 0
+  try {
+    for await (const part of response.body) {
+      size += part.length
+      if (size > 16384) return null
+      chunks.push(part)
+    }
+    const {detail} = JSON.parse(Buffer.concat(chunks).toString())
+    const code = detail?.code ?? detail?.status
+    if (!reasons.has(code)) return null
+    const param = code === 'invalid_parameters' ? detail.param : null
+    const message = param === 'music_length_ms' ? 'ElevenLabs rejected this duration. Choose another length.'
+      : param === 'model_id' ? modelAccess
+      : param === 'prompt' ? reasons.get('bad_prompt') : reasons.get(code)
+    return {code,message}
+  } catch { return null }
+}
+
+export class ProviderError extends Error {
+  constructor(status,reason) {
+    const messages = {
+      400: 'ElevenLabs declined this request (400). The reason is unknown. Review the request before trying again.',
+      401: 'Check your ElevenLabs key and paid plan.',
+      403: 'Check Music access on your ElevenLabs key.',
+      422: 'ElevenLabs could not validate the request. Check the description and duration.',
+      429: busy
+    }
+    super(reason?.message || messages[status] || 'The music service is unavailable. Check credits before retrying.')
+    this.code = reason?.code
+  }
+}
+
+async function musicClient(key, request, failure) {
   // Avoid loading the generated SDK tree on the path to Railway readiness.
   const { ElevenLabsClient } = await import('@elevenlabs/elevenlabs-js')
   return new ElevenLabsClient({
@@ -11,8 +65,8 @@ async function musicClient(key, request) {
       const response = await request(url, { ...options, redirect: 'error' })
       if (response.ok && response.headers.get('content-type')?.startsWith('audio/')) return response
 
-      // Discard provider details before the SDK can buffer or log an error body.
-      await response.body?.cancel()
+      if (response.ok) await response.body?.cancel()
+      else failure.reason = await rejection(response)
       return new Response(null, { status: response.ok ? 502 : response.status })
     }
   })
@@ -23,7 +77,8 @@ export function audioLimit(seconds) {
 }
 
 export async function compose(prompt, seconds, key, request) {
-  const client = await musicClient(key,request)
+  const failure = {}
+  const client = await musicClient(key,request,failure)
   const timeoutInSeconds = Math.max(150, 90 + seconds * 2)
   let stream, cost = null
   try {
@@ -37,14 +92,7 @@ export async function compose(prompt, seconds, key, request) {
     const header = rawResponse.headers.get('character-cost')
     if (/^\d+$/.test(header) && Number.isSafeInteger(Number(header))) cost = Number(header)
   } catch (error) {
-    const messages = {
-      401: 'Check your ElevenLabs key and paid plan.',
-      403: 'Check Music access on your ElevenLabs key.',
-      400: 'Try another description without artist names or existing lyrics.',
-      422: 'Try a shorter description.',
-      429: 'ElevenLabs is busy or out of credits. Try later.'
-    }
-    throw new ProviderError(messages[error.statusCode] || 'The music service is unavailable.')
+    throw new ProviderError(error.statusCode,failure.reason)
   }
   let size = 0
   const chunks = []

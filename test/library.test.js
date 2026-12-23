@@ -169,3 +169,28 @@ http('long jobs poll safely and duplicate delivery cannot compose twice',async t
   assert.equal(result.cost,0)
   assert.equal(calls,1)
 })
+
+http('a rejected composition after 202 reports only safe details and never resubmits',async t=>{
+  let release, calls=0
+  const {post,get}=await fixture(t,async url=>{
+    if(url.endsWith('/subscription')) return new Response(null,{status:403})
+    calls++
+    return new Promise(resolve=>release=resolve)
+  })
+  const job=song(), path='/jobs/'+job.requestId
+  assert.equal((await post('/song',job)).status,202)
+  assert.equal((await get(path)).status,202)
+  release(Response.json({detail:{code:'invalid_parameters',param:'music_length_ms',
+    message:'private details',prompt:job.prompt}},{status:400}))
+  for(let i=0;i<2;i++) {
+    const response=await get(path)
+    assert.equal(response.status,502)
+    const result=await response.json()
+    assert.equal(result.failed,true)
+    assert.equal(result.code,'invalid_parameters')
+    assert.match(result.error,/duration/i)
+    assert.doesNotMatch(JSON.stringify(result),/private|artist/i)
+  }
+  assert.equal((await get(path,false)).status,404)
+  assert.equal(calls,1)
+})

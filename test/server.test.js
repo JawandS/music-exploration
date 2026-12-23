@@ -97,7 +97,7 @@ test('serialized jobs, provider error privacy, recovery and hourly bound', async
   finish(new Response('sensitive error',{status:403}))
   const failed = await first
   assert.equal(failed.status,502)
-  assert.deepEqual(await failed.json(),{error:'Check Music access on your ElevenLabs key.'})
+  assert.deepEqual(await failed.json(),{failed:true,error:'Check Music access on your ElevenLabs key.'})
   for (let i=0;i<11;i++) assert.equal((await (await song('track '+i)).json()).prompt,'track '+i)
   assert.deepEqual(prompts.slice(0,3),['rain','track 0','track 1'])
   assert.equal((await song('extra')).status,429)
@@ -212,4 +212,29 @@ test('ten unsuccessful unlocks block additional attempts', async t => {
   const {post} = await setup(t,assert.fail)
   for (let i=0;i<10;i++) assert.equal((await post('/unlock',{password:'wrong'})).status,401)
   assert.equal((await post('/unlock',{password})).status,429)
+})
+
+test('only recognized ElevenLabs codes survive bounded error parsing', async t => {
+  let cancelled = false
+  const responses = [
+    Response.json({detail:{status:'quota_exceeded',message:'private details'}},{status:400}),
+    Response.json({detail:{code:'bad_prompt',prompt_suggestion:'private details'}},{status:400}),
+    Response.json({detail:{code:'private_details',message:'private details'}},{status:400}),
+    new Response('private details',{status:400}),
+    new Response(new ReadableStream({
+      pull(controller) { controller.enqueue(new Uint8Array(8193)) },
+      cancel() { cancelled = true }
+    }),{status:400})
+  ]
+  const {login,post}=await setup(t,()=>responses.shift())
+  const auth=await login()
+  for (const code of ['quota_exceeded','bad_prompt',undefined,undefined,undefined]) {
+    const result=await post('/song',{prompt:'private fixture'},auth)
+    assert.equal(result.status,502)
+    const details=await result.json()
+    assert.equal(details.code,code)
+    assert.doesNotMatch(JSON.stringify(details),/private|artist|lyrics/i)
+    if (!code) assert.match(details.error,/unknown/)
+  }
+  assert.equal(cancelled,true)
 })

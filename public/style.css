@@ -251,3 +251,28 @@ dialog p { margin-block: 12px }
   .row #suggest { padding: 0 4px; font-size: .8rem }
   #request > .row:first-child { gap: 4px }
 }
+
+#job {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--action);
+  border-radius: 4px;
+  background: var(--panel);
+  scroll-margin: 16px;
+}
+#jobStatus { color: var(--ink); font-weight: 650 }
+#job[data-failed] { border-color: var(--rust) }
+#job[data-failed] p { color: var(--rust) }
+#job button { text-decoration: underline; text-underline-offset: 3px; padding-inline: 0 }
+#jobJump {
+  position: fixed;
+  z-index: 2;
+  inset-inline: 0;
+  bottom: max(12px,env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: fit-content;
+  max-width: 90vw;
+  background: var(--action);
+  color: var(--on-action);
+  box-shadow: 0 2px 10px #0002;
+}

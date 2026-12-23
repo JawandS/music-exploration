@@ -76,6 +76,11 @@
         <p>OpenAI uses your requests and ratings for ideas and creates cover art. Charges may apply.</p>
       </div>
       <p id="noAI" hidden>OpenAI is unavailable. Your original prompt goes to ElevenLabs.</p>
+      <div id="job" hidden>
+        <p id="jobStatus" tabindex="-1" role="status" aria-atomic="true"></p>
+        <button type="button" id="checkJob" hidden>Check status</button>
+        <button type="button" id="restoreRequest" hidden>Swap with failed request</button>
+      </div>
       <button class="primary" id="add" disabled>Add to queue</button>
     </form>
     <p id="notice" role="alert"></p>
@@ -97,6 +102,7 @@
   </section>
 </main>
 
+<button id="jobJump" hidden></button>
 <dialog aria-labelledby="loginTitle">
   <form id="login">
     <h2 id="loginTitle">Unlock station</h2>
