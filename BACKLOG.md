@@ -1,3 +1,10 @@
 # Approved work
 
-No approved work remains.
+## R26 · Immersive audio animation on Listen · Music Dev Agent
+
+The seven thin contours are mostly hidden behind the sleeve and clipped to the player. Replace them with a visibly intense, edge-to-edge animated background across the entire Listen viewport during playback. No extra tap, fullscreen API, setup or new text.
+
+- Anchor the visual layer to the viewport outside the clipped player. Fill the height as well as the width, including behind the queue as it scrolls. Keep hit testing, layout, artwork and controls steady. Keep Library, login and shared pages calm and unchanged.
+- Compose luminous, broad, overlapping ribbons of color with finer waveform contours travelling across them. Use two or three contrasting tones from the current sleeve with a theme-aware fallback. Make the outer edges and lower half feel alive. Keep local contrast behind text and controls in both themes without obscuring the effect. Avoid flashes or whole-screen brightness pulses.
+- Drive travel, expansion and fine motion from actual playback time and measured sound. Broad swells should respond to low frequencies and sharper accents to attacks. Preserve dynamics on loud mastered tracks. Reuse bounded offline analysis and native playback. No extra audio downloads beyond existing analysis, microphone, provider calls or synthetic beats. Settle on silence, pause or stall. Sync on seek and switch, clear on end or lock, honor reduced motion, stop hidden or off-view work and resume at the right position. Preserve audio if analysis fails.
+- Cap canvas resolution and frame work on phones. Inspect moving footage, not just stills. Compare a quiet passage, sustained music and strong beats using existing audio. Check 320/390, desktop, both themes, keyboard and scroll, contrast, seek, next, Library return, lock and background playback. Verify smooth interaction and no audio interruption. Independent visual review, release and verify live. Send private short motion captures or sequential frames showing the difference for orchestrator review. No new spend.

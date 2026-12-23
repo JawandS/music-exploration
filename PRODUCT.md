@@ -24,7 +24,7 @@ The station plays real music. Locked visitors can unlock or listen to explicitly
 
 Use the Listen concept’s cover-led player. Put song visibility and queue actions within easy reach. Always refine requests with OpenAI, falling back to the original with a visible warning if refinement fails. Iterate on the live preview without another mockup gate.
 
-Keep the featured cover tied to the current song. Let a subtle wave in the player background respond to the sound while the cover remains steady. Prioritize uninterrupted mobile playback, privacy and reduced motion.
+Keep the current cover steady. Make Listen feel alive with bold, full-screen movement driven by the music and colored by the cover. Preserve legibility, uninterrupted mobile playback, privacy and reduced motion.
 
 Keep the player usable without explanatory paragraphs. Changing visibility must not move controls. Listening should continue when switching apps or locking the phone, with media controls for the actual track.
 
