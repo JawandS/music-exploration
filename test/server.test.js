@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { station } from '../server.js'
@@ -6,8 +10,15 @@ const password = 'not-a-real-password'
 const config = { RADIO_PASSWORD:password, ELEVENLABS_API_KEY:'fake', RAILWAY_GIT_COMMIT_SHA:'abc' }
 const audio = () => new Response('audio',{headers:{'content-type':'audio/mpeg'}})
 
+function isolated(t,env) {
+  const dir = mkdtempSync(join(tmpdir(),'station-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  return {...env,RADIO_DATA_DIR:dir}
+}
+
 async function setup(t, provider, env = config) {
-  const server = station(env, provider)
+  const server = station(isolated(t,env), (url,options)=>url.endsWith('/subscription') ?
+    new Response(null,{status:403}) : provider(url,options))
   const [handler] = server.listeners('request')
   const send = async (url, data, auth = {}, extra = {}) => {
     const chunks = data ? [Buffer.from(JSON.stringify(data))] : []
@@ -26,7 +37,8 @@ async function setup(t, provider, env = config) {
     })
     return response
   }
-  const post = send
+  const post = (url,data,...rest) => send(url,url === '/song' ?
+    {seconds:30,requestId:randomUUID(),...data} : data,...rest)
   const login = async () => {
     const result = await post('/unlock',{password})
     const cookie = result.headers.get('set-cookie').split(';')[0]
@@ -86,14 +98,14 @@ test('serialized jobs, provider error privacy, recovery and hourly bound', async
   const failed = await first
   assert.equal(failed.status,502)
   assert.deepEqual(await failed.json(),{error:'Check Music access on your ElevenLabs key.'})
-  for (let i=0;i<11;i++) assert.equal(await (await song('track '+i)).text(),'audio')
+  for (let i=0;i<11;i++) assert.equal((await (await song('track '+i)).json()).prompt,'track '+i)
   assert.deepEqual(prompts.slice(0,3),['rain','track 0','track 1'])
   assert.equal((await song('extra')).status,429)
   assert.equal(prompts.length,12)
 })
 
 test('real HTTP request and audio response', {skip: !process.env.CI}, async t => {
-  const server = station(config,audio)
+  const server = station(isolated(t,config),audio)
   await new Promise((resolve,reject) => server.once('error',reject).listen(0,'127.0.0.1',resolve))
   t.after(() => server.close())
   const base = 'http://127.0.0.1:' + server.address().port
@@ -101,10 +113,11 @@ test('real HTTP request and audio response', {skip: !process.env.CI}, async t =>
   const login = await fetch(base+'/unlock',{method:'POST', headers, body:JSON.stringify({password})})
   headers.Cookie = login.headers.get('set-cookie').split(';')[0]
   headers['X-Radio-Session'] = (await login.json()).session
-  const song = await fetch(base+'/song',{method:'POST', headers, body:JSON.stringify({prompt:'jazz'})})
+  const song = await fetch(base+'/song',{method:'POST', headers, body:JSON.stringify({prompt:'jazz',seconds:30,requestId:randomUUID()})})
   assert.equal(song.status,200)
-  assert.equal(song.headers.get('content-type'),'audio/mpeg')
-  assert.equal(await song.text(),'audio')
+  const recording = await fetch(base+'/songs/'+(await song.json()).id+'/audio',{headers})
+  assert.equal(recording.headers.get('content-type'),'audio/mpeg')
+  assert.equal(await recording.text(),'audio')
 })
 
 test('retryable failures never resubmit a paid job or expose details', async t => {
@@ -138,7 +151,7 @@ test('rejects non-audio, empty and oversized streams and releases the station', 
   const song = () => post('/song',{prompt:'jazz'},auth)
   for (let i=0;i<3;i++) assert.equal((await song()).status,502)
   assert.equal(cancelled,true)
-  assert.equal(await (await song()).text(),'audio')
+  assert.equal((await (await song()).json()).prompt,'jazz')
 })
 
 test('deadline aborts stalled audio after headers and allows another request', {timeout:5000}, async t => {
@@ -157,7 +170,7 @@ test('deadline aborts stalled audio after headers and allows another request', {
   const auth = await login()
   const song = () => post('/song',{prompt:'jazz'},auth)
   const failed = await song()
-  assert.equal(timeout.mock.calls[0].arguments[0],150000)
+  assert.ok(timeout.mock.calls.some(call=>call.arguments[0]===150000))
   timeout.mock.restore()
   assert.equal(failed.status,502)
   assert.doesNotMatch(await failed.text(),/private details/)

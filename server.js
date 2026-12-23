@@ -1,4 +1,6 @@
-import { ElevenLabsClient } from '@elevenlabs/elevenlabs-js'
+import { library, sharedPage, titleFor, validId } from './library.js'
+import { audioLimit, compose, ProviderError, balance } from './music.js'
+import { creative } from './creative.js'
 import { createServer } from 'node:http'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -8,67 +10,78 @@ const assets = new Map(['index.html', 'style.css', 'app.js'].map(name => [
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
 
-class ProviderError extends Error {}
-
-function musicClient(key, request) {
-  return new ElevenLabsClient({
-    apiKey: key,
-    maxRetries: 0,
-    timeoutInSeconds: 150,
-    logging: { silent: true },
-    async fetch(url, options) {
-      const response = await request(url, { ...options, redirect: 'error' })
-      if (response.ok && response.headers.get('content-type')?.startsWith('audio/')) return response
-
-      // Discard provider details before the SDK can buffer or log an error body.
-      await response.body?.cancel()
-      return new Response(null, { status: response.ok ? 502 : response.status })
-    }
-  })
-}
-
-async function compose(prompt, client) {
-  let stream
-  try {
-    stream = await client.music.compose({
-      prompt, modelId: 'music_v2_5', musicLengthMs: 30000
-    }, {
-      // Keep the deadline active after response headers arrive.
-      abortSignal: AbortSignal.timeout(150000)
-    })
-  } catch (error) {
-    const messages = {
-      401: 'Check your ElevenLabs key and paid plan.',
-      403: 'Check Music access on your ElevenLabs key.',
-      400: 'Try another description without artist names or existing lyrics.',
-      422: 'Try a shorter description.',
-      429: 'ElevenLabs is busy or out of credits. Try later.'
-    }
-    throw new ProviderError(messages[error.statusCode] || 'The music service is unavailable.')
-  }
-  let size = 0
-  const chunks = []
-  for await (const part of stream) {
-    size += part.length
-    if (size > 4000000) throw new Error()
-    chunks.push(part)
-  }
-  if (!size) throw new Error()
-  return Buffer.concat(chunks)
-}
-
 export function station(env = process.env, request = fetch) {
   const { RADIO_PASSWORD: password = '', ELEVENLABS_API_KEY: key } = env
   const configured = Boolean(password.length >= 16 && key?.trim())
-  const client = configured ? musicClient(key, request) : null
+  const root = env.RAILWAY_ENVIRONMENT_ID ? '/data' : (env.RADIO_DATA_DIR || 'private/radio')
+  const store = library(root)
+  const ai = env.OPENAI_API_KEY?.trim() ? creative(env.OPENAI_API_KEY, request) : null
+  const failures = new Map()
+  let activeJob, suggestions = [], suggesting = false
+
+  function jobResult(requestId) {
+    if (!validId(requestId)) return [400,{error:'Invalid request ID.'}]
+    if (activeJob === requestId) return [202,{requestId}]
+    const song = store.get(requestId)
+    if (song) return [200,song]
+    return failures.get(requestId) || [409,{error:'Request interrupted. Check the library and credits before retrying.'}]
+  }
+
+  async function generate({requestId,seconds,refine},prompt,sessionId) {
+    let refinedPrompt = null, refineFailed = false
+    try {
+      const before = await balance(key,request)
+      if (revoked.has(sessionId)) return
+      if (ai && refine !== false) {
+        try { refinedPrompt = await ai.refine(prompt,seconds) }
+        catch { refineFailed = true }
+      }
+      if (revoked.has(sessionId)) return
+      const description = refinedPrompt || prompt
+      const result = await compose(description,seconds,key,(url, options) => {
+        if (revoked.has(sessionId)) throw new Error()
+        return request(url,options)
+      })
+      let {cost} = result
+      let estimated = false
+      if (cost === null && before) {
+        const after = await balance(key,request)
+        if (after && before.limit === after.limit && after.used > before.used) {
+          cost = after.used - before.used
+          estimated = true
+        }
+      }
+      const song = {id:requestId, title:titleFor(requestId), createdAt:new Date().toISOString(),
+        prompt, refinedPrompt, refineFailed, seconds, cost, estimated, public:false, rating:null, cover:false}
+      try {
+        await store.record(song,result.audio)
+      } catch {
+        failures.set(requestId,[507,{error:'Could not save the recording. Check storage and credits before retrying.'}])
+        return
+      }
+      if (ai && !revoked.has(sessionId)) {
+        // The audio is already playable. Art failures leave the station artwork in place.
+        store.illustrate(requestId,()=>ai.cover(description)).catch(()=>{})
+      }
+    } catch (error) {
+      failures.set(requestId,[502,{error:error instanceof ProviderError ? error.message :
+        'Generation interrupted. Check your credits before trying again.'}])
+    } finally {
+      if (failures.size > 100) failures.delete(failures.keys().next().value)
+      activeJob = null
+    }
+  }
+
   // Both credentials bind the cookie to this station across redeploys.
   const signingKey = configured ? createHmac('sha256', key).update(password).digest() : null
   const revoked = new Set()
-  let busy = false, attempts = [], jobs = []
+  let attempts = [], jobs = []
   return createServer({ requestTimeout: 10000 }, async (req, res) => {
-    res.setHeader('Content-Security-Policy', "default-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+    res.setHeader('Content-Security-Policy', "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
     const send = (status, data, type = 'application/json') => {
       res.writeHead(status, { 'content-type': type })
       res.end(Buffer.isBuffer(data) ? data : JSON.stringify(data))
@@ -91,13 +104,40 @@ export function station(env = process.env, request = fetch) {
       return timingSafeEqual(Buffer.from(match[2]), Buffer.from(sign(match[1]))) ? match[1] : null
     }
 
-    if (req.method === 'GET') {
-      if (req.url === '/session') return send(200, { session: session() })
-      if (req.url === '/health') return send(200, { revision: env.RAILWAY_GIT_COMMIT_SHA || 'local', configured })
-      const asset = assets.get(req.url.split('?')[0])
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const path = req.url.split('?')[0]
+      if (path === '/session') {
+        const id = session()
+        return send(200, { session:id, openai:Boolean(id && ai) })
+      }
+      if (path === '/health') {
+        const health = {revision:env.RAILWAY_GIT_COMMIT_SHA || 'local',configured}
+        if (env.RAILWAY_ENVIRONMENT_ID) health.storage = store.available()
+        return send(200,health)
+      }
+      const asset = assets.get(path)
       if (asset) return send(200, asset[1], asset[0] + '; charset=utf-8')
+      try {
+        const link = /^\/s\/([^/]+)$/.exec(path)
+        const media = /^\/songs\/([^/]+)\/(audio|cover)$/.exec(path)
+        if (media || link) {
+          const song = store.get((media || link)[1])
+          if (!song || (!song.public && (link || !session()))) return fail(404,'Not found')
+          if (link) return send(200,sharedPage(song),'text/html; charset=utf-8')
+          if (media[2] === 'cover' && !song.cover) return fail(404,'Not found')
+          return store.stream(req,res,song,media[2])
+        }
+        if (!session()) return fail(404,'Not found')
+        if (path === '/library') return send(200,{songs:store.list()})
+        if (path === '/credits') {
+          const account = await balance(key,request)
+          return send(200,{remaining:account ? Math.max(0,account.limit-account.used) : null})
+        }
+        if (path.startsWith('/jobs/')) return send(...jobResult(path.slice(6)))
+      } catch { return fail(503,'Library unavailable.') }
+      return fail(404,'Not found')
     }
-    if (req.method !== 'POST' || !['/unlock', '/lock', '/song'].includes(req.url)) return fail(404, 'Not found')
+    if (req.method !== 'POST' || !['/unlock', '/lock', '/song', '/share', '/rate', '/suggest'].includes(req.url)) return fail(404, 'Not found')
     if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
     if (req.url === '/lock') {
       const id = session()
@@ -136,19 +176,55 @@ export function station(env = process.env, request = fetch) {
     // The public ID binds queued work to the original unlock. Only the cookie authorizes it.
     const id = session()
     if (!id || req.headers['x-radio-session'] !== id) return fail(401, 'Unlock again to continue.')
+    if (req.url === '/share' || req.url === '/rate') {
+      const share = req.url === '/share'
+      if (share ? typeof body?.public !== 'boolean' : !['like','dislike',null].includes(body?.rating)) {
+        return fail(400,'Invalid library update.')
+      }
+      try {
+        const song = store.update(body.id,share ? {public:body.public} : {rating:body.rating})
+        return song ? send(200,song) : fail(404,'Not found')
+      } catch { return fail(507,'Could not save this change. Check the library.') }
+    }
+    if (req.url === '/suggest') {
+      if (!ai) return fail(503,'OpenAI is not configured.')
+      suggestions = suggestions.filter(time => time > now - 3600000)
+      if (suggesting || suggestions.length >= 12) return fail(429,'Suggestion limit reached. Try later.')
+      suggesting = true
+      suggestions.push(now)
+      try {
+        const songs = store.list()
+        const sample = [...new Set([
+          ...songs.slice(0,2),
+          ...songs.filter(song=>song.rating === 'like').slice(0,2),
+          ...songs.filter(song=>song.rating === 'dislike').slice(0,2)
+        ])].map(({prompt,rating})=>({prompt,rating}))
+        return send(200,{prompt:await ai.suggest(sample)})
+      } catch { return fail(502,'Suggestion unavailable. Enter your own request.') }
+      finally { suggesting = false }
+    }
     const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : ''
     if (!prompt || prompt.length > 500) return fail(400, 'Enter 1–500 characters.')
-    if (busy) return fail(409, 'Station is composing. Try again later.')
+    const {requestId,seconds} = body
+    if (!validId(requestId)) return fail(400,'Invalid request ID.')
+    if (!Number.isInteger(seconds) || seconds < 3 || seconds > 600) return fail(400,'Choose 3–600 seconds.')
+    if (activeJob) return activeJob === requestId ? send(202,{requestId}) : fail(409,'Station is composing. Try again later.')
     jobs = jobs.filter(time => time > now - 3600000)
     if (jobs.length >= 12) return fail(429, 'Station limit reached. Try again in an hour.')
-    jobs.push(now)
-    busy = true
     try {
-      const song = await compose(prompt, client)
-      send(200, song, 'audio/mpeg')
-    } catch (error) {
-      fail(502, error instanceof ProviderError ? error.message : 'Generation interrupted. Check your credits before trying again.')
-    } finally { busy = false }
+      if (!store.reserve(requestId,audioLimit(seconds))) {
+        return fail(409,'Already submitted. Check the library before retrying.')
+      }
+    } catch {
+      return fail(507,'Library storage unavailable. Nothing submitted.')
+    }
+    jobs.push(now)
+    activeJob = requestId
+    let timer
+    await Promise.race([generate(body,prompt,id),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
+    clearTimeout(timer)
+    try { return send(...jobResult(requestId)) }
+    catch { return fail(503,'Library unavailable. Check credits before retrying.') }
   })
 }
 

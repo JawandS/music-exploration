@@ -12,4 +12,10 @@ Try two consecutive requests. Did the music match each description? Did the seco
 
 ## Outside this experiment
 
-No catalog search, public broadcast, social network, accounts platform, ranking model or permanent listening history. Replaying old songs during gaps remains an open idea. Discuss major recommendation changes before implementation.
+No catalog search, continuous public broadcast, social network, accounts platform or passive listening history. Revisit filler music only if gaps prove disruptive.
+
+## Owner direction · December 2026
+
+Save generated songs in a private library. Let the owner choose which recordings to share. Make duration and credit use visible. Use OpenAI to refine requests, illustrate songs and suggest the next idea from prior creations. The owner controls what is generated. Borrow WhatMatches.me Paper and Ink styling while the station develops its own visual identity.
+
+Start discovery before the first request. Offer a small range of different musical starting points, then use explicit likes and dislikes to guide the next suggestions. Treat a creation as evidence of curiosity, not necessarily approval. Keep ratings private and reversible. Favor quality for writing and cover art while keeping the player responsive.

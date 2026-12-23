@@ -39,35 +39,75 @@ function sunset() {
 }
 sunset()
 
+const theme = document.documentElement
+const systemDark = matchMedia('(prefers-color-scheme: dark)')
+try {
+  const preferred = localStorage.getItem('theme')
+  if (preferred) theme.dataset.mode = preferred
+} catch {}
+$('#theme').onclick = () => {
+  const mode = theme.dataset.mode || (systemDark.matches ? 'dark' : 'light')
+  theme.dataset.mode = mode === 'dark' ? 'light' : 'dark'
+  try { localStorage.setItem('theme',theme.dataset.mode) } catch {}
+}
+
 const queue = []
+const timeText = value => Math.floor(value / 60) + ':' + String(Math.floor(value % 60)).padStart(2,'0')
+const wait = ms => new Promise(resolve => setTimeout(resolve,ms))
+const number = new Intl.NumberFormat(undefined,{maximumFractionDigits:2})
+let openai = false
+let libraryTimer, libraryVersion = 0, creditsVersion = 0
+
 const audio = new Audio()
 let sessionId = null, checking = true, active, generating = false, demoTime = 0, demoPlaying = false
 const playing = () => sessionId ? !audio.paused : demoPlaying
 const notice = text => $('#notice').textContent = text
 
+function duration() {
+  return Number($('#duration').value === 'custom' ? $('#seconds').value : $('#duration').value)
+}
+
 function controls() {
   const time = sessionId ? audio.currentTime : demoTime
-  $('progress').value = time
-  $('output').textContent = '0:' + String(Math.floor(time)).padStart(2,'0')
+  const loaded = sessionId && Number.isFinite(audio.duration)
+  const length = loaded ? audio.duration : active?.seconds || Math.min(600,Math.max(3,duration() || 30))
+  $('#seek').disabled = !active?.ready || (sessionId && !loaded)
+  $('#seek').max = length
+  $('#seek').value = time
+  $('#seek').setAttribute('aria-valuetext',timeText(time) + ' of ' + timeText(length))
+  $('output').textContent = timeText(time)
+  $('#total').textContent = timeText(length)
   $('#play').disabled = !active?.ready
   $('#skip').disabled = !active
   $('#play').setAttribute('aria-label', playing() ? 'Pause' : 'Play')
   $('#icon').setAttribute('d', playing() ? 'M4 2H8V18H4ZM12 2H16V18H12Z' : 'M4 2L18 10L4 18Z')
-  $('#state').textContent = !active ? 'Station idle' : !active.ready ? (active.pending ? 'Composing…' : 'Waiting') : !sessionId ? 'Silent demo' : playing() ? 'On air' : 'Ready to play'
+  const status = !active ? 'Station idle' : !active.ready ? (active.pending ? 'Composing…' : 'Waiting') : !sessionId ? 'Silent demo' : playing() ? 'On air' : 'Ready to play'
+  if ($('#state').textContent !== status) $('#state').textContent = status
 }
 
 function render() {
   controls()
-  $('#title').textContent = active?.prompt || 'Your airwaves.'
+  $('#title').textContent = active?.title || active?.prompt || 'Your airwaves.'
+  showVotes($('#vote'),active)
+  const cover = $('#cover')
+  const art = active?.cover && '/songs/' + active.id + '/cover'
+  if (!art) {
+    cover.removeAttribute('src')
+    cover.hidden = true
+  } else if (cover.getAttribute('src') !== art) {
+    cover.hidden = true
+    cover.src = art
+  }
   $('#count').textContent = queue.length
   $('#empty').hidden = !!queue.length
   $('#add').disabled = checking || queue.length >= 5
   $('ol').replaceChildren(...queue.map(track => {
     const li = document.createElement('li')
     const text = document.createElement('div')
-    text.textContent = track.prompt
-    const status = document.createElement('span')
+    text.append(element('span',track.title || track.prompt))
+    const status = document.createElement('small')
     status.textContent = track.ready ? 'Ready' : track.pending ? 'Composing…' : 'Waiting'
+    status.append(' · ' + timeText(track.seconds))
     text.append(status)
     const remove = document.createElement('button')
     remove.textContent = '×'
@@ -83,7 +123,6 @@ function render() {
 }
 
 function dispose(track) {
-  if (track?.url) URL.revokeObjectURL(track.url)
   if (track?.pending) notice('Already submitted to ElevenLabs. Credits may still apply.')
 }
 
@@ -98,26 +137,27 @@ async function play() {
   controls()
 }
 
-function advance() {
+function advance(next = queue.shift()) {
   audio.pause()
   audio.removeAttribute('src')
   audio.load()
   dispose(active)
-  active = queue.shift()
+  active = next
   demoPlaying = false
   demoTime = 0
-  if (active?.url) audio.src = active.url
+  if (active?.id) audio.src = '/songs/' + active.id + '/audio'
   render()
   play()
 }
 
-async function post(path, data, signal) {
+async function api(path, data, signal = AbortSignal.timeout(20000)) {
   const result = await fetch(path, {
-    method:'POST', signal, headers:{'Content-Type':'application/json', 'X-Radio-Session':sessionId || ''},
+    method:data ? 'POST' : 'GET', signal, headers:{'Content-Type':'application/json', 'X-Radio-Session':sessionId || ''},
     body: JSON.stringify(data)
   })
   if (!result.ok) {
-    const error = new Error((await result.json()).error)
+    const details = await result.json().catch(() => null)
+    const error = new Error(details?.error || 'Station unavailable. Try again later.')
     error.status = result.status
     throw error
   }
@@ -132,17 +172,23 @@ async function generate() {
   generating = track.pending = true
   render()
   try {
-    const response = await post('/song',{prompt:track.prompt})
-    const blob = await response.blob()
-    if (sessionId !== originalSession) return
-    if (track === active || queue.includes(track)) {
-      track.url = URL.createObjectURL(blob)
-      track.ready = true
-      if (track === active) {
-        audio.src = track.url
-        play()
-      }
+    const {prompt,seconds,refine,requestId} = track
+    let response = await api('/song',{prompt,seconds,refine,requestId})
+    // Never resubmit a paid request. Only check the job that already exists.
+    while (response.status === 202) {
+      await wait(2000)
+      if (sessionId !== originalSession) return
+      response = await api('/jobs/' + requestId)
     }
+    const song = await response.json()
+    if (sessionId !== originalSession) return
+    applySong(song)
+    Object.assign(track,song,{ready:true})
+    if (track === active) {
+      audio.src = '/songs/' + song.id + '/audio'
+      play()
+    }
+    if (song.refineFailed) notice('Refinement was unavailable. ElevenLabs used your original prompt.')
   } catch (error) {
     if (sessionId !== originalSession) return
     if (error.status === 401) {
@@ -150,16 +196,26 @@ async function generate() {
       notice('Station locked. Unlock again to continue.')
       return
     }
-    notice(error.message || 'Request failed. Check credits before retrying.')
+    notice(error.status ? error.message : 'Connection interrupted. Check your library and credits before retrying.')
     track.pending = false
-    if (!$('#prompt').value) $('#prompt').value = track.prompt
+    if (!$('#prompt').value) {
+      $('#prompt').value = track.prompt
+      $('#duration').value = track.durationChoice
+      $('#seconds').value = track.seconds
+      $('#duration').onchange()
+      $('#refine').checked = track.refine
+    }
     if (track === active) advance()
     else if (queue.includes(track)) queue.splice(queue.indexOf(track),1)
     // Do not submit more paid jobs after a failure without another owner action.
     if ([active,...queue].some(item => item && !item.ready)) $('#resume').hidden = false
     return
   } finally {
-    if (sessionId === originalSession) generating = false
+    if (sessionId === originalSession) {
+      generating = false
+      refreshLibrary()
+      refreshCredits()
+    }
     track.pending = false
     render()
   }
@@ -176,7 +232,10 @@ $('#request').onsubmit = event => {
   const prompt = $('#prompt').value.trim()
   if (checking || !prompt || queue.length >= 5) return
   notice('')
-  queue.push({ prompt, ready: !sessionId })
+  queue.push({
+    prompt, ready: !sessionId, requestId:sessionId ? crypto.randomUUID() : null,
+    seconds:duration(), durationChoice:$('#duration').value, refine:openai && $('#refine').checked
+  })
   $('#prompt').value = ''
   if (!active) advance()
   else render()
@@ -188,11 +247,27 @@ $('#play').onclick = () => {
   else demoPlaying = false
   controls()
 }
-$('#skip').onclick = advance
-audio.onended = advance
+$('#cover').onload = () => $('#cover').hidden = false
+$('#cover').onerror = () => $('#cover').hidden = true
+$('#duration').onchange = () => {
+  $('#custom').hidden = $('#seconds').disabled = $('#duration').value !== 'custom'
+  controls()
+}
+$('#seconds').oninput = controls
+$('#seek').oninput = event => {
+  if (!active?.ready) return
+  if (sessionId) audio.currentTime = event.target.valueAsNumber
+  else demoTime = event.target.valueAsNumber
+  controls()
+}
+$('#skip').onclick = audio.onended = () => advance()
+audio.onloadedmetadata = controls
+audio.onerror = () => {
+  if (active?.id) notice('Audio unavailable. Try replaying from your library or skip this song.')
+}
 audio.onpause = audio.onplaying = audio.ontimeupdate = controls
 setInterval(() => {
-  if (demoPlaying && ++demoTime >= 30) advance()
+  if (demoPlaying && ++demoTime >= active.seconds) advance()
   else if (demoPlaying) controls()
 },1000)
 
@@ -209,21 +284,42 @@ function changeAccess(action) {
 function waitForAccess() {
   checking = true
   $('#prompt').disabled = $('#add').disabled = $('#access').disabled = true
+  for (const button of $('#ideas').children) button.disabled = true
 }
 
-function setMode(id) {
+function setMode(id, ai = false) {
   sessionId = id
   checking = false
   $('#prompt').disabled = $('#access').disabled = false
-  $('#access').textContent = id ? 'Lock station' : 'Unlock station'
-  $('#mode').textContent = id ? '30s per song · Uses ElevenLabs credits. Refresh clears the queue.'
-    : 'Silent demo · Try the queue without generating audio.'
+  $('#access').textContent = id ? 'Lock' : 'Unlock'
+  $('#access').setAttribute('aria-label',id ? 'Lock station' : 'Unlock station')
+  openai = Boolean(id && ai)
+  $('#creative').hidden = $('#suggest').hidden = !openai
+  $('#noAI').hidden = !id || openai
+  $('#library').hidden = $('#credits').hidden = !id
+  $('#refine').checked = true
+  for (const button of $('#ideas').children) button.disabled = false
+  $('#suggest').disabled = false
+  $('#suggest').textContent = 'Suggest ideas'
+  if (id) {
+    $('#credits').textContent = 'Checking credits…'
+    $('#libraryStatus').textContent = 'Loading songs…'
+    refreshCredits()
+    refreshLibrary()
+  } else {
+    clearTimeout(libraryTimer)
+    $('#credits').textContent = $('#libraryStatus').textContent = ''
+    $('ul').replaceChildren()
+  }
+  $('#mode').textContent = id ? 'Uses ElevenLabs credits. Songs save privately.'
+    : 'Silent demo · Try the queue without spending credits.'
   $('#add').textContent = id ? 'Generate & queue' : 'Add to queue'
   render()
 }
 
 function resetStation() {
   revision++
+  notice('')
   generating = false
   queue.splice(0).forEach(dispose)
   $('#resume').hidden = true
@@ -243,10 +339,10 @@ async function restore(initial) {
   try {
     const response = await fetch('/session', {signal:AbortSignal.timeout(8000)})
     if (!response.ok) throw new Error()
-    const {session} = await response.json()
+    const {session,openai} = await response.json()
     if (current !== revision) return
     // Never promote an existing demo tab or its requests to paid mode.
-    if (initial) setMode(session)
+    if (initial) setMode(session,openai)
     else if (sessionId && sessionId !== session) resetStation()
   } catch {
     if (initial && current === revision) {
@@ -270,13 +366,14 @@ $('#access').onclick = async () => {
   waitForAccess()
   channel?.postMessage('lock')
   try {
-    await changeAccess(() => post('/lock',{},AbortSignal.timeout(8000)))
+    await changeAccess(() => api('/lock',{},AbortSignal.timeout(8000)))
     retryLock = false
     channel?.postMessage('lock')
     setMode(null)
   } catch {
     retryLock = true
     $('#access').textContent = 'Retry lock'
+    $('#access').setAttribute('aria-label','Retry lock')
     $('#access').disabled = false
     notice('Lock not confirmed. Retry before leaving this browser.')
   }
@@ -290,7 +387,7 @@ $('#login').onsubmit = async event => {
   loginRequest = new AbortController()
   const signal = AbortSignal.any([loginRequest.signal,AbortSignal.timeout(10000)])
   try {
-    await changeAccess(() => post('/unlock',{password:$('#password').value},signal))
+    await changeAccess(() => api('/unlock',{password:$('#password').value},signal))
     if (loginRequest.signal.aborted) return
     resetStation()
     notice('')
@@ -299,4 +396,222 @@ $('#login').onsubmit = async event => {
     if (!sessionId) notice('Could not restore access. Check that cookies are enabled.')
   } catch (error) { if (!loginRequest.signal.aborted) $('#error').textContent = error.message }
   finally { loginRequest = null; submit.disabled = false }
+}
+
+const ideas = [
+  'Dusty soul at dusk. Slide guitar, handclaps and a smoky alto singing about a last train home.',
+  'Bright 1980s city pop with slap bass, glassy synths and a sax solo for a neon bike ride.',
+  'A quiet folk duet about the first snowfall, fingerpicked acoustic guitar and close harmonies.'
+]
+$('#ideas').querySelectorAll('button').forEach((button,i) => {
+  button.onclick = () => {
+    $('#prompt').value = ideas[i]
+    $('#prompt').focus()
+  }
+})
+
+async function ownerRequest(path, data) {
+  const owner = sessionId
+  if (!owner) return null
+  try {
+    const response = await api(path,data,AbortSignal.timeout(40000))
+    const value = await response.json()
+    return owner === sessionId ? value : null
+  } catch (error) {
+    if (owner !== sessionId) return null
+    if (error.status === 401) {
+      resetStation()
+      notice('Station locked. Unlock again to continue.')
+      return null
+    }
+    throw error
+  }
+}
+
+$('#suggest').onclick = async () => {
+  const button = $('#suggest')
+  const before = $('#prompt').value
+  button.disabled = true
+  button.textContent = 'Thinking…'
+  notice('')
+  try {
+    const idea = await ownerRequest('/suggest',{})
+    if (!idea) return
+    if ($('#prompt').value !== before) return notice('Suggestion: ' + idea.prompt)
+    $('#prompt').value = idea.prompt
+    $('#prompt').focus()
+  } catch (error) { notice(error.message) }
+  finally {
+    button.disabled = false
+    button.textContent = 'Suggest ideas'
+  }
+}
+
+async function refreshCredits() {
+  const version = ++creditsVersion
+  let value = null
+  try {
+    const balance = await ownerRequest('/credits')
+    if (!balance) return
+    value = balance.remaining
+  } catch { /* Balance can be unavailable even when generation works. */ }
+  if (version !== creditsVersion || !sessionId) return
+  $('#credits').textContent = Number.isFinite(value) ? number.format(value) + ' credits left' : 'Credit balance unavailable'
+}
+
+function element(tag,text,style) {
+  const node = document.createElement(tag)
+  if (text) node.textContent = text
+  if (style) node.className = style
+  return node
+}
+
+function showVotes(container,song) {
+  if (!song?.id) return container.replaceChildren()
+  if (container.firstChild?.dataset.song !== song.id) {
+    const votes = element('div','','votes')
+    votes.dataset.song = song.id
+    for (const vote of ['like','dislike']) {
+      const button = element('button')
+      const label = vote === 'like' ? 'Like' : 'Dislike'
+      button.type = 'button'
+      button.setAttribute('aria-label',label + ' ' + song.title)
+      button.title = label
+      button.value = vote
+      button.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 10h4v11H3zM7 11l4-5 1-4q4 0 3 4l-1 4h6q2 0 1.5 2L19 20q-.4 1-2 1H7"/></svg>'
+      if (vote === 'dislike') button.querySelector('svg').setAttribute('transform','rotate(180)')
+      button.onclick = () => updateSong(song,'/rate',{rating:button.getAttribute('aria-pressed') === 'true' ? null : vote})
+      votes.append(button)
+    }
+    container.replaceChildren(votes)
+  }
+  for (const button of container.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed',String(song.rating === button.value))
+  }
+}
+
+const changing = new Set()
+async function updateSong(song,path,change) {
+  if (changing.has(song.id)) return
+  changing.add(song.id)
+  try {
+    const updated = await ownerRequest(path,{id:song.id,...change})
+    if (!updated) return
+    applySong(updated)
+    showVotes($('#vote'),active)
+    refreshLibrary()
+  } catch (error) {
+    $('#libraryStatus').textContent = error.message
+    notice(error.message)
+  } finally { changing.delete(song.id) }
+}
+
+function promptNote(label,text) {
+  const note = element('p')
+  note.append(element('b',label),text)
+  return note
+}
+
+function libraryEntry(song) {
+  const li = element('li')
+  li.id = 'saved-' + song.id
+  const row = element('div','','track')
+  const sleeve = element('canvas')
+  sleeve.width = sleeve.height = 104
+  sleeve.getContext('2d').drawImage($('.record canvas'),0,0,104,104)
+  if (song.cover) {
+    const image = element('img')
+    image.loading = 'lazy'
+    image.alt = ''
+    image.onerror = () => image.replaceWith(sleeve)
+    image.src = '/songs/' + song.id + '/cover'
+    row.append(image)
+  } else row.append(sleeve)
+  const info = element('div',song.title)
+  const cost = Number.isFinite(song.cost)
+    ? (song.estimated ? 'Estimated ' : '') + number.format(song.cost) + ' credits' : 'Cost unavailable'
+  info.append(element('small',[timeText(song.seconds),cost,song.public ? 'Public' : 'Private'].join(' · ')))
+  const playNow = element('button','Play')
+  playNow.setAttribute('aria-label','Play ' + song.title)
+  playNow.onclick = () => {
+    if (active && !active.ready) {
+      queue.unshift(active)
+      active = null
+    }
+    advance({...song,ready:true})
+    $('#player').scrollIntoView({block:'nearest'})
+  }
+  const votes = element('div')
+  showVotes(votes,song)
+  row.append(info,playNow,votes)
+  const details = element('details')
+  details.append(element('summary','Prompts & sharing'),promptNote('Original prompt',song.prompt))
+  if (song.refinedPrompt) details.append(promptNote('Refined by OpenAI',song.refinedPrompt))
+  if (song.refineFailed) details.append(element('p','Refinement was unavailable. Your original prompt was used.'))
+  if (song.coverPending) details.append(element('p','Creating cover art…'))
+  else if (!song.cover) details.append(element('p','No custom cover. Showing station artwork.'))
+  const share = element('button',song.public ? 'Make private' : 'Make public','share')
+  share.onclick = () => updateSong(song,'/share',{public:!song.public})
+  details.append(element('p','Public links share the recording, title and art. Prompts, votes and costs stay private.'))
+  if (song.public) {
+    const link = element('input')
+    link.readOnly = true
+    link.setAttribute('aria-label','Public song link')
+    link.value = location.origin + '/s/' + song.id
+    const copy = element('button','Copy link','copy')
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(link.value)
+        copy.textContent = 'Copied'
+      } catch {
+        link.select()
+        copy.textContent = 'Link selected'
+      }
+    }
+    details.append(link,copy)
+  }
+  details.append(share)
+  li.append(row,details)
+  return li
+}
+
+function applySong(song) {
+  for (const track of [active,...queue]) {
+    if (track?.id === song.id) Object.assign(track,song)
+  }
+  const old = document.getElementById('saved-' + song.id)
+  const version = JSON.stringify([song.cover,song.coverPending,song.public,song.rating,song.cost])
+  if (old?.dataset.version === version) return
+  const entry = libraryEntry(song)
+  entry.dataset.version = version
+  if (!old) $('ul').prepend(entry)
+  else {
+    const focused = document.activeElement
+    const shareFocused = focused.matches('.share,.copy') && old.contains(focused)
+    const index = [...old.querySelectorAll('button,summary')].indexOf(focused)
+    entry.querySelector('details').open = old.querySelector('details').open
+    old.replaceWith(entry)
+    const replacement = shareFocused ? entry.querySelector('.share') : entry.querySelectorAll('button,summary')[index]
+    replacement?.focus({preventScroll:true})
+  }
+}
+
+async function refreshLibrary() {
+  const version = ++libraryVersion
+  clearTimeout(libraryTimer)
+  try {
+    const result = await ownerRequest('/library')
+    if (!result || version !== libraryVersion) return
+    const {songs} = result
+    for (const song of songs.reverse()) applySong(song)
+    $('#libraryStatus').textContent = songs.length ? '' : 'Songs you generate will be saved here.'
+    if (songs.some(song => song.coverPending)) libraryTimer = setTimeout(refreshLibrary,5000)
+    if (active?.id) render()
+  } catch {
+    if (sessionId) $('#libraryStatus').textContent = 'Library unavailable. Try refreshing.'
+  }
+}
+$('#refresh').onclick = () => {
+  refreshLibrary()
+  refreshCredits()
 }
