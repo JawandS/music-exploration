@@ -19,7 +19,7 @@ A personal radio for one listener on a phone. Describe a mood, hear something th
 
 ## Musical intent and artwork
 
-Radio and Create song accept fragments, scenes, themes, musical references and specific sound choices. Let listeners type, speak or pick just a few traits. Translate references into original musical qualities. Keep explicit details and exclusions intact. Fill only the gaps with compatible musical decisions. A change like “less bass” keeps the rest of the station intact. Never require a production vocabulary or prompt review.
+Radio and Create song accept fragments, scenes, themes, musical references and specific sound choices. Let listeners type, speak or pick just a few traits. Translate references into original musical qualities. Keep explicit details and exclusions intact. Fill only the gaps with compatible musical decisions. A change like “less bass” keeps the rest of the station intact. Never require a production vocabulary or prompt review. Use a private, persistent taste profile to guide unspecified musical choices across Radio and Create song. Specific requests always win. Vary the interpretation across tracks without diluting the listener’s stated preferences.
 
 Use OpenAI to refine requests for ElevenLabs. Preserve explicit choices through submission. If refinement fails, warn before using the original where feasible. Honor manual durations. Dynamic favors concise arrangements within 1:30–4:00. Fit original lyrics to vocal requests, preserve supplied words and respect instrumental intent. Name tracks from a distinctive musical detail, scene or hook.
 

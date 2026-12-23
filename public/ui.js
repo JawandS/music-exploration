@@ -138,17 +138,18 @@ export function setupViews() {
 
 // Local, opt-in output troubleshooting. The media clock cannot tell us whether
 // a phone speaker is audible. Record transitions only, never titles or URLs.
-export function playbackLog(audio) {
+export function playbackLog(audio,front) {
   const button=document.getElementById('traceToggle')
   const output=document.getElementById('traceOutput')
   let controller
   const entries=[]
   function record(event) {
+    if (!controller) return
     const state=audio.error ? 'error '+audio.error.code : audio.ended ? 'ended' : audio.paused ? 'paused' : 'running'
     const visibility=document.hidden ? 'hidden' : 'visible'
     const time=new Date().toTimeString().slice(0,8)
     entries.push(time+' '+event.type+' '+visibility+' '+state+' '+audio.currentTime.toFixed(1)+'s ready='+audio.readyState+
-      (audio.muted ? ' muted' : ''))
+      ' vol='+audio.volume.toFixed(2)+(audio.muted ? ' muted' : '')+' next='+front())
     if (entries.length>80) entries.shift()
     output.textContent=entries.join('\n')
     output.scrollTop=output.scrollHeight
@@ -178,5 +179,16 @@ export function playbackLog(audio) {
     document.getElementById('diagnostics').addEventListener('click',()=>record({type:'check'}),{signal})
     record({type:'start'})
   }
-  return reset
+  function note(type) { record({type}) }
+  function start(source) {
+    const session=controller
+    note('play-'+source)
+    const result=audio.play()
+    if (session) {
+      const outcome=state=>{ if (controller===session) note(source+'-'+state) }
+      result.then(()=>outcome('accepted'),error=>outcome(error.name==='AbortError'?'aborted':'blocked'))
+    }
+    return result
+  }
+  return {note,start,reset}
 }

@@ -1,5 +1,7 @@
+import jpeg from 'jpeg-js'
+import { sleeve as localSleeve } from './public/sleeve.js'
 import { shortTitle } from './public/ui.js'
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, statfsSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, statfsSync, writeFileSync } from 'node:fs'
 import { open, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream'
@@ -19,13 +21,38 @@ export function library(root) {
     } else mkdirSync(root,{recursive:true,mode:0o700})
   }
 
+  // A crash can separate the exclusive media write from the metadata rename.
+  // Validate only orphaned generated covers. Never infer a photo from disk.
+  const checked=new Map()
+  function recovered(id,file,stat) {
+    if (stat.size>4*1024*1024 || !stat.size) return false
+    const key=stat.ctimeMs+':'+stat.size
+    if (checked.get(id)?.key===key) return checked.get(id).valid
+    let valid=false
+    try {
+      const bytes=readFileSync(file)
+      if (bytes.readUInt16BE(bytes.length-2)===0xffd9) {
+        jpeg.decode(bytes,{maxResolutionInMP:2,maxMemoryUsageInMB:64,tolerantDecoding:false})
+        valid=true
+      }
+    } catch { /* Incomplete or invalid media stays unavailable. */ }
+    checked.set(id,{key,valid})
+    return valid
+  }
+
   function get(id) {
     if (!validId(id) || !existsSync(path(id,'song.json'))) return null
     const song = JSON.parse(readFileSync(path(id,'song.json'),'utf8'))
-    return { ...song, coverPending:covers.has(id) }
+    const coverPending=covers.has(id)
+    const file=path(id,song.photoCover ? 'photo.jpg' : 'cover.jpg')
+    const stat=lstatSync(file,{throwIfNoEntry:false})
+    const cover=Boolean(stat?.isFile() && (song.cover ||
+      (!coverPending && !song.photoCover && recovered(id,file,stat))))
+    const coverState=cover ? 'ready' : coverPending ? 'pending' : song.coverFailed || stat ? 'failed' : 'absent'
+    return {...song,cover,coverPending,coverState}
   }
 
-  function save(song) {
+  function save({coverPending,coverState,...song}) {
     writeFileSync(path(song.id,'new.json'), JSON.stringify(song), {mode:0o600, flush:true})
     renameSync(path(song.id,'new.json'),path(song.id,'song.json'))
     return get(song.id)
@@ -85,6 +112,10 @@ export function library(root) {
         const image = await generate()
         await writeFile(path(id,'cover.jpg'),image,{flag:'wx',mode:0o600,flush:true})
         save({...get(id),cover:true})
+      } catch (error) {
+        const song=get(id)
+        if (song && !song.cover) save({...song,coverFailed:true})
+        throw error
       } finally { covers.delete(id) }
     },
     stream(req,res,song,kind) {
@@ -152,7 +183,7 @@ export function titleFor(prompt,plan,songs) {
 export function sharedPage(song) {
   const title=shortTitle(song).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   const base = '/songs/'+song.id
-  const sleeve = song.photoCover ? '/icon-512.png' : song.cover ? base+'/cover' : null
+  const sleeve = song.photoCover ? '/icon-512.png' : song.cover ? base+'/cover' : localSleeve(song.id)
   return Buffer.from(`<!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

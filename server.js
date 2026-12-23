@@ -13,7 +13,7 @@ import { join } from 'node:path'
 
 const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
 const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
-const assets = new Map(['index.html', 'style.css', 'app.js','art.js','scene.js','catalog.js','ui.js','build.js','mix.js','choices.js','radio.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
+const assets = new Map(['index.html', 'style.css', 'app.js','art.js','sleeve.js','catalog.js','ui.js','build.js','mix.js','choices.js','radio.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
@@ -116,9 +116,9 @@ export function station(env = process.env, request = fetch, shutdown) {
         return
       }
       if (!photo && ai && live()) {
-        // The audio is already playable. Art failures leave the station artwork in place.
+        // The audio is already playable. Art failures retain the local sleeve.
         const art = choices ? description.slice(0,lyricBlock(description)?.index).trim() : description.split('\n\nLyrics:')[0]
-        store.illustrate(requestId,()=>ai.cover(choices && art.length>500 ? direction(choices) : art)).catch(()=>{})
+        store.illustrate(requestId,()=>ai.cover(choices && art.length>500 ? direction(choices) : art)).catch(()=>console.warn('Illustration unavailable'))
       }
     } catch (error) {
       if (permission && submittedAt===undefined && !live()) return interrupted()

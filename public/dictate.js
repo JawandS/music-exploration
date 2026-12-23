@@ -8,7 +8,7 @@ function insertion(value,at,words) {
   return (before?' ':'')+words+(after?' ':'')
 }
 
-export function dictation({audio,request,hold}) {
+export function dictation({audio,request,hold,trace}) {
   let current
   const fields=['Prompt','Description'].map(name=>{
     const input=$(name.toLowerCase()), button=$('dictate'+name), status=$('voice'+name)
@@ -45,7 +45,7 @@ export function dictation({audio,request,hold}) {
     run.stream?.getTracks().forEach(track=>track.stop())
     run.stream=null
     if (resume && run.playing && audio.paused && audio.src===run.src && !audio.ended && !document.hidden) {
-      audio.play().catch(()=>{})
+      trace.start('dictation').catch(()=>{})
     }
     run.playing=false
   }
