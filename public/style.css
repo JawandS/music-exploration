@@ -304,10 +304,9 @@ body:has(#wave[data-active]) {
 #attach { color:var(--rust) }
 #removePhoto { margin-left:auto }
 #description { flex:1 }
-#photoStatus:empty,#voiceDescription:empty { display:none }
+#photoStatus:empty { display:none }
 #prompt:placeholder-shown { min-height:72px }
 #cueRow, #tuning { gap:4px }
-#voicePrompt { flex-wrap:wrap }
 #cueRow, #notice, #radioStatus { overflow-wrap:anywhere }
 #tracePanel { border-bottom:1px solid var(--line) }
 #traceOutput { max-height:28dvh; overflow:auto; font-size:.77rem; white-space:pre-wrap; overflow-wrap:anywhere }

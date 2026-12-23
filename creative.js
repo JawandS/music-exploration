@@ -12,11 +12,10 @@ export function creative(key, request = fetch) {
     if (!key?.trim()) throw unavailable()
     try {
       const deadline = AbortSignal.timeout(timeout)
-      const multipart=body instanceof FormData
       const response = await request('https://api.openai.com/v1/' + path, {
         method: 'POST', redirect: 'error', signal: cancel ? AbortSignal.any([cancel,deadline]) : deadline,
-        headers: { authorization: 'Bearer ' + key, ...(!multipart && {'content-type':'application/json'}) },
-        body: multipart ? body : JSON.stringify(body)
+        headers: { authorization: 'Bearer ' + key, 'content-type':'application/json' },
+        body: JSON.stringify(body)
       })
       if (!response.ok || Number(response.headers.get('content-length')) > byteLimit) {
         await response.body?.cancel()
@@ -157,14 +156,6 @@ export function creative(key, request = fetch) {
         return {brief:result,seconds:dynamic ? (durationFallback ? 180 : chosen) : seconds,
           durationFallback,titles:[title,alternateTitle],references:[...references,...quoted,...titled]}
       } catch { throw unavailable() }
-    },
-    async transcribe(data,signal) {
-      const form=new FormData()
-      form.append('model','gpt-4o-mini-transcribe')
-      form.append('file',new Blob([data],{type:'audio/webm'}),'dictation.webm')
-      const result=await post('audio/transcriptions',form,30000,32000,signal)
-      if (typeof result?.text!=='string' || !result.text.trim()) throw unavailable()
-      return result.text.trim()
     },
     async plan(input,cancel) {
       const format = {
