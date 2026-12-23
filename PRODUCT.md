@@ -40,4 +40,12 @@ Afterglow has two destinations. Listen keeps the current song, request and queue
 
 Default new requests to Dynamic duration. OpenAI chooses a full song length between 2:30 and 4:00 to fit the music. Explicit duration controls always take precedence.
 
-Keep Copy link visible beside song visibility on Listen, in Library and in details. Dim and disable it for private songs.
+Give Library titles the width of the row between the playable cover and a three-dot menu. Group song actions in one bottom sheet. Keep Copy link beside visibility on Listen and in the sheet, dimmed and disabled for private songs.
+
+A thumbs-up saves a private favorite and informs suggestions. Find favorites through Library filters without adding another action to each song.
+
+For vocal songs, OpenAI writes original lyrics when the request calls for them. Respect the requested language, length, instrumental intent and any words the listener supplies.
+
+Name new recordings from their own music, story or hook. Favor distinctive, concise titles safe to display publicly. Avoid repetitive naming templates.
+
+Confirm explicit sign-out before interrupting the station. Remember this browser for 90 days by default, with a session-only option.

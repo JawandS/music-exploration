@@ -184,7 +184,7 @@ test('host-only session survives restart and fails closed on rotation, tampering
   const {post,send} = await setup(t,assert.fail,env)
   const result = await post('/unlock',{password})
   const header = result.headers.get('set-cookie')
-  assert.match(header,/^__Host-radio=.*; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=2592000$/)
+  assert.match(header,/^__Host-radio=.*; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=7776000$/)
   assert.doesNotMatch(header,/Expires|Domain/i)
   const auth = {cookie:header.split(';')[0], ...await result.json()}
   const state = async (server, credentials) => (await (await server('/session',null,credentials)).json()).session
@@ -212,9 +212,17 @@ test('host-only session survives restart and fails closed on rotation, tampering
   assert.doesNotMatch(shared.headers.get('set-cookie'),/Max-Age|Expires/i)
   const fresh = {cookie:shared.headers.get('set-cookie').split(';')[0]}
   assert.ok(await state(send,fresh))
-  const future = Date.now()+2592000001
+  const remembered=await post('/unlock',{password,remember:true})
+  const saved={cookie:remembered.headers.get('set-cookie').split(';')[0]}
+  const now=Date.now()
+  let future = now+2592000001
   t.mock.method(Date,'now',()=>future)
   assert.equal(await state(send,fresh),null)
+  assert.ok(await state(send,saved))
+  future=now+89*86400000
+  assert.ok(await state(restarted.send,saved))
+  future=now+90*86400000+1
+  assert.equal(await state(send,saved),null)
   assert.equal((await post('/song',{prompt:'sun'},auth)).status,401)
 })
 

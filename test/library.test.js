@@ -45,7 +45,7 @@ http('private media, range playback, restart, ratings, selective publication and
   const {post,get,list,restart}=await fixture(t,async(url,opts)=>{
     if(url.endsWith('/subscription')) return Response.json({character_count:200,character_limit:1000})
     const body=JSON.parse(opts.body)
-    if(url.endsWith('/responses')) { inputs.push(JSON.parse(body.input)); return answer(body.text ? JSON.stringify({brief:'Amber keys and bright horns over a steady pulse',lyrics:'',hasNamedReferences:false,references:[]}) : 'bright horns') }
+    if(url.endsWith('/responses')) { inputs.push(JSON.parse(body.input)); return answer(body.text ? JSON.stringify({brief:'Amber keys and bright horns over a steady pulse',lyricMode:'none',lyrics:'',hasNamedReferences:false,references:[]}) : 'bright horns') }
     if(url.endsWith('/generations')) { await wait; return cover() }
     tracks.push(body)
     return audio(127)
@@ -247,7 +247,7 @@ http('review is bound to a single unchanged request without paying twice for ref
   const {post}=await fixture(t,async(url,opts)=>{
     if(url.endsWith('/responses')){
       calls++
-      return answer(JSON.stringify({brief,lyrics:'',hasNamedReferences:true,references:['Plum Festival']}))
+      return answer(JSON.stringify({brief,lyricMode:'none',lyrics:'',hasNamedReferences:true,references:['Plum Festival']}))
     }
     if(url.endsWith('/generations'))return cover()
     submissions.push(JSON.parse(opts.body).prompt)
@@ -276,7 +276,7 @@ http('Generate sends the refined imagery brief to compose with no fallback or re
   const brief='Slow waltz with pizzicato strings, soft low piano and a rippling finish.'
   const music=[]
   const {post}=await fixture(t,async(url,options)=>{
-    if(url.endsWith('/responses')) return answer(JSON.stringify({hasNamedReferences:false,references:[],brief,lyrics:''}))
+    if(url.endsWith('/responses')) return answer(JSON.stringify({hasNamedReferences:false,references:[],brief,lyricMode:'none',lyrics:''}))
     if(url.endsWith('/generations')) return cover()
     music.push(JSON.parse(options.body))
     return audio(10)
@@ -313,4 +313,88 @@ http('owner-only tag edits survive restart, reject stale writes and stay private
   const reset=await (await post('/tags',{id,tags:null,version:1})).json()
   assert.equal(reset.tags,null)
   assert.equal(reset.tagVersion,2)
+})
+
+http('Dynamic preview binds title, duration and lyrics to a single composition and survives reload',async t=>{
+  let calls=0
+  const submissions=[]
+  const lyrics='[Hook]\nA quarter for tomorrow\nA nickel for today'
+  const {post,get,restart,list}=await fixture(t,async(url,opts)=>{
+    const body=JSON.parse(opts.body)
+    if(url.endsWith('/responses')) {
+      calls++
+      assert.equal(JSON.parse(body.input).seconds,'dynamic')
+      assert(body.text.format.schema.required.includes('seconds'))
+      return answer(JSON.stringify({brief:'Handclaps and electric bass in a loping shuffle.',lyrics,
+        hasNamedReferences:false,references:[],seconds:197,lyricMode:'original',title:'Nickel & Dime',alternateTitle:'Save the Change'}))
+    }
+    if(url.endsWith('/generations')) {assert(!body.prompt.includes(lyrics));return cover()}
+    submissions.push(body)
+    return audio(642)
+  },{OPENAI_API_KEY:'mock'})
+  const job=song({prompt:'Sing about a broken vending machine and the cost of time',seconds:'dynamic'})
+  const plan=await (await post('/refine',job)).json()
+  assert.equal(plan.seconds,197)
+  assert.equal(plan.title,'Nickel & Dime')
+  job.preview=plan.token
+  for (const change of [{seconds:197},{resolvedSeconds:160},{prompt:'Different'}]) {
+    assert.equal((await post('/song',{...job,...change})).status,409)
+  }
+  const saved=await (await post('/song',job)).json()
+  assert.equal(saved.title,plan.title)
+  assert.equal(saved.seconds,197)
+  assert.equal(saved.cost,642)
+  assert.equal(saved.estimated,false)
+  assert.equal(submissions[0].music_length_ms,197000)
+  assert.equal(submissions[0].prompt,plan.brief)
+  assert.ok(plan.brief.endsWith(lyrics))
+  assert.equal((await post('/song',job)).status,409)
+  assert.equal(calls,1)
+  assert.equal(submissions.length,1)
+  await restart()
+  assert.equal((await list())[0].refinedPrompt,plan.brief)
+  await post('/share',{id:saved.id,public:true})
+  const page=await (await get('/s/'+saved.id,false)).text()
+  assert.match(page,/Nickel &amp; Dime/)
+  assert.doesNotMatch(page,/vending|quarter|nickel for|Hook/)
+})
+
+http('Dynamic uses three minutes when refinement fails and publishes resolved job timing',async t=>{
+  let finish
+  const {post,get}=await fixture(t,async(url,opts)=>{
+    assert.equal(JSON.parse(opts.body).music_length_ms,180000)
+    return new Promise(resolve=>finish=resolve)
+  })
+  const job=song({seconds:'dynamic'})
+  const wait=post('/song',job)
+  for(let i=0;i<200 && !finish;i++)await new Promise(resolve=>setTimeout(resolve,20))
+  const progress=await (await get('/jobs/'+job.requestId)).json()
+  assert.equal(progress.seconds,180)
+  assert.equal(progress.durationFallback,true)
+  assert.equal(progress.refineFailed,true)
+  finish(audio(45))
+  const saved=await (await wait).json()
+  assert.equal(saved.seconds,180)
+  assert.equal(saved.title,'Recording 1')
+})
+
+http('an outstanding review keeps its name during a similar creation',async t=>{
+  let count=0,finish
+  const {post,list}=await fixture(t,async url=>{
+    if(url.endsWith('/responses')) return answer(JSON.stringify({brief:'Rumbling snare and fingerpicked guitar over a floor tom.',
+      hasNamedReferences:false,references:[],lyricMode:'none',lyrics:'',title:'Side Street',alternateTitle:'Mountain Pass'}))
+    if(url.endsWith('/generations')) return cover()
+    if (++count===1) return new Promise(resolve=>finish=resolve)
+    return audio(12)
+  },{OPENAI_API_KEY:'mock'})
+  const review=song()
+  const first=await (await post('/refine',review)).json()
+  const other=post('/song',song())
+  for(let i=0;i<200 && !finish;i++)await new Promise(resolve=>setTimeout(resolve,20))
+  finish(audio(12))
+  assert.equal((await (await other).json()).title,'Mountain Pass')
+  const approved=await (await post('/song',{...review,preview:first.token})).json()
+  assert.equal(approved.title,'Side Street')
+  assert.equal(new Set((await list()).map(song=>song.title)).size,2)
+  assert.equal(count,2)
 })

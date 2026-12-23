@@ -49,10 +49,10 @@ export function indexSong(song) {
     }).map(([label])=>label).slice(0,8)
   }
   const text = words([song.title,...source,...tags.genre,...tags.mood].join(' '))
-  return {tags,text}
+  return {tags,text,favorite:song.rating==='like'}
 }
 
-export function matches({tags,text},query,filters) {
-  return words(query).split(' ').every(term=>text.includes(term)) &&
+export function matches({tags,text,favorite},query,filters) {
+  return (!filters.favorites || favorite) && words(query).split(' ').every(term=>text.includes(term)) &&
     fields.every(field=>!filters[field] || tags[field].some(value=>words(value)===filters[field]))
 }

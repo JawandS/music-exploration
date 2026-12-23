@@ -7,7 +7,8 @@ const paths = {
   globe:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2q-9 10 0 20 9-10 0-20',
   play:'M6 4l13 8-13 8z', pause:'M6 4h4v16H6zM14 4h4v16h-4z',
   skip:'M5 5l11 7-11 7zM19 5v14',
-  spark:'M10 4q1 9 8 9-7 1-8 9-1-8-8-9 7 0 8-9M19 2v6m-3-3h6',
+  spark:'M10 4q1 9 8 9-7 1-8 9-1-8-8-9 7 0 8-9',
+  more:'M5 12h.1M12 12h.1M19 12h.1',
   search:'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14m5 12 6 6',
   filters:'M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z',
   refresh:'M20 10a8 8 0 1 0-.5 6M20 4v6h-6',
@@ -27,6 +28,7 @@ export const shortTitle = song => song.title.replace(/ · [0-9A-F]{4}$/,'')
 export function setupViews() {
   const $ = id => document.getElementById(id)
   for (const node of document.querySelectorAll('[data-icon]')) icon(node,node.dataset.icon)
+  $('suggest').querySelector('svg').insertAdjacentHTML('beforeend','<path d="M19 2v6m-3-3h6"/>')
   const panes = [$('listen'),$('library')]
   let previous = panes[0]
   const positions = new Map()
@@ -53,6 +55,21 @@ export function setupViews() {
     $('play').focus({preventScroll:true})
   }
 
+  const signOut=$('signOut')
+  function confirmExit() {
+    if (signOut.open) return
+    history.pushState({signOut:true},'')
+    signOut.showModal()
+  }
+  function cancelExit(back=false) {
+    if (!signOut.open) return
+    signOut.close()
+    if (!back && history.state?.signOut) history.back()
+  }
+  signOut.oncancel=event=>{ event.preventDefault(); cancelExit() }
+  signOut.onclick=event=>{ if (event.target===signOut) cancelExit() }
+  $('cancelSignOut').onclick=()=>cancelExit()
+
   const sheet = $('sheet')
   let opener
   function open(song) {
@@ -70,10 +87,10 @@ export function setupViews() {
     delete $('songBody').dataset.song
     if (!back && history.state?.sheet) history.back()
     if (opener?.getClientRects().length) opener.focus({preventScroll:true})
-    else $('search').focus({preventScroll:true})
+    else (document.querySelector('ul li:not([hidden]) .more') || document.querySelector('#resetFilters:not([hidden])') || $('search')).focus()
     opener = null
   }
-  window.addEventListener('popstate',()=>close(true))
+  window.addEventListener('popstate',()=>{ cancelExit(true); close(true) })
   sheet.oncancel = event => { event.preventDefault(); close() }
   sheet.onclick = event => { if (event.target===sheet) close() }
   $('done').onclick = $('close').onclick = () => close()
@@ -85,7 +102,8 @@ export function setupViews() {
   sheet.ontouchend = event => {
     if (start!==null && event.changedTouches[0].clientY-start>64) close()
   }
-  return {open,reset(){
+  return {open,close,confirmExit,reset(){
+    cancelExit()
     close()
     positions.clear()
     for (const pane of panes) {

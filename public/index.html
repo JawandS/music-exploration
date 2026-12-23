@@ -19,7 +19,7 @@
     <button id="retryAccess" hidden>Retry access check</button>
     <form id="login" hidden>
       <input id="password" type="password" aria-label="Station password" placeholder="Password" required autocomplete="current-password">
-      <label class="remember"><input type="checkbox" id="remember" checked>Remember me for 30 days</label>
+      <label class="remember"><input type="checkbox" id="remember" checked>Remember me for 90 days</label>
       <button class="primary">Unlock</button>
     </form>
     <p id="error" role="alert"></p>
@@ -64,8 +64,9 @@
           </div>
           <div class="row">
             <select id="duration" aria-label="Duration">
+              <option value="dynamic" selected>Dynamic 2:30–4:00</option>
               <option value="15">15 sec</option>
-              <option value="30" selected>30 sec</option>
+              <option value="30">30 sec</option>
               <option value="60">1 min</option>
               <option value="120">2 min</option>
               <option value="180">3 min</option>
@@ -122,11 +123,16 @@
     </nav>
   </footer>
 </main>
+<dialog id="signOut" aria-labelledby="signOutHeading">
+  <h2 id="signOutHeading">Sign out?</h2>
+  <div class="row"><button id="cancelSignOut" autofocus>Cancel</button><button class="primary" id="confirmSignOut">Sign out</button></div>
+</dialog>
 <dialog id="sheet" aria-labelledby="sheetHeading">
   <div id="grip"><button id="close" aria-label="Close" data-icon="close" autofocus></button></div>
   <div id="sheetBody">
     <div id="filterBody" hidden>
       <h2 id="filterHeading">Filters</h2>
+      <label class="remember"><input id="favorites" type="checkbox">Favorites only</label>
       <label>Genre<select id="genre"></select></label>
       <label>Mood<select id="mood"></select></label>
       <button class="primary" id="done">Done</button>

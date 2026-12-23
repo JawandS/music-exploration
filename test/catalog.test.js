@@ -30,3 +30,12 @@ test('presentation hides only the generated suffix and retains the original titl
   assert.equal(song.title,'Ruby Echo · 4FA0')
   assert.equal(shortTitle({title:'Side A · Blue Moon'}),'Side A · Blue Moon')
 })
+
+test('favorite results intersect query and genres without new metadata',()=>{
+  for(const rating of ['like','dislike',null]){
+    const song=indexSong({title:'Neon Shop',prompt:'Moody jazz with a brushed snare',rating})
+    assert.equal(matches(song,'snare',{genre:'jazz',mood:'moody',favorites:true}),rating==='like')
+    assert(!matches(song,'horn',{favorites:true}))
+    assert(!matches(song,'',{genre:'disco',favorites:true}))
+  }
+})
