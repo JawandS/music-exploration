@@ -1,5 +1,7 @@
 # Approved work
 
-## R8 · Recover delayed per-song credits · Music Dev Agent
+## R9 · Correct music brief refinement and rejection handling · Music Dev Agent
 
-R7 proved that both music calls omitted character-cost and the immediate usage delta was zero. Complete R4 per-song tracking by reconciling delayed usage for saved songs when attribution is reliable. Make pending, estimated and unavailable states honest. Do not attribute unrelated spend. Retain privacy and avoid repeated unbounded API calls. Verify the existing live recording with read-only billing requests, test ambiguous activity with fixtures, and avoid new paid generations for this accounting-only change. Preserve current layout pending separate design review.
+A real 30s request with a named inspiration failed with an unknown provider 400. The current refiner copies every word into the outgoing prompt even though its instructions tell the model to avoid named works. Keep the original privately. Make the refined version a complete, original, musically specific brief. Translate references into mood, instrumentation, production and arrangement without copying named works or lyrics. Preserve the user’s genre, contrasting traits, language, original lyrics and duration. Respect refinement off. Handle ambiguous or unsuccessful refinement honestly.
+
+Investigate the actual error shape safely and distinguish confirmed causes from hypotheses. Support recognized provider rejections without displaying arbitrary provider text. Offer editable recovery and no automatic paid retry. Keep listener inputs and raw responses out of logs, Git and fixtures. Use a different synthetic example in tests. Verify locally and live with authorized real credits, no duplicate generations, no public sharing. Report results and costs.

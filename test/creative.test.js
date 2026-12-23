@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { creative } from '../creative.js'
 
+const rewrite = (brief, lyrics='', references=[]) => answer(JSON.stringify({brief,lyrics,references}))
+
 function answer(text, status = 'completed') {
   return Response.json({ status, output: [
     { type: 'reasoning' },
@@ -13,12 +15,12 @@ test('refinement preserves exact lyrics and duration context in a bounded reques
   let sent
   const tools = creative('fixture', async (url, options) => {
     sent = { url, ...options }
-    return answer('  Bring in muted brass on the reprise.  ')
+    return rewrite('  Soft piano with muted brass on the reprise.  ', '“I sing of rain,\nunder the stars.”')
   })
   const original = 'Soft piano. Lyrics:\n“I sing of rain,\nunder the stars.”'
   const result = await tools.refine(original, 120)
-  assert.ok(result.startsWith(original))
-  assert.ok(result.endsWith('Bring in muted brass on the reprise.'))
+  assert.ok(result.startsWith('Soft piano with muted brass'))
+  assert.ok(result.endsWith(original.split('Lyrics:')[1]))
   assert.ok(result.length <= 500)
   assert.equal(sent.url, 'https://api.openai.com/v1/responses')
   assert.equal(sent.method, 'POST')
@@ -90,11 +92,11 @@ test('one high-quality square JPEG cover, no follow-up download', async () => {
 
 const failure = {message:'OpenAI creative tools unavailable.'}
 
-test('missing key or insufficient prompt room incurs no request', async () => {
+test('missing key or overlong input incurs no request', async () => {
   let calls = 0
   const request = () => { calls++ }
   await assert.rejects(creative(undefined,request).suggest([]), failure)
-  await assert.rejects(creative('fixture',request).refine('a'.repeat(500),30), failure)
+  await assert.rejects(creative('fixture',request).refine('a'.repeat(501),30), failure)
   assert.equal(calls,0)
 })
 
@@ -131,8 +133,8 @@ test('oversized responses cancel the stream, timeouts abort the provider request
   assert.deepEqual(deadline.mock.calls.map(call => call.arguments[0]),[30000,240000])
 })
 
-test('preserve the original instead of truncating when production notes will not fit', async () => {
-  const tools = creative('fixture', async () => answer('a'.repeat(100)))
+test('fail before submission if original lyrics will not fit', async () => {
+  const tools = creative('fixture', async () => rewrite('a'.repeat(100),'b'.repeat(410)))
   await assert.rejects(tools.refine('b'.repeat(410), 45), failure)
 })
 
@@ -146,8 +148,43 @@ test('decoded JPEG bytes must fit the library reservation', async () => {
 
 test('sparse prompts leave room for several musical decisions in one request', async () => {
   const notes = 'Open with a brushed snare and low bass pulse. Layer tightly voiced horns over the second refrain. Let the brass fade into a quiet piano figure before the final verse returns to the original bass line.'
-  const tools = creative('fixture',async()=>answer(notes))
+  const tools = creative('fixture',async()=>rewrite(notes))
   const brief = await tools.refine('Quiet jazz',200)
   assert.ok(brief.endsWith(notes))
   assert.ok(brief.length <= 500)
+})
+
+test('a standalone rewrite omits names, including at the input limit', async () => {
+  const original = 'Ambient dub inspired by Copper Harbor. '.padEnd(500,'x')
+  const brief = 'Sparse ambient dub, submerged horns over a glacial pulse.'
+  const tools = creative('fixture',async()=>rewrite(brief,'',['Copper Harbor']))
+  assert.equal(await tools.refine(original,60),brief)
+})
+
+test('reject echoed names, altered lyrics, ambiguous and invalid briefs', async () => {
+  const prompt = 'Ska inspired by Copper Harbor. Lyrics: Mi cielo gira'
+  for (const response of [
+    rewrite('A Copper-Harbor ska groove','Mi cielo gira',['Copper Harbor']),
+    rewrite('Bright ska over staccato horns','Mi cielo cambia'),
+    rewrite('Bright ska over staccato horns'),
+    rewrite('','Mi cielo gira'),
+    answer('private invalid output')
+  ]) {
+    await assert.rejects(creative('fixture', async()=>response).refine(prompt,30),failure)
+  }
+})
+
+test('refuse missing references and lost or expanded lyric blocks', async () => {
+  const source = 'Ska inspired by Copper Harbor. Lyrics: Mi cielo gira'
+  for (const [prompt,lyrics,refs] of [
+    [source,'Mi cielo gira',[]],
+    [source,source,['Copper Harbor']],
+    ['Ska. [Verse 1]\nMi cielo gira','',[]]
+  ]) {
+    const tools=creative('fixture',async()=>rewrite('A sunny ska riff with ringing brass.',lyrics,refs))
+    await assert.rejects(tools.refine(prompt,15),failure)
+  }
+  const block='[Verse 1]\nMi cielo gira\n[Chorus]\nAquí sigo'
+  const tools=creative('fixture',async()=>rewrite('Ska con metales y ritmo alegre.',block))
+  assert.ok((await tools.refine('Ska. '+block,30)).endsWith(block))
 })

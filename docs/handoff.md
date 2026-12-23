@@ -17,3 +17,7 @@ Music Dev Agent verified [the live preview](https://radio-preview.up.railway.app
 ## R7 · Real audio
 
 [PR 7](https://github.com/JawandS/music-exploration/pull/7) deployed at 7b7ec10. The developer verified real local and live generation, recommendations, refinement, covers, audio decoding and playback progress. Both domains passed locked-screen checks. Provider billing lagged completion. No silent demo remains.
+
+## R8 · Delayed billing
+
+[PR 8](https://github.com/JawandS/music-exploration/pull/8) deployed at 56ff7a6. Read-only reconciliation of the existing live recording survived reload and a fresh session. Without a provider recording ID, matched usage remains labeled as estimated. No new generation was needed.

@@ -220,6 +220,8 @@ test('only recognized ElevenLabs codes survive bounded error parsing', async t =
   const responses = [
     Response.json({detail:{status:'quota_exceeded',message:'private details'}},{status:400}),
     Response.json({detail:{code:'bad_prompt',prompt_suggestion:'private details'}},{status:400}),
+    Response.json({detail:{code:'unknown',status:'bad_prompt',data:{prompt_suggestion:'private details'}}},{status:400}),
+    Response.json({error:{code:'bad_composition_plan',message:'private details'}},{status:400}),
     Response.json({detail:{code:'private_details',message:'private details'}},{status:400}),
     new Response('private details',{status:400}),
     new Response(new ReadableStream({
@@ -229,7 +231,7 @@ test('only recognized ElevenLabs codes survive bounded error parsing', async t =
   ]
   const {login,post}=await setup(t,()=>responses.shift())
   const auth=await login()
-  for (const code of ['quota_exceeded','bad_prompt',undefined,undefined,undefined]) {
+  for (const code of ['quota_exceeded','bad_prompt','bad_prompt','bad_composition_plan',undefined,undefined,undefined]) {
     const result=await post('/song',{prompt:'private fixture'},auth)
     assert.equal(result.status,502)
     const details=await result.json()

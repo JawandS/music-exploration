@@ -40,3 +40,9 @@ With `OPENAI_API_KEY`, a request can include one refinement and one background c
 When a song has no request cost, the owner library checks ElevenLabs workspace usage after one minute. Two consecutive checks at least a minute apart must find the same isolated API music charge matching the model, duration and timing of one recording. The library labels this an estimate. Older songs use the 15 seconds before the save time when submission time is missing. Timing alone cannot prove which request incurred the charge.
 
 If the report is missing, inaccessible or ambiguous, the cost stays pending for up to three more checks spaced at least 1, 3 and 15 minutes apart. After that it shows as unavailable. Checks run on authenticated library reads, one recording at a time, and the attempt count persists across restarts. The station sends only a time window and grouping parameters. It stores no workspace usage rows.
+
+## Refinement and rejection
+
+When refinement is on, the station sends a standalone brief to Music. The original stays in the private library on success. Mark original lyrics with a trailing Lyrics: block to preserve line breaks. If refinement fails validation, no music request is made. Edit the draft before resubmitting. Turning refinement off explicitly sends the original. Only known provider codes select specific guidance. An unknown 400 does not establish why a request was declined.
+
+For a manual check before spending music credits, an unlocked owner can POST the prompt and seconds to /refine with the same session header as /song. This uses one OpenAI request and shares the suggestions limit. Review the returned brief privately. Submit the same prompt and seconds with refine set to true and the returned token in the preview field of /song. The latest preview is single-use, tied to that session and valid for five minutes. Check the original job ID after an uncertain submission. Never automatically resubmit.
