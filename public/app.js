@@ -100,7 +100,7 @@ function render() {
   }
   $('#count').textContent = queue.length
   $('#empty').hidden = !!queue.length
-  $('#add').disabled = checking || queue.length >= 5
+  $('#add').disabled = checking || Boolean(pausedJob) || queue.length >= 5
   $('ol').replaceChildren(...queue.map(track => {
     const li = document.createElement('li')
     const text = document.createElement('div')
@@ -159,29 +159,103 @@ async function api(path, data, signal = AbortSignal.timeout(20000)) {
     const details = await result.json().catch(() => null)
     const error = new Error(details?.error || 'Station unavailable. Try again later.')
     error.status = result.status
+    error.gateway = result.status >= 500 && details?.failed !== true
     throw error
   }
   return result
 }
 
-async function generate() {
-  if (generating || !sessionId) return
-  const track = [active,...queue].find(item => item && !item.ready)
+let pausedJob, savedDraft
+const job = $('#job')
+const jump = $('#jobJump')
+function showJob(text, failed = false) {
+  $('#jobStatus').textContent = text
+  job.hidden = !text
+  job.toggleAttribute('data-failed',failed)
+  jump.textContent = failed ? 'Request needs attention' : text
+  jobVisibility()
+}
+
+// Keep a route back to the result when the keyboard or scroll hides the form.
+function jobVisibility() {
+  const bounds = job.getBoundingClientRect()
+  const viewport = window.visualViewport
+  const top = viewport?.offsetTop || 0
+  const bottom = top + (viewport?.height || innerHeight)
+  jump.hidden = job.hidden || (bounds.top >= top && $('#jobStatus').getBoundingClientRect().bottom <= bottom)
+  jump.style.transform = 'translateY(' + Math.min(0,bottom-innerHeight) + 'px)'
+}
+new ResizeObserver(jobVisibility).observe(job)
+window.addEventListener('scroll',jobVisibility,{passive:true})
+window.visualViewport?.addEventListener('resize',jobVisibility)
+window.visualViewport?.addEventListener('scroll',jobVisibility)
+jump.onclick = () => {
+  job.scrollIntoView({block:'center'})
+  $('#jobStatus').focus({preventScroll:true})
+}
+
+function draft() {
+  return {prompt:$('#prompt').value.trim(), seconds:duration(),
+    durationChoice:$('#duration').value, refine:openai && $('#refine').checked}
+}
+
+function fillDraft(track) {
+  $('#prompt').value = track.prompt
+  $('#duration').value = track.durationChoice
+  $('#seconds').value = track.seconds
+  $('#duration').onchange()
+  $('#refine').checked = track.refine
+}
+
+$('#restoreRequest').onclick = () => {
+  const current = draft()
+  fillDraft(savedDraft)
+  savedDraft = current
+  $('#restoreRequest').textContent = 'Swap requests'
+  $('#prompt').focus()
+}
+
+function pendingText(track, action) {
+  const count = [active,...queue].filter(item => item && !item.ready && item !== track).length
+  return action + ' · ' + timeText(track.seconds) + (count ? ' · ' + count + ' queued' : '')
+}
+
+async function jobResponse(track, session, checkOnly) {
+  let interrupted = 0
+  let submit = !checkOnly
+  while (sessionId === session) {
+    const {prompt,seconds,refine,requestId} = track
+    try {
+      const response = submit ? await api('/song',{prompt,seconds,refine,requestId})
+        : await api('/jobs/' + requestId)
+      if (response.status !== 202) return await response.json()
+      interrupted = 0
+    } catch (error) {
+      if (error.status && !error.gateway) throw error
+      if (++interrupted > 2) throw new Error('Status unknown')
+    }
+    if (sessionId !== session) return
+    // Only the first attempt may submit. A lost reply always recovers via GET.
+    submit = false
+    showJob(pendingText(track,interrupted ? 'Reconnecting…' : 'In progress…'))
+    await wait(2000)
+  }
+}
+
+async function generate(checkOnly = false) {
+  if (generating || !sessionId || (pausedJob && !checkOnly)) return
+  const track = pausedJob || [active,...queue].find(item => item && !item.ready)
   if (!track) return
   const originalSession = sessionId
+  pausedJob = null
+  $('#checkJob').hidden = true
   generating = track.pending = true
+  showJob(pendingText(track,checkOnly ? 'Checking status…' : 'Submitting…'))
   render()
   try {
-    const {prompt,seconds,refine,requestId} = track
-    let response = await api('/song',{prompt,seconds,refine,requestId})
-    // Never resubmit a paid request. Only check the job that already exists.
-    while (response.status === 202) {
-      await wait(2000)
-      if (sessionId !== originalSession) return
-      response = await api('/jobs/' + requestId)
-    }
-    const song = await response.json()
+    const song = await jobResponse(track, originalSession, checkOnly)
     if (sessionId !== originalSession) return
+    showJob('Saved to your library · ' + song.title)
     applySong(song)
     Object.assign(track,song,{ready:true})
     if (track === active) {
@@ -196,15 +270,19 @@ async function generate() {
       notice('Station locked. Unlock again to continue.')
       return
     }
-    notice(error.status ? error.message : 'Connection interrupted. Check your library and credits before retrying.')
-    track.pending = false
-    if (!$('#prompt').value) {
-      $('#prompt').value = track.prompt
-      $('#duration').value = track.durationChoice
-      $('#seconds').value = track.seconds
-      $('#duration').onchange()
-      $('#refine').checked = track.refine
+    if (!error.status) {
+      pausedJob = track
+      $('#checkJob').hidden = false
+      showJob('Connection lost. Check this request without submitting again.',true)
+      return
     }
+    showJob(error.status === 409 ? error.message : 'Song failed. ' + error.message,true)
+    track.pending = false
+    if ($('#prompt').value.trim()) {
+      savedDraft = track
+      $('#restoreRequest').textContent = 'Swap with failed request'
+      $('#restoreRequest').hidden = false
+    } else fillDraft(track)
     if (track === active) advance()
     else if (queue.includes(track)) queue.splice(queue.indexOf(track),1)
     // Do not submit more paid jobs after a failure without another owner action.
@@ -216,29 +294,38 @@ async function generate() {
       refreshLibrary()
       refreshCredits()
     }
-    track.pending = false
+    track.pending = pausedJob === track
     render()
   }
   generate()
 }
 
+$('#checkJob').onclick = () => {
+  if (pausedJob) generate(true)
+}
 $('#resume').onclick = () => {
   $('#resume').hidden = true
   notice('')
   generate()
 }
+let lastSubmission
 $('#request').onsubmit = event => {
   event.preventDefault()
-  const prompt = $('#prompt').value.trim()
-  if (checking || !prompt || queue.length >= 5) return
+  const request = draft()
+  if (checking || !request.prompt || queue.length >= 5 || pausedJob) return
+  if (sessionId) {
+    const signature = JSON.stringify(request)
+    if (lastSubmission?.signature === signature && performance.now() < lastSubmission.until) return
+    lastSubmission = {signature,until:performance.now()+800}
+  }
   notice('')
-  queue.push({
-    prompt, ready: !sessionId, requestId:sessionId ? crypto.randomUUID() : null,
-    seconds:duration(), durationChoice:$('#duration').value, refine:openai && $('#refine').checked
-  })
+  queue.push({...request,ready: !sessionId,requestId:sessionId ? crypto.randomUUID() : null})
   $('#prompt').value = ''
   if (!active) advance()
   else render()
+  if (sessionId && (generating || !$('#resume').hidden)) {
+    showJob($('#resume').hidden ? 'Queued · Waiting for the current request.' : 'Queued · Resume generation when ready.')
+  }
   if ($('#resume').hidden) generate()
 }
 $('#play').onclick = () => {
@@ -319,6 +406,10 @@ function setMode(id, ai = false) {
 
 function resetStation() {
   revision++
+  lastSubmission = null
+  savedDraft = pausedJob = null
+  $('#restoreRequest').hidden = $('#checkJob').hidden = true
+  showJob('')
   notice('')
   generating = false
   queue.splice(0).forEach(dispose)

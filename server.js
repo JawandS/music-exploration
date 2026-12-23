@@ -24,7 +24,7 @@ export function station(env = process.env, request = fetch) {
     if (activeJob === requestId) return [202,{requestId}]
     const song = store.get(requestId)
     if (song) return [200,song]
-    return failures.get(requestId) || [409,{error:'Request interrupted. Check the library and credits before retrying.'}]
+    return failures.get(requestId) || [409,{error:'Status unknown. Check the library and credits before retrying.'}]
   }
 
   async function generate({requestId,seconds,refine},prompt,sessionId) {
@@ -56,7 +56,7 @@ export function station(env = process.env, request = fetch) {
       try {
         await store.record(song,result.audio)
       } catch {
-        failures.set(requestId,[507,{error:'Could not save the recording. Check storage and credits before retrying.'}])
+        failures.set(requestId,[507,{failed:true,error:'Could not save the recording. Check storage and credits before retrying.'}])
         return
       }
       if (ai && !revoked.has(sessionId)) {
@@ -64,8 +64,10 @@ export function station(env = process.env, request = fetch) {
         store.illustrate(requestId,()=>ai.cover(description)).catch(()=>{})
       }
     } catch (error) {
-      failures.set(requestId,[502,{error:error instanceof ProviderError ? error.message :
-        'Generation interrupted. Check your credits before trying again.'}])
+      const details = error instanceof ProviderError
+        ? {error:error.message,code:error.code}
+        : {error:'Generation interrupted. Check your credits before trying again.'}
+      failures.set(requestId,[502,{failed:true,...details}])
     } finally {
       if (failures.size > 100) failures.delete(failures.keys().next().value)
       activeJob = null
@@ -216,7 +218,7 @@ export function station(env = process.env, request = fetch) {
         return fail(409,'Already submitted. Check the library before retrying.')
       }
     } catch {
-      return fail(507,'Library storage unavailable. Nothing submitted.')
+      return send(507,{failed:true,error:'Library storage unavailable. Nothing submitted.'})
     }
     jobs.push(now)
     activeJob = requestId
