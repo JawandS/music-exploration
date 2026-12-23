@@ -1,3 +1,4 @@
+import { cleanTags } from './public/catalog.js'
 import { accounting } from './billing.js'
 import { library, sharedPage, titleFor, validId } from './library.js'
 import { audioLimit, compose, ProviderError, balance } from './music.js'
@@ -8,7 +9,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
-const assets = new Map(['index.html', 'style.css', 'app.js','art.js'].map(name => [
+const assets = new Map(['index.html', 'style.css', 'app.js','art.js','catalog.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
@@ -160,7 +161,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(503,'Library unavailable.') }
       return fail(404,'Not found')
     }
-    if (req.method !== 'POST' || !['/unlock', '/lock', '/song', '/share', '/rate', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
+    if (req.method !== 'POST' || !['/unlock', '/lock', '/song', '/share', '/rate', '/tags', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
     if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
     if (req.url === '/lock') {
       const id = session()
@@ -207,6 +208,17 @@ export function station(env = process.env, request = fetch, shutdown) {
     // The public ID binds queued work to the original unlock. Only the cookie authorizes it.
     const id = session()
     if (!id || req.headers['x-radio-session'] !== id) return fail(401, 'Unlock again to continue.')
+    if (req.url === '/tags') {
+      let tags
+      try { tags = cleanTags(body.tags) }
+      catch { return fail(400,'Check the number and length of the tags.') }
+      try {
+        const song = store.get(body.id)
+        if (!song) return fail(404,'Not found')
+        if (body.version !== (song.tagVersion ?? 0)) return fail(409,'Tags changed elsewhere. Check the latest tags before saving.')
+        return send(200,store.update(body.id,{tags,tagVersion:body.version+1}))
+      } catch { return fail(507,'Could not save tags. Check the library.') }
+    }
     if (req.url === '/share' || req.url === '/rate') {
       const share = req.url === '/share'
       if (share ? typeof body?.public !== 'boolean' : !['like','dislike',null].includes(body?.rating)) {

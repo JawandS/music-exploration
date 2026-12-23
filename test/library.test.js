@@ -289,3 +289,28 @@ http('Generate sends the refined imagery brief to compose with no fallback or re
   assert.equal(music[0].prompt,brief)
   assert.equal(music[0].music_length_ms,60000)
 })
+
+http('owner-only tag edits survive restart, reject stale writes and stay private when shared',async t=>{
+  const {post,get,restart}=await fixture(t,async()=>audio(22))
+  const {id}=await (await post('/song',song())).json()
+  const tags={genre:['Secret brass'],mood:['Private fog']}
+  const update={id,tags,version:0}
+  assert.equal((await post('/tags',update,false)).status,401)
+  assert.equal((await post('/tags',{...update,tags:{genre:['a,b'],mood:[]}})).status,400)
+  const edits=await Promise.all([post('/tags',update),post('/tags',update)])
+  assert.deepEqual(edits.map(r=>r.status).sort(),[200,409])
+  await post('/rate',{id,rating:'like'})
+  await post('/share',{id,public:true})
+  await restart()
+  const result=await (await get('/jobs/'+id)).json()
+  assert.deepEqual(result.tags,tags)
+  assert.equal(result.tagVersion,1)
+  assert.equal(result.rating,'like')
+  const page=await get('/s/'+id,false)
+  assert.equal(page.status,200)
+  assert.doesNotMatch(await page.text(),/secret brass|private fog|tagVersion|private amber/i)
+  assert.equal((await get('/library',false)).status,404)
+  const reset=await (await post('/tags',{id,tags:null,version:1})).json()
+  assert.equal(reset.tags,null)
+  assert.equal(reset.tagVersion,2)
+})

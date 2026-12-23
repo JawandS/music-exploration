@@ -1,137 +1,160 @@
-// The gallery owns only the sleeve. Playback and media controls use the track.
-export function gallery() {
+// Offline decoding never connects to the native player's audio graph.
+const steps = 25
+export function envelope(buffer) {
+  const width = Math.round(buffer.sampleRate/steps)
+  const levels = new Float32Array(Math.ceil(buffer.length/width))
+  for (let channel=0;channel<buffer.numberOfChannels;channel++) {
+    const samples = buffer.getChannelData(channel)
+    for (let at=0,i=0;at<samples.length;at+=width,i++) {
+      const end = Math.min(at+width,samples.length)
+      let sum=0
+      for (let j=at;j<end;j++) sum+=samples[j]*samples[j]
+      levels[i]+=sum/(end-at)/buffer.numberOfChannels
+    }
+  }
+  for (let i=0;i<levels.length;i++) levels[i]=Math.min(1,Math.sqrt(levels[i])*3.5)
+  return levels
+}
+
+export function playerArt(audio) {
   const frame = document.querySelector('#art')
-  const caption = document.querySelector('#artTitle')
-  const toggle = document.querySelector('#pin')
+  const canvas = document.querySelector('#wave')
+  const ctx = canvas.getContext('2d')
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
-  const images = new Map(), failed = new Set()
-  let songs = [], current, priority, timer, playing, epoch = 0, paused = false, suspended = false
-  const hidden = () => document.hidden || suspended
-  const rotating = () => !hidden() && !paused && !motion.matches && songs.length > 1
+  let track, cover, request, levels, animation, last=0, amplitude=0
+  let stalled=true, decoding=false, unavailable=false
+  const enabled = () => track && !document.hidden && !motion.matches && ctx
+  const moving = () => !stalled && !audio.paused && !audio.ended && !audio.seeking
 
-  function load(song) {
-    if (images.has(song.id)) return images.get(song.id)
-    const image = document.getElementById('saved-'+song.id)?.querySelector('img') || new Image()
-    image.loading = 'eager'
-    if (!image.src) image.src = '/songs/'+song.id+'/cover'
-    const decoded = image.decode().then(()=>image,()=>{
-      if (images.get(song.id)===decoded) failed.add(song.id)
-      return null
-    })
-    images.set(song.id,decoded)
-    if (images.size > 4) images.delete(images.keys().next().value)
-    return decoded
-  }
-
-  function next() {
-    const start = songs.indexOf(current)
-    for (let i=1;i<=songs.length;i++) {
-      const item = songs[(start+i)%songs.length]
-      if (item !== current && !failed.has(item.id)) return item
+  function tint(image) {
+    const sample = document.createElement('canvas')
+    sample.width=sample.height=8
+    const context=sample.getContext('2d')
+    context.drawImage(image,0,0,8,8)
+    const data=context.getImageData(0,0,8,8).data
+    let score=-1
+    for (let i=0;i<data.length;i+=4) {
+      const rgb=data.slice(i,i+3)
+      const saturation=Math.max(...rgb)-Math.min(...rgb)
+      if (saturation<=score) continue
+      score=saturation
+      canvas.style.color='rgb('+rgb.join(',')+')'
     }
   }
 
-  function schedule() {
-    clearTimeout(timer)
-    const item = next()
-    toggle.hidden = motion.matches || songs.length<2 || !current
-    toggle.setAttribute('aria-pressed',String(paused))
-    toggle.setAttribute('aria-label',paused ? 'Resume artwork rotation' : 'Pause artwork rotation')
-    toggle.textContent = paused ? '↻' : 'Ⅱ'
-    frame.classList.toggle('still',!rotating())
-    if (!rotating() || !item) return
-    load(item)
-    timer = setTimeout(()=>show(item),15000)
+  function stop() {
+    cancelAnimationFrame(animation)
+    animation=undefined
+    amplitude=last=0
+    ctx?.clearRect(0,0,canvas.width,canvas.height)
   }
 
-  async function show(song) {
-    clearTimeout(timer)
-    const ticket = ++epoch
-    if (hidden() || !song || song === current || failed.has(song.id)) return schedule()
-    const image = await load(song)
-    if (ticket !== epoch || hidden()) return
-    if (!image) {
-      failed.add(song.id)
-      const alternative = next()
-      if (!paused && alternative) return show(alternative)
-      return schedule()
+  function draw(now) {
+    animation=undefined
+    if (!enabled() || !levels) return stop()
+    if (last && now-last<32) return start()
+    const position=Math.floor(audio.currentTime*steps)
+    const target=moving() ? levels[position] || 0 : 0
+    const dt=Math.min(80,now-last || 40)
+    amplitude+=(target-amplitude)*(1-Math.exp(-dt/(target>amplitude ? 85 : 230)))
+    last=now
+    ctx.clearRect(0,0,canvas.width,canvas.height)
+    if (amplitude<0.003) return moving() ? start() : stop()
+    ctx.strokeStyle=getComputedStyle(canvas).color
+    for (let line=0;line<7;line++) {
+      ctx.beginPath()
+      ctx.globalAlpha=.7-Math.abs(line-3)*.13
+      ctx.lineWidth=2.2
+      for(let x=0;x<=960;x+=6) {
+        // Static contours expand only with measured energy, including after seeks.
+        const phase=x/55+line*.26
+        const height=Math.sin(phase)*.68+Math.sin(x/22+line*.14)*.32
+        ctx.lineTo(x,240+(line-3)*7+height*amplitude*164)
+      }
+      ctx.stroke()
     }
-    current = song
-    const layer = document.createElement('canvas')
-    layer.width = layer.height = 768
-    layer.getContext('2d').drawImage(image,0,0,768,768)
-    const previous = frame.lastElementChild
-    frame.replaceChildren(...(previous ? [previous] : []),layer)
-    frame.hidden = false
-    caption.textContent = 'Art · ' + song.title
-    if (previous && !motion.matches && !paused) {
-      const fade = layer.animate([{opacity:0},{opacity:1}],{duration:2200,easing:'ease-in-out'})
-      fade.onfinish = () => previous.remove()
-    } else previous?.remove()
-    schedule()
+    start()
   }
 
-  function update(active,library) {
-    let fresh
-    if (library) {
-      const prior = new Map(songs.map(song=>[song.id,song]))
-      songs = library.filter(song=>song.cover).map(({id,title})=>prior.get(id) || {id,title})
-      fresh = songs.find(item=>!prior.has(item.id))
+  function start() {
+    if (enabled() && levels && animation===undefined) animation=requestAnimationFrame(draw)
+  }
+
+  async function analyze() {
+    if (!enabled() || !moving() || levels || request || decoding || unavailable || !window.OfflineAudioContext) return
+    const controller=new AbortController()
+    request=controller
+    try {
+      const response=await fetch('/songs/'+track+'/audio',{
+        cache:'no-store',redirect:'error',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])})
+      const size=Number(response.headers.get('content-length'))
+      if (!response.ok || !size || size>12000000) {
+        await response.body?.cancel()
+        throw new Error()
+      }
+      const bytes=await response.arrayBuffer()
+      if (request!==controller || !enabled()) return
+      decoding=true
+      const buffer=await new OfflineAudioContext(1,1,8000).decodeAudioData(bytes)
+      if (request===controller && enabled()) {
+        levels=envelope(buffer)
+        start()
+      }
+    } catch {
+      if (request===controller) unavailable=true
+    } finally {
+      decoding=false
+      if (request===controller) request=null
+      else analyze()
     }
-    const target = songs.find(song=>song.id===active?.id)
-    const changed = target && (priority !== target || playing !== active)
-    playing = active
-    priority = target
-    if (hidden()) return
-    if (changed) return show(target)
-    if (fresh && !paused && (!motion.matches || !target)) return show(fresh)
-    if (!current && songs.length) return show(target || next())
   }
 
   function suspend() {
-    suspended = true
-    epoch++
-    clearTimeout(timer)
-    frame.classList.add('still')
-    for (const animation of frame.getAnimations({subtree:true})) animation.pause()
-  }
-
-  function resume() {
-    suspended = false
-    for (const id of failed) images.delete(id)
-    failed.clear()
-    if (rotating()) for (const animation of frame.getAnimations({subtree:true})) animation.play()
-    if (priority && priority!==current && !paused) show(priority)
-    else if (!current) show(next())
-    else schedule()
+    request?.abort()
+    request=null
+    stop()
   }
 
   function clear() {
-    epoch++
-    clearTimeout(timer)
-    songs = []
-    current = priority = playing = undefined
-    paused = suspended = false
-    images.clear()
-    failed.clear()
+    suspend()
+    track=cover=levels=null
+    unavailable=false
+    stalled=true
     frame.replaceChildren()
-    frame.hidden = toggle.hidden = true
-    caption.textContent = ''
+    frame.hidden=true
+    canvas.style.removeProperty('color')
   }
 
-  toggle.onclick = () => {
-    epoch++
-    paused = !paused
-    for (const animation of frame.getAnimations({subtree:true})) {
-      if (paused) animation.pause()
-      else animation.play()
+  function update(song) {
+    if (song?.id !== track) {
+      clear()
+      track=song?.id
     }
-    schedule()
+    if (!track || document.hidden || !song.cover || cover) return
+    const image=new Image()
+    image.alt=''
+    cover=image
+    image.src='/songs/'+track+'/cover'
+    image.decode().then(()=>{
+      if (image!==cover) return
+      frame.replaceChildren(image)
+      frame.hidden=false
+      tint(image)
+    }).catch(()=>{ /* Retain the station sleeve until a refresh. */ })
   }
-  motion.onchange = () => {
-    epoch++
-    if (motion.matches && priority) show(priority)
-    else schedule()
+
+  function resume() {
+    if (frame.hidden) cover=null
+    stalled=audio.readyState<3
+    analyze()
+    start()
   }
-  return {update,clear,suspend,resume}
+  for (const event of ['playing','seeked','canplay']) audio.addEventListener(event,()=>{
+    stalled=audio.readyState<3
+    analyze()
+    start()
+  })
+  for (const event of ['waiting','pause','seeking','ended','emptied']) audio.addEventListener(event,()=>{stalled=true})
+  motion.onchange=()=>motion.matches ? suspend() : resume()
+  return {clear,update,suspend,resume}
 }
