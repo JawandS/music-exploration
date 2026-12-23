@@ -2,48 +2,106 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#16151e">
+<meta name="color-scheme" content="light dark">
 <title>Afterglow · Personal radio</title>
 <link rel="stylesheet" href="/style.css">
 <header>
-  <strong><svg width="30" height="28" viewBox="0 0 30 28" aria-hidden="true"><path d="M2 11v6m6-12v18m7-21v24m7-19v14m6-10v6" stroke="#ffac75" stroke-width="3" stroke-linecap="round"/></svg>Afterglow</strong>
-  <button id="access" disabled>Unlock station</button>
+  <button id="theme" aria-label="Switch theme">
+    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+      <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z"/>
+      <path d="M12 2a10 10 0 0 1 0 20Z" fill="currentColor"/>
+    </svg>
+  </button>
+  <strong><svg width="28" height="26" viewBox="0 0 30 28" aria-hidden="true"><path d="M2 11v6m6-12v18m7-21v24m7-19v14m6-10v6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Afterglow</strong>
+  <button id="access" aria-label="Unlock station" disabled>Unlock</button>
 </header>
 <main>
   <section id="player" aria-label="Player">
-    <canvas width="960" height="960" aria-hidden="true"></canvas>
+    <div class="record">
+      <canvas width="960" height="960" aria-hidden="true"></canvas>
+      <img id="cover" alt="" hidden>
+    </div>
     <div class="details">
-      <span id="state">Station idle</span>
+      <span id="state" role="status">Station idle</span>
       <h1 id="title">Your airwaves.</h1>
-      <div class="controls">
-        <button id="play" aria-label="Play" disabled>
-          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path id="icon" fill="currentColor" d="M4 2L18 10L4 18Z"/></svg>
-        </button>
-        <progress value="0" max="30" aria-label="Playback"></progress>
+      <div id="vote"></div>
+    </div>
+    <div class="controls">
+      <button id="play" aria-label="Play" disabled>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path id="icon" fill="currentColor" d="M4 2L18 10L4 18Z"/></svg>
+      </button>
+      <div id="scrub">
+        <input type="range" value="0" max="30" id="seek" aria-label="Seek" disabled>
         <output>0:00</output>
-        <button id="skip" aria-label="Skip track" disabled><svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M2 3L14 10L2 17ZM14 3H17V17H14Z"/></svg></button>
+        <span id="total">0:30</span>
       </div>
+      <button id="skip" aria-label="Skip track" disabled><svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M2 3L14 10L2 17ZM14 3H17V17H14Z"/></svg></button>
     </div>
   </section>
-  <section id="desk">
+
+  <section id="desk" aria-label="Song request">
     <form id="request">
-      <label for="prompt">Request a song</label>
-      <p id="mode">Silent demo · Try the queue without generating audio.</p>
+      <div class="row">
+        <label for="prompt">Request a song</label>
+        <button type="button" id="suggest" aria-label="Suggest ideas with OpenAI" hidden>Suggest ideas</button>
+      </div>
+      <p id="mode">Silent demo · Try the queue without spending credits.</p>
+      <p id="credits" hidden></p>
       <textarea id="prompt" disabled maxlength="500" rows="3" required placeholder="A slow midnight drive, soft synths and a soaring chorus…"></textarea>
+      <div id="ideas" aria-label="Starter ideas" role="group">
+        <button type="button" disabled>Desert soul</button>
+        <button type="button" disabled>City pop</button>
+        <button type="button" disabled>Folk duet</button>
+      </div>
+      <div class="row duration">
+        <label for="duration">Duration</label>
+        <select id="duration">
+          <option value="15">15 sec</option>
+          <option value="30" selected>30 sec</option>
+          <option value="60">1 min</option>
+          <option value="120">2 min</option>
+          <option value="180">3 min</option>
+          <option value="240">4 min</option>
+          <option value="300">5 min</option>
+          <option value="600">10 min</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="row" id="custom" hidden>
+        <label for="seconds">Seconds (3–600)</label>
+        <input id="seconds" type="number" inputmode="numeric" disabled min="3" max="600" value="30" required>
+      </div>
+      <div id="creative" hidden>
+        <label><input type="checkbox" id="refine" checked>Refine prompt with OpenAI</label>
+        <p>OpenAI uses your requests and ratings for ideas and creates cover art. Charges may apply.</p>
+      </div>
+      <p id="noAI" hidden>OpenAI is unavailable. Your original prompt goes to ElevenLabs.</p>
       <button class="primary" id="add" disabled>Add to queue</button>
     </form>
     <p id="notice" role="alert"></p>
     <button id="resume" hidden>Resume generation</button>
+  </section>
+
+  <section id="upnext">
     <h2>Up next <span id="count">0</span></h2>
     <ol></ol>
     <p id="empty">Your next requests will appear here.</p>
   </section>
+  <section id="library" hidden>
+    <div class="row">
+      <h2>Library</h2>
+      <button id="refresh">Refresh</button>
+    </div>
+    <p id="libraryStatus" role="status"></p>
+    <ul></ul>
+  </section>
 </main>
-<dialog>
+
+<dialog aria-labelledby="loginTitle">
   <form id="login">
-    <label for="password">Unlock station</label>
-    <p id="setup">Enter your station password to generate songs with ElevenLabs.</p>
-    <input id="password" type="password" required autocomplete="current-password" placeholder="Station password">
+    <h2 id="loginTitle">Unlock station</h2>
+    <p>Use your station password to access your library and generate songs with ElevenLabs.</p>
+    <input id="password" type="password" required autocomplete="current-password" aria-label="Station password" placeholder="Station password">
     <p id="error" role="alert"></p>
     <button class="primary">Unlock</button>
     <button type="button" id="close">Cancel</button>

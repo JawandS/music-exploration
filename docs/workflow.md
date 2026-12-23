@@ -25,3 +25,11 @@ If delivery fails, record the handoff in docs/handoff.md and report the failure 
 Unlock once per hostname and browser session. A signed HttpOnly session cookie survives preview redeploys while both credentials stay unchanged. Reload clears the queue. A tab already in demo mode stays there until reload or explicit unlock. Lock clears the host cookie and stops queued work across tabs. An already submitted song may still cost credits. Browsers that restore tabs can retain session cookies, so lock explicitly before leaving a shared device.
 
 The single service keeps revocations and rate limits in memory. A restart clears those lists. Rotate credentials if a cookie was copied. Only local loopback HTTP uses a non-Secure cookie. The two public hostnames have separate sessions.
+
+## Private recordings
+
+Railway uses the single service volume mounted at `/data`. Local recordings use the ignored `private/radio` directory or `RADIO_DATA_DIR`. Tests use disposable directories. Keep one replica. The library writes the MP3 before publishing its metadata, then adds the cover separately. Prompts, votes, credit information and the library listing require an owner session. Public links allow anyone with the URL to play that recording and see its generated title and artwork. Making it private blocks new requests, including byte ranges. It cannot recall media already received.
+
+Each submission reserves its request ID before provider calls. A duplicate cannot submit again after a restart. The browser polls for long jobs. A deploy can interrupt a job, so check the library and credit balance before submitting again. The station permits one composition at a time and up to 12 attempts per rolling hour. Longer songs can cost more. Credit deltas are estimates because unrelated activity can affect the account balance. Use a capped key. A key without subscription read access may show no balance.
+
+With `OPENAI_API_KEY`, a request can include one refinement and one background cover. The checkbox controls refinement. Suggestions are requested explicitly, at most 12 per rolling hour, and use up to six prompts and their ratings. Static ideas work without an OpenAI key. No provider is retried automatically. Restarting clears in-memory limits. Run `CI=1 npm test` to include loopback tests for private assets, persistence and polling.
