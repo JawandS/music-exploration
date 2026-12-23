@@ -9,10 +9,11 @@ const audio = () => new Response('audio',{headers:{'content-type':'audio/mpeg'}}
 async function setup(t, provider, env = config) {
   const server = station(env, provider)
   const [handler] = server.listeners('request')
-  const send = async (url, data, token = '') => {
+  const send = async (url, data, auth = {}, extra = {}) => {
     const chunks = data ? [Buffer.from(JSON.stringify(data))] : []
     const req = Object.assign(chunks, {url, method:data ? 'POST' : 'GET',
-      headers:{'content-type':'application/json', authorization:'Bearer '+token}})
+      headers:{'content-type':'application/json', host:'radio.test', origin:'https://radio.test',
+        cookie:auth.cookie, 'x-radio-session':auth.session, ...extra}})
     const headers = new Headers()
     let response, status
     await handler(req,{
@@ -26,7 +27,11 @@ async function setup(t, provider, env = config) {
     return response
   }
   const post = send
-  const login = async () => (await (await post('/unlock',{password})).json()).token
+  const login = async () => {
+    const result = await post('/unlock',{password})
+    const cookie = result.headers.get('set-cookie').split(';')[0]
+    return {cookie, ...await result.json()}
+  }
   return {send,post,login}
 }
 
@@ -43,9 +48,10 @@ test('access checks and rotation happen before generation', async t => {
   const {send,post,login} = await setup(t, () => {called++})
   assert.deepEqual(await (await send('/health')).json(),{configured:true,revision:'abc'})
   assert.equal((await post('/unlock',{password:'bad'})).status,401)
-  const first = await login()
   const current = await login()
-  for (const token of ['',first]) assert.equal((await post('/song',{prompt:'sun'},token)).status,401)
+  for (const auth of [{},{cookie:current.cookie},{session:current.session},{...current,session:'old'}]) {
+    assert.equal((await post('/song',{prompt:'sun'},auth)).status,401)
+  }
   for (const prompt of [' ','a'.repeat(501)]) assert.equal((await post('/song',{prompt},current)).status,400)
   assert.equal(called,0)
 })
@@ -63,8 +69,8 @@ test('serialized jobs, provider error privacy, recovery and hourly bound', async
     }
     return audio()
   })
-  const token = await login()
-  const song = prompt => post('/song',{prompt},token)
+  const auth = await login()
+  const song = prompt => post('/song',{prompt},auth)
   const first = song('rain')
   await ready
   assert.equal(firstRequest.url,'https://api.elevenlabs.io/v1/music')
@@ -91,9 +97,10 @@ test('real HTTP request and audio response', {skip: !process.env.CI}, async t =>
   await new Promise((resolve,reject) => server.once('error',reject).listen(0,'127.0.0.1',resolve))
   t.after(() => server.close())
   const base = 'http://127.0.0.1:' + server.address().port
-  const headers = { 'Content-Type':'application/json' }
+  const headers = { 'Content-Type':'application/json', Origin:base }
   const login = await fetch(base+'/unlock',{method:'POST', headers, body:JSON.stringify({password})})
-  headers.Authorization = 'Bearer ' + (await login.json()).token
+  headers.Cookie = login.headers.get('set-cookie').split(';')[0]
+  headers['X-Radio-Session'] = (await login.json()).session
   const song = await fetch(base+'/song',{method:'POST', headers, body:JSON.stringify({prompt:'jazz'})})
   assert.equal(song.status,200)
   assert.equal(song.headers.get('content-type'),'audio/mpeg')
@@ -127,8 +134,8 @@ test('rejects non-audio, empty and oversized streams and releases the station', 
     audio()
   ]
   const {post,login} = await setup(t, () => responses.shift())
-  const token = await login()
-  const song = () => post('/song',{prompt:'jazz'},token)
+  const auth = await login()
+  const song = () => post('/song',{prompt:'jazz'},auth)
   for (let i=0;i<3;i++) assert.equal((await song()).status,502)
   assert.equal(cancelled,true)
   assert.equal(await (await song()).text(),'audio')
@@ -147,8 +154,8 @@ test('deadline aborts stalled audio after headers and allows another request', {
       }
     }),{headers:{'content-type':'audio/mpeg'}})
   })
-  const token = await login()
-  const song = () => post('/song',{prompt:'jazz'},token)
+  const auth = await login()
+  const song = () => post('/song',{prompt:'jazz'},auth)
   const failed = await song()
   assert.equal(timeout.mock.calls[0].arguments[0],150000)
   timeout.mock.restore()
@@ -156,4 +163,40 @@ test('deadline aborts stalled audio after headers and allows another request', {
   assert.doesNotMatch(await failed.text(),/private details/)
   assert.equal(calls,1)
   assert.equal((await song()).status,200)
+})
+
+test('host-only session survives restart and fails closed on rotation, tampering or lock', async t => {
+  const {post,send} = await setup(t,assert.fail)
+  const result = await post('/unlock',{password})
+  const header = result.headers.get('set-cookie')
+  assert.match(header,/^__Host-radio=.*; Path=\/; HttpOnly; SameSite=Strict; Secure$/)
+  assert.doesNotMatch(header,/Expires|Max-Age|Domain/i)
+  const auth = {cookie:header.split(';')[0], ...await result.json()}
+  const state = async (server, credentials) => (await (await server('/session',null,credentials)).json()).session
+  assert.equal(await state(send,{}),null)
+  assert.equal(await state(send,{cookie:auth.cookie+'x'}),null)
+  const restarted = await setup(t,assert.fail)
+  assert.equal(await state(restarted.send,auth),auth.session)
+  for (const change of [{RADIO_PASSWORD:password+'x'},{ELEVENLABS_API_KEY:'rotated'}]) {
+    const rotated = await setup(t,assert.fail,{...config,...change})
+    assert.equal(await state(rotated.send,auth),null)
+    assert.equal((await rotated.post('/song',{prompt:'sun'},auth)).status,401)
+  }
+  assert.equal((await post('/song',{prompt:'sun'},auth,{host:'other.test',origin:'https://other.test'})).status,401)
+  for (const origin of [undefined,'null','http://radio.test','https://other.test']) {
+    for (const path of ['/unlock','/song','/lock']) {
+      assert.equal((await post(path,{password,prompt:'sun'},auth,{origin})).status,403)
+    }
+  }
+  assert.equal(await state(send,auth),auth.session)
+  const locked = await post('/lock',{},auth)
+  assert.match(locked.headers.get('set-cookie'),/Max-Age=0/)
+  assert.equal(await state(send,auth),null)
+  assert.equal((await post('/song',{prompt:'sun'},auth)).status,401)
+})
+
+test('ten unsuccessful unlocks block additional attempts', async t => {
+  const {post} = await setup(t,assert.fail)
+  for (let i=0;i<10;i++) assert.equal((await post('/unlock',{password:'wrong'})).status,401)
+  assert.equal((await post('/unlock',{password})).status,429)
 })

@@ -1,6 +1,6 @@
 import { ElevenLabsClient } from '@elevenlabs/elevenlabs-js'
 import { createServer } from 'node:http'
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
 const assets = new Map(['index.html', 'style.css', 'app.js'].map(name => [
@@ -61,8 +61,10 @@ export function station(env = process.env, request = fetch) {
   const { RADIO_PASSWORD: password = '', ELEVENLABS_API_KEY: key } = env
   const configured = Boolean(password.length >= 16 && key?.trim())
   const client = configured ? musicClient(key, request) : null
-  let token
-  let expires = 0, busy = false, attempts = [], jobs = []
+  // Both credentials bind the cookie to this station across redeploys.
+  const signingKey = configured ? createHmac('sha256', key).update(password).digest() : null
+  const revoked = new Set()
+  let busy = false, attempts = [], jobs = []
   return createServer({ requestTimeout: 10000 }, async (req, res) => {
     res.setHeader('Content-Security-Policy', "default-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -72,12 +74,37 @@ export function station(env = process.env, request = fetch) {
       res.end(Buffer.isBuffer(data) ? data : JSON.stringify(data))
     }
     const fail = (status, error) => send(status, { error })
+    const host = req.headers.host
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/.test(host)
+    const secure = !local || req.socket?.encrypted || req.headers['x-forwarded-proto'] === 'https'
+    const origin = (secure ? 'https://' : 'http://') + host
+    const name = secure ? '__Host-radio' : 'radio-local'
+    const setCookie = value => res.setHeader('Set-Cookie',
+      name + '=' + value + '; Path=/; HttpOnly; SameSite=Strict' +
+      (secure ? '; Secure' : '') + (value ? '' : '; Max-Age=0'))
+    const sign = id => createHmac('sha256', signingKey).update(origin + '/' + id).digest('hex')
+    function session() {
+      if (!configured) return null
+      const cookie = req.headers.cookie?.split(/;\s*/).find(item => item.startsWith(name + '='))
+      const match = cookie?.slice(name.length + 1).match(/^([a-f0-9]{32})\.([a-f0-9]{64})$/)
+      if (!match || revoked.has(match[1])) return null
+      return timingSafeEqual(Buffer.from(match[2]), Buffer.from(sign(match[1]))) ? match[1] : null
+    }
+
     if (req.method === 'GET') {
+      if (req.url === '/session') return send(200, { session: session() })
       if (req.url === '/health') return send(200, { revision: env.RAILWAY_GIT_COMMIT_SHA || 'local', configured })
       const asset = assets.get(req.url.split('?')[0])
       if (asset) return send(200, asset[1], asset[0] + '; charset=utf-8')
     }
-    if (req.method !== 'POST' || !['/unlock', '/song'].includes(req.url)) return fail(404, 'Not found')
+    if (req.method !== 'POST' || !['/unlock', '/lock', '/song'].includes(req.url)) return fail(404, 'Not found')
+    if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
+    if (req.url === '/lock') {
+      const id = session()
+      if (id) revoked.add(id)
+      setCookie('')
+      return send(200, { session: null })
+    }
     if (!configured) return fail(503, 'Station setup incomplete. Check Railway variables.')
     if (req.headers['content-type'] !== 'application/json') return fail(415, 'Expected JSON')
     let body
@@ -102,11 +129,13 @@ export function station(env = process.env, request = fetch) {
         attempts.push(now)
         return fail(401, 'Incorrect station password.')
       }
-      token = randomBytes(32).toString('hex')
-      expires = now + 4 * 3600000
-      return send(200, { token })
+      const id = randomBytes(16).toString('hex')
+      setCookie(id + '.' + sign(id))
+      return send(200, { session: id })
     }
-    if (now >= expires || req.headers.authorization !== 'Bearer ' + token) return fail(401, 'Unlock again to continue.')
+    // The public ID binds queued work to the original unlock. Only the cookie authorizes it.
+    const id = session()
+    if (!id || req.headers['x-radio-session'] !== id) return fail(401, 'Unlock again to continue.')
     const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : ''
     if (!prompt || prompt.length > 500) return fail(400, 'Enter 1–500 characters.')
     if (busy) return fail(409, 'Station is composing. Try again later.')
