@@ -20,3 +20,11 @@ Coordinate with R15 on the same UI. Iterate live, no mockup gate.
 - Keep real audio playing through app switching, screen lock and return wherever supported. Use native browser Media Session for current song title, artwork, play/pause, seek and next when supported. Keep queue advancement working, suspend decorative animation only, avoid reloads or duplicate generation on visibility changes. Station Lock and logout still clear sensitive media and stop playback. Keep private URLs authenticated.
 - Owner clarified background means another app in front while the radio tab remains open. No download, external player handoff or closed-browser work.
 - Test real existing recordings across background/foreground, media actions, next track and lock cleanup. Check privacy and return to the same track position without resetting audio. Report separately what needs physical Android verification. No new paid generations for these UI and playback changes. Independent review and standard preview release.
+
+## R17 · Keep pending songs in Up next · Music Dev Agent
+
+Owner sees the request disappear during generation. An idle player calls advance() immediately after enqueue, shifting unfinished work out of the rendered list. Also check when the previous track finishes or is skipped mid-generation.
+
+- Show one stable row in Up next with the request, duration and status from submission through waiting, composing, reconnect and readiness. Include it in the count. Keep the current track playing. An unfinished track must stay visible even when the player is idle. Promote it once playable at the front of the queue, without duplicating it or requiring a new paid request. If autoplay is blocked make the Play action obvious.
+- Keep reorder, removal, explicit Play and automatic advance consistent. Do not resurrect removed songs on late completion. On failure keep clear inline recovery with the draft preserved. Maintain queue focus and stable layout.
+- Test the actual submit path with delayed responses across multiple status checks, an empty player, previous track ending or skipped, mixed library items, reorder/remove during generation, reconnect, and late success. Assert row visibility and count throughout, one POST and one playback transition. Use fixtures for delays and existing audio. Combine with R16 where practical. Review, release and report.
