@@ -17,6 +17,10 @@ export function revise(current,body) {
   const corrected={...profile.corrected}
   for(const e of entries) {
     if (!e.temporary && !e.genre) corrected[keyOf(e)]=revision+1
+    if (e.trait==='feel' && !e.temporary && !e.genre && next.relative) {
+      if (e.slot) delete next.relative[e.slot]
+      else delete next.relative
+    }
     if (e.forget) {
       if(e.genre || e.temporary) continue
       if(!e.slot) {

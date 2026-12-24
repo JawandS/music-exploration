@@ -22,6 +22,7 @@ const paths = {
   refresh:'M20 10a8 8 0 1 0-.5 6M20 4v6h-6',
   close:'M6 6l12 12M6 18 18 6',
   listen:'M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H5q-2 0-2-2zM21 14h-4v7h2q2 0 2-2z',
+  info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5M12 7.8v.2',
   lyrics:'M3 5h12M3 10h9M3 15h5M17 16V6l4 2M17 16a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   library:'M4 4v16M9 4v16M14 5l5 15',
   queue:'M3 5h14M3 11h9M3 17h5M17 12v10m-5-5h10',
@@ -86,12 +87,12 @@ export function setupViews() {
 
   function open(kind='filters') {
     if (sheet.open || signOut.open) return
-    opener=kind==='picker' ? $('addQueue') : document.activeElement
+    opener=kind==='info' ? $('songInfo') : kind==='picker' ? $('addQueue') : document.activeElement
     $('picker').hidden=kind!=='picker'
     $('buildBody').hidden=$('buildActions').hidden=kind!=='create'
     $('filterBody').hidden=kind!=='filters'
     $('themeBody').hidden=kind!=='theme'
-    $('sheetTitle').textContent={picker:'Add to queue',create:'Create song',theme:'Theme',filters:'Filters',song:'Song'}[kind]
+    $('sheetTitle').textContent={picker:'Add to queue',create:'Create song',theme:'Theme',filters:'Filters',song:'Song',info:'Song info'}[kind]
     history.pushState({page:current.id,sheet:true},'')
     sheet.showModal()
     $('sheetBody').scrollTop=0
@@ -117,6 +118,7 @@ export function setupViews() {
     $('buildActions').hidden=$('buildBody').hidden=true
     $('songBody').replaceChildren()
     delete $('songBody').dataset.song
+    delete $('songBody').dataset.playing
     if (opener?.getClientRects().length) opener.focus({preventScroll:true})
     else current.focus({preventScroll:true})
     opener=null

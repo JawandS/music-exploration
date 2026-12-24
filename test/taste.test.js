@@ -324,3 +324,80 @@ test('correcting voice texture leaves the instrumental comparison and arrangemen
   }))
   assert.equal(createMix(()=>0).picks(catalog,[],null,state)[0].id,'evolving')
 })
+
+import {preferenceQuestion} from '../public/learning.js'
+import {intensityCue,intensityTarget} from '../public/profile.js'
+
+test('six listening questions retain explicit values and local confirmation across periods',()=>{
+  const mapping={
+    feel:['lighter','same','heavier'],bass:['light','balanced','heavy'],pace:['slow','medium','fast'],
+    groove:['bouncy','driving','loose'],voice:['sung','rap','chopped'],variety:['steady','evolving','surprise']
+  }
+  for(const slot of ['morning','afternoon','evening','night']) for(const [trait,values] of Object.entries(mapping)) {
+    const {options,text,saved}=preferenceQuestion(trait,slot)
+    assert.deepEqual(options.map(([,value])=>value),values)
+    assert.equal(new Set(options.map(([label])=>label)).size,3)
+    assert.equal(saved,'Saved for '+slot+'s')
+    if (trait==='feel') assert.equal(text,'How’s the intensity?')
+    else if (trait==='variety') {
+      assert.equal(text,'How much change do you like?')
+      assert.deepEqual(options.map(([label])=>label),['Steady','Some shifts','Surprises'])
+    }
+    else assert(text.includes(slot))
+  }
+})
+
+test('relative answers bind the displayed song, baseline and slot without overwriting absolute settings',t=>{
+  const {dir,id}=fixture(t)
+  const db=preferences(dir)
+  const send=(song,fields)=>db.update({id:song.id,epoch:0,event:randomUUID(),trait:'feel',slot:'morning',...fields},song)
+  const song={id,prompt:'An airy sound with heavy bass and a fast beat'}
+  const q=send(song,{action:'question'})
+  const body={action:'answer',relative:q.cadence.event,value:'heavier',event:randomUUID()}
+  assert.equal(send({...song,id:randomUUID()},body),null)
+  assert.equal(send(song,{...body,slot:'night'}),null)
+  const state=send({...song,prompt:'Aggressive'},body)
+  assert.equal(state.relative.morning.baseline,'light')
+  assert.equal(intensityTarget(state.relative.morning),'balanced')
+  assert.deepEqual(state.answers,{})
+  assert.deepEqual(send(song,body),state)
+  assert.match(variation(hints([],state,'morning')),/balanced intensity/)
+  assert.doesNotMatch(variation(hints([],state,'evening')),/balanced intensity/)
+  const catalog=new Map(['intense','moderate intensity','gentle'].map(prompt=>{
+    const item={id:prompt,prompt}
+    return [prompt,{song:item,index:indexSong(item)}]
+  }))
+  assert.equal(createMix(()=>0).picks(catalog,[],null,state,1,'morning')[0].id,'moderate intensity')
+  const undone=send(song,{action:'answer',relative:q.cadence.event,undo:body.event})
+  assert.equal(undone.relative.morning,undefined)
+  assert.equal(intensityCue({prompt:'Heavy bass and fast drums'}),undefined)
+  assert.equal(intensityCue({prompt:'Gentle yet intense'}),undefined)
+  for(const [prompt,direction,target] of [['Gentle','same','light'],['moderate intensity','heavier','heavy'],
+    ['intense','heavier',undefined],['no clue','lighter',undefined],['intense','lighter','balanced']]){
+    const track={id:randomUUID(),prompt}
+    const relative=send(track,{action:'question'}).cadence.event
+    const answer=send(track,{action:'answer',relative,value:direction})
+    assert.equal(intensityTarget(answer.relative.morning),target)
+    assert.equal(send(song,{...body,event:randomUUID()}),null)
+  }
+  const track={id:randomUUID(),prompt:'Gentle'}
+  const prior=send(track,{action:'answer',value:'heavy'})
+  const relative=send(track,{action:'question'}).cadence.event
+  const after=send(track,{action:'answer',value:'lighter',relative})
+  assert.deepEqual(after.answers,prior.answers)
+  assert.deepEqual(after.profile,prior.profile)
+})
+
+test('bass and lyrics cannot set intensity and Forget invalidates an outstanding exposure',t=>{
+  for(const prompt of ['not aggressive','avoid mellow','exclude aggressive','intense bass','gentle bass and fast drums','jazz\nLyrics: gentle','gentle attack','bass: intense']) {
+    assert.equal(intensityCue({prompt}),undefined)
+  }
+  const {dir,id}=fixture(t)
+  const db=preferences(dir)
+  const ask={action:'question',id,trait:'feel',slot:'morning',event:randomUUID(),epoch:0}
+  const song={id,prompt:'Gentle'}
+  db.update(ask,song)
+  db.update({action:'correct',revision:1,event:randomUUID(),entries:[{trait:'feel',slot:'morning',value:'light',forget:true}]})
+  assert.equal(db.update({...ask,action:'answer',relative:ask.event,event:randomUUID(),value:'heavier'},song),false)
+  assert.equal(db.read().relative,undefined)
+})
