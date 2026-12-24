@@ -91,11 +91,12 @@ function coverHues(image) {
   return hues.length ? hues : null
 }
 
-function ribbons(ctx,w,h,hues,dark,energy,bass,hit,phase) {
+function ribbons(ctx,w,h,hues,dark,energy,bass,hit,phase,shape) {
   const tones=hues || (dark ? [186,320,38] : [201,343,31])
   const count=Math.min(144,Math.ceil(w/5))
   const span=Math.min(h,w*1.6)
-  const speed=phase*.73
+  const sharp=shape==='sharp',round=shape==='round',pulse=shape==='pulse'
+  const speed=phase*(round ? .49 : pulse ? .94 : .73)
   const strength=Math.min(.74,energy*1.35)
   const color=(n,l)=>'hsl('+tones[n%tones.length]+' 91% '+l+'%)'
   for (let band=0;band<5;band++) {
@@ -110,10 +111,15 @@ function ribbons(ctx,w,h,hues,dark,energy,bass,hit,phase) {
     for (let j=0;j<=count;j++) {
       const x=j/count
       const angle=x*5.3+direction*speed+offset
-      const fold=Math.sin(angle)+.32*Math.cos(x*9-speed*.87+offset)
+      let fold=Math.sin(angle)+.32*Math.cos(x*9-speed*.87+offset)
+      if (sharp) {
+        const spike=1-2*Math.abs((x*8+phase*.74+band*.33)%1-.5)
+        fold=fold*.65+(spike**4-.22)*(.65+hit*hit*2.8)
+      } else if (round) fold=Math.sin(angle*.83)*(.94+.14*energy)
+      else if (pulse) fold=.54*fold+(.38+bass*.8)*Math.sin(x*11-speed*2.2+offset)
       center.push(h*(.08+band*.215)+span*(.09+energy*.07+bass*.085)*fold)
       radius.push(h*(.065+.04*energy+.045*bass)*(.96+.5*Math.sin(angle*.8+offset+speed*.44)))
-      ripple.push(span*(.004+hit*.025)*Math.sin(x*36+direction*phase*4+offset)*Math.cos(angle*2))
+      ripple.push(span*(round ? .002 : .004+hit*.025)*Math.sin(x*36+direction*phase*4+offset)*Math.cos(angle*2))
     }
     // Build a twisting band with translucent edges and a brighter inner seam.
     function trace(t,reverse,fine) {
@@ -157,7 +163,7 @@ export function playerArt(audio,decoded,sharedImage) {
   const listen=document.querySelector(sharedImage ? '.shared main' : '#listen')
   const motion=matchMedia('(prefers-reduced-motion: reduce)')
   let track, streaming, cover, request, levels, animation, pending
-  let current
+  let current,shape=canvas.dataset.shape
   let stalled=true, decoding=false, unavailable=false, last=0, slow=0, quality=1
   const enabled=()=>track && !listen.hidden && !document.hidden && !motion.matches
   const moving=()=>!stalled && !audio.paused && !audio.ended && !audio.seeking
@@ -209,7 +215,7 @@ export function playerArt(audio,decoded,sharedImage) {
     }
     // A stationary player keeps one frame of this sleeve without an animation loop.
     if (!moving()) return
-    if (energy>.001) ribbons(ctx,width,height,current?.hues,dark,energy,bass,hit,travel)
+    if (energy>.001) ribbons(ctx,width,height,current?.hues,dark,energy,bass,hit,travel,shape)
     start()
   }
 
@@ -266,6 +272,7 @@ export function playerArt(audio,decoded,sharedImage) {
   }
 
   function update(song) {
+    shape=song?.motion
     if (song?.id !== track) {
       clear()
       track=song?.id

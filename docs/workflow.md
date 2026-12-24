@@ -191,3 +191,9 @@ A reuse request supplies a new requestId and reuse with id, fresh and tweak. Onl
 Check the recording failure stage before attributing a charge. Only a failure before dispatch establishes that nothing was submitted. The private provider ID is saved at headers when available. A stream or frame failure after dispatch can still be billed. Never submit again to investigate. Terminal SSE metadata cannot replace frame validation. A complete final event and bounded encoder padding are accepted, but shortened or malformed recordings must stay out of the library.
 
 Run `python3 scripts/dev.py verify recovery journey` for interrupted Create, explicit retry, background completion, deliberate pause, removal, reload and blocked playback. The initiating tab can try playing once when idle. A restored job waits for Play. Simulated visibility tests verify app intent only.
+
+### Lyrics and motion follow-up
+
+The player and shared reader prefer valid performance timestamps. Small overlaps end at the next onset. Clock resets, large overlaps and sparse timings disable highlighting. Only a screened, dedicated generated block can supply a labeled draft. Derive it on read, never from the original request or a direct brief. Revalidate public access on each lyrics fetch. Timing counts can distinguish absence from rejection for future calls. No provider guarantee prevents a style cue being sung.
+
+Use `python3 scripts/dev.py verify shared lyrics` to compare the same audio on both players. The server maps unambiguous genre cues to a fixed shape. The existing audio analysis drives peaks, arcs and pulses without touching native playback.

@@ -13,7 +13,11 @@ const frames=await mkdtemp(join(tmpdir(),'shared-'))
 console.log('Private frames in',frames)
 const dir=await mkdtemp(join(tmpdir(),'songs-'))
 const store=library(dir)
-const server=station({RADIO_DATA_DIR:dir,RADIO_PASSWORD:randomUUID(),ELEVENLABS_API_KEY:'mock'},()=>{throw Error()})
+const password=randomUUID()
+const server=station({RADIO_DATA_DIR:dir,RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'mock'},url=>{
+  assert(url.endsWith('/subscription'))
+  return Response.json({character_count:0,character_limit:1000})
+})
 await new Promise(r=>server.listen(0,'127.0.0.1',r))
 const base='http://127.0.0.1:'+server.address().port
 const bytes=recording()
@@ -82,6 +86,58 @@ async function run(width,colorScheme) {
   await page.close()
   console.log(width,colorScheme,'passed')
 }
+async function styles(id,width,colorScheme,guest) {
+  const page=await browser.newPage({viewport:{width,height:width===320?640:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,colorScheme})
+  page.setDefaultTimeout(7000)
+  const shot=name=>page.screenshot({path:join(frames,[width,colorScheme,guest?'guest':'owner',name].join('-')+'.png')})
+  await page.addInitScript(()=>{
+    const A=window.Audio
+    window.Audio=class extends A {constructor(){super();window.player=this}}
+  })
+  for(const genre of ['phonk','pop','house']) {
+    store.update(id,{refinedPrompt:genre+' private sentinel\n\nLyrics:\n[Verse]\nFixture line\nAnother line'})
+    await page.goto(guest?base+'/s/'+id:base)
+    if(guest) {
+      if (!process.env.BEFORE) assert.equal(await page.getAttribute('#wave','data-shape'),{phonk:'sharp',pop:'round',house:'pulse'}[genre])
+      assert.doesNotMatch(await page.content(),/private sentinel|\b(?:phonk|pop|house)\b|Fixture line/i)
+      await page.evaluate(()=>window.player=document.querySelector('audio'))
+      await page.tap('audio',{position:{x:23,y:26}})
+    } else {
+      if(genre==='phonk') {
+        await page.fill('#password',password)
+        await page.tap('#login button')
+      }
+      await page.tap('#playSleeve')
+      await page.waitForFunction(()=>document.querySelector('#title').textContent==='Test Signal')
+    }
+    await page.waitForSelector('#wave[data-active]')
+    for(const t of [2.35,3.03]) {
+      await page.evaluate(t=>{player.currentTime=t},t)
+      await page.waitForFunction(()=>!player.seeking && !player.paused)
+      await page.waitForTimeout(60)
+      await shot(genre+'-'+t)
+    }
+    if(genre==='phonk') {
+      if(process.env.BEFORE) assert(await page.isDisabled('#lyrics'))
+      else {
+        await page.tap('#lyrics')
+        await page.waitForSelector('#lines small')
+        assert.match(await page.textContent('#lines'),/Lyric draft.*Fixture line/)
+        assert.doesNotMatch(await page.textContent('#lines'),/sentinel/)
+        assert.equal(await page.locator('#lines [aria-current]').count(),0)
+        await shot('draft')
+        await page.tap('#reader button')
+        assert(await page.evaluate(()=>!player.paused))
+      }
+    }
+  }
+  await page.close()
+}
 try {
+  const id=randomUUID()
+  store.reserve(id,400000)
+  await store.record({id,title:'Test Signal',public:true,seconds:20,rating:'like',prompt:'Test mood',createdAt:new Date().toISOString()},bytes)
+  await store.illustrate(id,async()=>art)
+  for(const width of [390,320]) for(const c of ['light','dark']) for(const guest of [false,true]) await styles(id,width,c,guest)
   await Promise.all([390,320].flatMap(w=>['light','dark'].map(c=>run(w,c))))
 } finally {await browser.close();server.close();await rm(dir,{recursive:true,force:true})}

@@ -1,4 +1,4 @@
-import {performanceWords} from './performance.js'
+import {performanceWords,draftLyrics} from './performance.js'
 import jpeg from 'jpeg-js'
 import { sleeve as localSleeve } from './public/sleeve.js'
 import { shortTitle } from './public/ui.js'
@@ -12,6 +12,13 @@ export const validId = id => typeof id === 'string' &&
 
 // All metadata changes run synchronously on the single station process. Large
 // media writes complete before the atomic metadata rename makes them visible.
+export function motionProfile(song) {
+  const text=(song.refinedPrompt || song.prompt || '').split(/\n\nLyrics:|\[Verse/i)[0]
+  const genres=new Set((text.toLowerCase().match(/\b(?:phonk|pop|house)\b/g) || []))
+  if (genres.size!==1 || /\b(?:no|avoid|without|exclude)\b[^.,;]*\b(?:phonk|pop|house)\b/i.test(text)) return 'neutral'
+  return {phonk:'sharp',pop:'round',house:'pulse'}[[...genres][0]]
+}
+
 export function library(root) {
   const path = (id, file) => join(root, id, file)
   const covers = new Set()
@@ -44,17 +51,20 @@ export function library(root) {
   function get(id) {
     if (!validId(id) || !existsSync(path(id,'song.json'))) return null
     const song = JSON.parse(readFileSync(path(id,'song.json'),'utf8'))
+    delete song.lyricDraft
     if (song.lyrics) song.lyrics=performanceWords(song.lyrics,song.seconds)
+    const draft=!song.lyrics && draftLyrics(song)
+    if (draft) song.lyricDraft=draft
     const coverPending=covers.has(id)
     const file=path(id,song.photoCover ? 'photo.jpg' : 'cover.jpg')
     const stat=lstatSync(file,{throwIfNoEntry:false})
     const cover=Boolean(stat?.isFile() && (song.cover ||
       (!coverPending && !song.photoCover && recovered(id,file,stat))))
     const coverState=cover ? 'ready' : coverPending ? 'pending' : song.coverFailed || stat ? 'failed' : 'absent'
-    return {...song,cover,coverPending,coverState,available:existsSync(path(id,'audio.mp3'))}
+    return {...song,motion:motionProfile(song),cover,coverPending,coverState,available:existsSync(path(id,'audio.mp3'))}
   }
 
-  function save({coverPending,coverState,available,...song}) {
+  function save({motion,lyricDraft,coverPending,coverState,available,...song}) {
     writeFileSync(path(song.id,'new.json'), JSON.stringify(song), {mode:0o600, flush:true})
     renameSync(path(song.id,'new.json'),path(song.id,'song.json'))
     return get(song.id)
@@ -227,12 +237,12 @@ export function sharedPage(song) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} · Jinx</title><link rel="stylesheet" href="/style.css">
 <body class="shared">
-<canvas id="wave" width="1" height="1" aria-hidden="true"></canvas>
+<canvas id="wave" data-shape="${motionProfile(song)}" width="1" height="1" aria-hidden="true"></canvas>
 <main>
 ${sleeve ? '<img src="'+sleeve+'" alt="">' : ''}
 <h1>${title}</h1>
 <audio controls controlslist="nodownload" preload="metadata" src="${base}/audio"></audio>
 <div class="guestActions"><a href="/">Jinx</a><button id="lyrics" disabled hidden
-  data-supported="${Boolean(song.lyrics)}" aria-label="Lyrics" title="Lyrics"></button></div>
+  data-supported="${Boolean(song.lyrics || song.lyricDraft)}" aria-label="Lyrics" title="Lyrics"></button></div>
 </main><script type="module" src="/shared.js"></script></body></html>`)
 }

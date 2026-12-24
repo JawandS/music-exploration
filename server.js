@@ -276,7 +276,7 @@ export function station(env = process.env, request = fetch, shutdown) {
           const song = store.get((media || link)[1])
           if (!song || (!song.public && (link || !session()))) return fail(404,'Not found')
           if (link?.[2]) {
-            const words=performanceWords(song.lyrics,song.seconds)
+            const words=performanceWords(song.lyrics,song.seconds) || song.lyricDraft
             return words ? send(200,words) : fail(404,'Not found')
           }
           if (link) return send(200,sharedPage(song),'text/html; charset=utf-8')

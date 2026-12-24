@@ -39,3 +39,11 @@ test('a bright accent survives mastered levels and quiet or silent motion settle
   assert.ok(signal.energy[79]<.001)
   assert.ok(signal.travel[79]-signal.travel[78]<.001)
 })
+
+import {motionProfile} from '../library.js'
+test('only an unambiguous style changes the public shape',()=>{
+  for (const [prompt,shape] of [['phonk','sharp'],['synth-pop','round'],['house','pulse'],
+    ['pop house','neutral'],['no phonk','neutral'],['plain\n\nLyrics:\nHouse','neutral']]) {
+    assert.equal(motionProfile({prompt}),shape)
+  }
+})
