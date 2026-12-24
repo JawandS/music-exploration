@@ -25,7 +25,9 @@ Verify reported evidence against the current scope before closing IDs. Distingui
 
 On every delivery or owner decision, review all three lists. Remove verified batches, resolved or superseded reviews and deferred ideas that were promoted, delivered or dropped. Keep still-open items even when related work shipped. Git holds the history. Leave empty lists idle.
 
-Keep internal review requests, approvals, corrections and routine progress between agents. Only initiate an owner notification when a decision or action is needed or a verified change is ready for the owner to try. Combine related releases into one notice. Answer direct questions when asked. In every release notice include the live link and only the numeric Settings version. Keep build identifiers internal. Verify the number against the released package and independently match /health to the deployed revision before recommending a release for testing. If they differ, flag the mismatch. Include material limitations and outstanding decisions once. A completion message alone never starts another batch.
+Send a release notice only when the owner can test the verified live version. Keep dispatch, candidate review, corrections, approvals, test passes, staging and rollout progress internal. An internal handoff alone never warrants an owner update. If blocked, exhaust authorized recovery first and interrupt only for a necessary owner action. Answer direct status questions on request.
+
+Before notifying, match the released package to Settings and the deployed revision to /health, then verify the affected journey. Combine related changes in one short notice with the link, numeric version only, what to try and material limitations. Do not send a second notice for cleanup. A completion report alone never starts another batch.
 
 ## Create a song in chat
 
