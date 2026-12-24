@@ -1,3 +1,4 @@
+import {fixtureBrief} from '../scripts/plan-fixture.mjs'
 // Loopback only. Keep native playback, overriding played ranges to advance the
 // listening threshold without relying on a seek or waiting through three songs.
 import assert from 'node:assert/strict'
@@ -34,7 +35,7 @@ async function run(width,colorScheme) {
           seconds:127,hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''})
         return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
       }
-      music.push(JSON.parse(opts.body))
+      music.push(fixtureBrief(JSON.parse(opts.body)))
       return new Response(mp3(127),{headers:{'content-type':'audio/mpeg','character-cost':'50'}})
     })
   await new Promise(r=>server.listen(0,'127.0.0.1',r))

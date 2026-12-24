@@ -204,6 +204,7 @@ function render() {
   $('#count').textContent = queue.length || ''
   const blocked = !sessionId || checking || Boolean(pausedJob) || $('#suggest').hasAttribute('aria-busy')
   $('#add').disabled=blocked || generating
+  if ($('#repeat')) $('#repeat').disabled=$('#add').disabled
   $('#createToggle').disabled=!sessionId || checking
   const focus = document.activeElement
   const list = $('ol')
@@ -220,7 +221,12 @@ function render() {
       li.dataset.art = key
       li.querySelector('.thumb').replaceWith(thumbnail(track))
     }
-    li.querySelector(':scope > div > span').textContent = title
+    const name=li.querySelector(':scope > div > span')
+    if (name.textContent!==title) {
+      const take=title.match(/ · Take \d+$/)
+      if (take) name.replaceChildren(element('span',title.slice(0,take.index)),take[0])
+      else name.textContent=title
+    }
     li.querySelector('.playReady').hidden=!track.ready
     li.querySelector('small').textContent = (track.ready ? '' : queueStatus(track)+' · ') + trackTime(track)
     for (const button of li.querySelectorAll('button')) {
@@ -430,6 +436,7 @@ function restoredJob() {
 
 let pausedJob, interruptedView
 const savedDrafts=[]
+const reuseDrafts=new Map()
 const job = $('#job')
 // Keep progress by the composer only while the pending row is out of view.
 let progress = ''
@@ -531,7 +538,7 @@ async function jobResponse(track, session, checkOnly, epoch) {
   while (sessionId === session && epoch === revision) {
     const {prompt,seconds,requestId} = track
     try {
-      const response = submit ? await api('/song',{prompt,seconds,requestId,slot:period(),choices:track.choices,photo:track.photo,progressive},undefined,trace.measuring)
+      const response = submit ? await api('/song',track.reuse ? {requestId,reuse:track.reuse,progressive} : {prompt,seconds,requestId,slot:period(),choices:track.choices,photo:track.photo,progressive},undefined,trace.measuring)
         : await api('/jobs/' + requestId + (progressive && !track.streaming ? '?wait' : ''),undefined,AbortSignal.timeout(6500))
       const status = await response.json()
       if (sessionId!==session || epoch!==revision) return
@@ -593,6 +600,8 @@ async function generate(checkOnly = false) {
     delete track.streaming
     applySong(song)
     delete track.photo
+    if (track.reuse && reuseDrafts.get(track.reuse.id)===track.reuse) reuseDrafts.delete(track.reuse.id)
+    delete track.reuse
     Object.assign(track,song,{ready:true})
   } catch (error) {
     if (revision !== epoch || sessionId !== originalSession) return
@@ -620,7 +629,7 @@ async function generate(checkOnly = false) {
       delete track.streaming
       delete track.id
     }
-    if (!track.restored) {
+    if (!track.restored && !track.reuse) {
       savedDrafts.push(track)
       showDrafts()
       $('#restoreRequest').textContent='Edit failed song'
@@ -842,6 +851,7 @@ function resetStation(keepJob=false) {
   libraryVersion++
   creditsVersion++
   savedDrafts.length=0
+  reuseDrafts.clear()
   pausedJob = null
   $('#restoreRequest').hidden = $('#checkJob').hidden = true
   showJob('')
@@ -1499,6 +1509,52 @@ function thumbnail(song) {
 }
 
 // Refresh changing fields in place. Keep the editor and disclosure state intact.
+function reuseOptions(song) {
+  const section=element('details')
+  section.id='reuse'
+  section.innerHTML='<summary>Reuse arrangement</summary>'+
+    '<label for="tweak">One sound change (optional)</label>'+
+    '<input class="writing" id="tweak" maxlength="200" placeholder="e.g. softer drums" autocomplete="off">'+
+    '<label class="row"><input id="fresh" type="checkbox">Try a new seed</label>'+
+    '<p aria-live="polite"></p><button class="primary" id="repeat">Generate · '+timeText(song.seconds)+'</button>'
+  const [tweak,fresh]=section.querySelectorAll('input')
+  const submit=section.querySelector('button')
+  const draft=reuseDrafts.get(song.id)
+  tweak.value=draft?.tweak || ''
+  fresh.checked=Boolean(draft?.fresh)
+  const options=()=>({id:song.id,tweak:tweak.value.trim(),fresh:fresh.checked})
+  function describe() {
+    const change=tweak.value.trim() ? 'One change' : 'Same plan'
+    section.querySelector('p').textContent=change+(fresh.checked ? ', new seed.' : ', same seed.')+
+      ' Audio may vary. Uses credits. Public by link.'
+  }
+  describe()
+  section.oninput=()=>{
+    reuseDrafts.set(song.id,options())
+    describe()
+  }
+  section.ontoggle=()=>{
+    if (section.open) section.scrollIntoView({block:'nearest'})
+  }
+  submit.disabled=$('#add').disabled
+  submit.onclick=()=>{
+    if (!section.isConnected || submit.disabled || $('#add').disabled) return
+    submit.disabled=true
+    const reuse=options()
+    reuseDrafts.set(song.id,reuse)
+    notice('')
+    trace.begin()
+    enqueueManual(queue,{reuse,prompt:shortTitle(song)+' · variation',seconds:song.seconds,
+      refining:Boolean(reuse.tweak),ready:false,requestId:crypto.randomUUID()})
+    views.close(true)
+    window.addEventListener('popstate',revealFeedback,{once:true})
+    views.returnToPlayer(true)
+    render()
+    generate()
+  }
+  return section
+}
+
 function details(song,tags) {
   const body=$('#songBody')
   if (body.dataset.song!==song.id) {
@@ -1529,6 +1585,7 @@ function details(song,tags) {
     if (song.prompt) info.append(promptNote('Original prompt',song.prompt))
     const expanded=song.submittedPrompt || song.refinedPrompt
     if (expanded) info.append(promptNote('Expanded prompt',expanded))
+    if (song.reusable) body.append(reuseOptions(song))
     body.append(info)
   }
   $('#detailArt').replaceChildren(thumbnail(song))

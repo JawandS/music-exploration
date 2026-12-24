@@ -117,6 +117,18 @@ export function creative(key, request = fetch, preferences='') {
   }
 
   return {
+    async editStyle(styles,tweak,exclude) {
+      const format={type:'json_schema',name:'style_change',strict:true,schema:{
+        type:'object',additionalProperties:false,required:['index','value'],
+        properties:{index:{type:'integer'},value:{type:'string'}}
+      }}
+      const edit=JSON.parse(await text(
+        'Apply one musical change to the most relevant style. Return its zero-based index and replacement, '+
+        'preserving every unrelated detail. Keep exclusions fixed. Never select a style containing an exclusion or add an excluded sound. No names, lyrics, links or personal data. If impossible return index -1 and empty value.',
+        {styles,tweak,exclude},5000,format))
+      if (typeof edit.value!=='string' || echoes(edit.value) || /https?:/i.test(edit.value)) throw unavailable()
+      return edit
+    },
     async refine(prompt, seconds, recentTitles=[], choices, photo, guidance) {
       const dynamic=seconds==='dynamic'
       if (!(validPrompt(prompt) || ((choices || photo) && prompt==='')) || (!dynamic && (!Number.isInteger(seconds) || seconds < 3 || seconds > 600))) throw unavailable()
@@ -169,7 +181,7 @@ export function creative(key, request = fetch, preferences='') {
         'Write a concise standalone original music brief in the request language, under 450 characters. Use only the detail needed. Do not repeat a structured prefix. Use empty lyrics only for instrumental, texture-only or ambiguous nonvocal requests. Indifference to words means you can write them. Never shorten requested lyrics to save time. ' +
         'Keep genre, mood, vocal intent, language and ALL contrasting traits. Reconcile opposing ' +
         'traits musically, e.g. downbeat yet energetic can use a moody half-time pulse and rapid subdivisions. Translate inspirations into ' +
-        'specific timbres, groove, sonic space, production and an arrangement arc scaled to the exact seconds. ' +
+        'short separate sentences for tempo (BPM), groove, bass, foreground and backing instruments, space, vocal roles and delivery when appropriate, and transitions scaled to the exact seconds. Give each lyric section a bracketed heading on its own line, no more than one heading per three seconds, each line under 200 characters. ' +
         'Preserve psychedelic and spatial qualities where relevant. Never name artists, works or samples ' +
         'in the brief, title or new words. Never copy existing lyrics or melodies. Do not quote or refer to instructions. ' +
         'Keep all words to sing in lyrics. Set lyricMode none with empty lyrics for instrumentals, wordless or texture-only vocals, ' +

@@ -10,7 +10,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-JOURNEYS = "journey recovery shared lyrics late-art picker first-add visibility queued preferences sound-match sparkle ideas".split()
+JOURNEYS = "reuse journey recovery shared lyrics late-art picker first-add visibility queued preferences sound-match sparkle ideas".split()
 
 
 def git(*args):

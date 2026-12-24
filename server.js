@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+import { createRecipe,repeatRecipe,validate } from './recipe.js'
 import { performanceWords } from './performance.js'
 import { soundMatch } from './match.js'
 import {preferences,hints,palette} from './taste.js'
@@ -7,7 +9,7 @@ import { dictation } from './dictation.js'
 import { cleanPhoto } from './photo.js'
 import { direction, lyricBlock, readChoices, withDirection } from './public/choices.js'
 import { accounting } from './billing.js'
-import { library, sharedPage, titleFor, titleTaken, validTitle, validId } from './library.js'
+import { library, sharedPage, takeTitle, titleFor, titleTaken, validTitle, validId } from './library.js'
 import { audioLimit, compose, ProviderError, balance } from './music.js'
 import { creative, refinementReason } from './creative.js'
 import { createServer } from 'node:http'
@@ -98,7 +100,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
   }
 
-  async function generate({requestId,seconds:mode,slot,public:visibility,enhance,requestedTitle},prompt,choices,sessionId,plan,photo) {
+  async function generate({requestId,seconds:mode,slot,public:visibility,enhance,requestedTitle},prompt,choices,sessionId,plan,photo,reuse,original) {
     const live = () => !shutdown?.aborted && !revoked.has(sessionId)
     // Only the provider boundary can establish that music was never sent.
     let stage='permission', submittedAt, refinement
@@ -111,7 +113,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       // scheduled until the request has passed the checks below.
       if (enhance && ai && !plan) import('@elevenlabs/elevenlabs-js').catch(()=>{})
       stage='refinement'
-      if (enhance && !plan && ai) {
+      if (enhance && !reuse && !plan && ai) {
         try { plan = await prepare(prompt,mode,choices,photo,slot,requestedTitle) }
         catch (error) {
           const reason=refinementReason(error)
@@ -126,22 +128,37 @@ export function station(env = process.env, request = fetch, shutdown) {
       if (!live()) return interrupted()
       if (clock) clock.refined=Date.now()
       const seconds=plan?.seconds ?? (mode==='dynamic' ? 180 : mode)
-      const title=requestedTitle || plan?.title || titleFor(prompt,null,claimedTitles())
+      const title=reuse ? takeTitle(store.get(reuse.id),claimedTitles()) : requestedTitle || plan?.title || titleFor(prompt,null,claimedTitles())
       const refinedPrompt=plan?.brief ?? null
-      const refineFailed=enhance && !plan
+      const refineFailed=enhance && !plan && !reuse
       progress={requestId,title,seconds,refineFailed,...(refinement && {refinement}),durationFallback:plan ? plan.durationFallback : mode==='dynamic'}
       const description = enhance ? refinedPrompt || withDirection(choices,prompt) : prompt
+      let recipe
+      if (enhance) {
+        try {
+          recipe=reuse ? await repeatRecipe(original,reuse,ai) : createRecipe(description,seconds,choices,mode,Boolean(plan))
+          if (!live()) return interrupted()
+          store.freeze(requestId,recipe)
+        } catch {
+          failures.set(requestId,[422,{failed:true,error:'Could not prepare this arrangement. No music submitted.'}])
+          return
+        }
+      }
       stage='dispatch'
       const result = await compose(description,seconds,key,(url, options) => {
         if (!live()) throw new Error()
+        if (recipe && !isDeepStrictEqual(JSON.parse(options.body),recipe.payload)) throw new Error()
         stage='music'
         submittedAt = Date.now()
         if (clock) clock.dispatched=submittedAt
         return request(url,options)
-      },feed,true)
+      },feed,true,recipe)
+      if (result.songId) {
+        try { store.providerId(requestId,result.songId) } catch { console.warn('Provider ID storage unavailable') }
+      }
       const {cost,lyrics} = result
-      const song = {id:requestId, title, ...(choices?.voice!=='instrumental' && lyrics && {lyrics}), createdAt:new Date().toISOString(),
-        ...(choices && {choices,submittedPrompt:description}),
+      const song = {id:requestId, title, ...(recipe && {reusable:true}), ...(!recipe?.instrumental && choices?.voice!=='instrumental' && lyrics && {lyrics}), createdAt:new Date().toISOString(),
+        ...(choices && {choices,submittedPrompt:description}),...(reuse && recipe.choices && {choices:recipe.choices}),
         prompt, refinedPrompt, refineFailed, ...(!enhance && {enhance:false}),...(refinement && {refinement}), durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
         costPending:cost === null, public:visibility, rating:null, cover:false}
       try {
@@ -150,7 +167,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         failures.set(requestId,[507,{...failureFlags(),error:'Could not save the recording. Check storage and credits before retrying.'}])
         return
       }
-      if (!photo && ai && live()) {
+      if (!reuse && !photo && ai && live()) {
         // The audio is already playable. Art failures retain the local sleeve.
         const art = !enhance ? description.slice(0,lyricBlock(description)?.index).trim().slice(0,500) || 'An abstract sleeve for a vocal recording'
           : choices ? description.slice(0,lyricBlock(description)?.index).trim() : description.split('\n\nLyrics:')[0]
@@ -415,11 +432,24 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(502,'Suggestion unavailable. Enter your own request.') }
       finally { suggesting = false }
     }
-    const {public:visibility=true,enhance=true,requestId,seconds,slot}=body ?? {}
+    const {public:visibility=true,enhance=true,requestId,slot,reuse}=body ?? {}
+    let {seconds}=body ?? {}
+    let original
+    if (reuse!==undefined) {
+      if (req.url!=='/song' || !validId(reuse?.id) || typeof reuse.fresh!=='boolean' ||
+          typeof reuse.tweak!=='string' || reuse.tweak.length>200 || /data:image|base64,/i.test(reuse.tweak) ||
+          Object.keys(reuse).some(k=>!['id','fresh','tweak'].includes(k)) ||
+          Object.keys(body).some(k=>!['requestId','reuse','progressive','public'].includes(k))) return fail(400,'Check the reuse options.')
+      reuse.tweak=reuse.tweak.trim()
+      if (reuse.tweak && !ai) return fail(422,'Editing is unavailable. No music submitted.')
+      try { original=validate(store.recipe(reuse.id)) }
+      catch { return fail(422,'This arrangement is unavailable.') }
+      seconds=original.seconds
+    }
     if (typeof enhance!=='boolean') return fail(400,'Check the enhancement setting.')
     if (typeof visibility !== 'boolean') return fail(400,'Check song visibility.')
     if (body?.prompt !== undefined && typeof body.prompt !== 'string') return fail(400,'Check your song description.')
-    const prompt = body?.prompt?.trim() || ''
+    const prompt = reuse ? reuse.tweak || 'Same arrangement' : body?.prompt?.trim() || ''
     let choices
     if (!enhance) {
       if (req.url!=='/song' || seconds==='dynamic' ||
@@ -513,7 +543,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     measured=clock ? {requestId,owner:id,clock} : null
     if (body.progressive===true) feed=progressive(id,clock)
     let timer
-    await Promise.race([...(feed ? [feed.ready] : []),generate({requestId,seconds,slot,public:visibility,enhance,requestedTitle},prompt,choices,id,approved,photo),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
+    await Promise.race([...(feed ? [feed.ready] : []),generate({requestId,seconds,slot,public:visibility,enhance,requestedTitle},prompt,choices,id,approved,photo,reuse,original),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
     clearTimeout(timer)
     timing(res,clock)
     try { return send(...jobResult(requestId)) }

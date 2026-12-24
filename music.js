@@ -1,3 +1,4 @@
+import { sdkPlan } from './recipe.js'
 import { readPerformance } from './performance.js'
 import { completeMp3 } from './progressive.js'
 const modelAccess = 'Check access to the Music 2.5 model in ElevenLabs.'
@@ -87,19 +88,21 @@ export function audioLimit(seconds) {
   return Math.max(4_000_000, seconds * 42_000 + 500_000)
 }
 
-export async function compose(prompt, seconds, key, request, feed, detailed=false) {
+export async function compose(prompt, seconds, key, request, feed, detailed=false, recipe) {
   const transport = {}
   const client = await musicClient(key,request,transport)
   const timeoutInSeconds = Math.max(150, 90 + seconds * 2)
-  let stream, events, cost = null
+  let stream, events, songId, cost = null
   try {
     const {data,rawResponse} = await client.music[detailed ? 'composeDetailedStream' : 'stream']({
       outputFormat:'mp3_48000_192', ...(detailed && {withTimestamps:true}),
-      prompt, modelId: 'music_v2_5', musicLengthMs: seconds * 1000
+      modelId:'music_v2_5', ...(recipe ? sdkPlan(recipe) : {prompt,musicLengthMs:seconds*1000})
     }, {
       // Keep the deadline active after response headers arrive.
       timeoutInSeconds, abortSignal: AbortSignal.timeout(timeoutInSeconds * 1000)
     }).withRawResponse()
+    const id=rawResponse.headers.get('song-id')
+    if (/^[a-zA-Z0-9_-]{1,128}$/.test(id || '')) songId=id
     events = transport.events
     stream = events || (detailed ? transport.audio : data)
     const header = rawResponse.headers.get('character-cost')
@@ -121,7 +124,7 @@ export async function compose(prompt, seconds, key, request, feed, detailed=fals
   if (!size) throw new Error()
   const audio=Buffer.concat(chunks)
   if (!completeMp3(audio,seconds)) throw new Error('Incomplete recording')
-  return {audio,cost,lyrics}
+  return {audio,cost,lyrics,...(songId && {songId})}
 }
 
 export async function balance(key,request) {

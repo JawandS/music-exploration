@@ -177,3 +177,11 @@ Full songs use [Music 2.5 detailed streaming](https://elevenlabs.io/docs/api-ref
 Only validated performance words can enable Lyrics after save. No prompt reconstruction or historical conversion. The guest reader checks sharing again at `/s/:id/lyrics` on open and return. Revocation blocks new reads. It cannot recall words already received.
 
 Run `node --test test/performance.test.js` to compare the same 48 KB playback threshold under simulated delivery. Run `node scripts/lyrics.mjs` with the Playwright environment above for both players. Use `--before /path/to/previous/checkout` for comparison frames. The late artwork test checks streaming through save. These checks use no paid requests.
+
+## Reusing a recording's arrangement
+
+Open Library, choose a supported song's menu and expand Reuse arrangement. Playing or queuing a saved song remains free. Generate requests one new recording, public by link by default. The same seed can still produce a different performance.
+
+For ordinary songs, compile the existing refinement into Music 2.5 chunks. The [provider schema](https://api.elevenlabs.io/openapi.json) pairs a numeric seed with composition_plan and excludes prompt. Keep direct briefs and Sound match on their existing paths. Validate and persist the exact payload in private recipe.json before dispatch. Verify SDK serialization against it. An interrupted reservation never authorizes another submission. Never print recipe files. The separate provider-id file holds the optional song-id header.
+
+A reuse request supplies a new requestId and reuse with id, fresh and tweak. Only a nonempty sound change invokes a single style edit. Exact and seed-only variations skip creative requests and use local sleeves. Check with `python3 scripts/dev.py verify reuse lyrics`. Fixtures prove serialization, persistence and browser behavior. Provider reproducibility requires separately authorized evidence.
