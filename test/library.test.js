@@ -673,7 +673,10 @@ http('photo songs bind their own sanitized sleeve through preview and restart, e
     assert.equal(record.photoCover,true)
     assert.equal(record.cover,true)
     assert.equal(record.coverPending,false)
-    assert.deepEqual(readdirSync(join(dir,id)).sort(),['audio.mp3','photo.jpg','recipe.json','song.json'])
+    assert.deepEqual(readdirSync(join(dir,id)).sort(),['audio.mp3','generation.json','photo.jpg','recipe.json','song.json'])
+    const audit=await (await get('/songs/'+id+'/generation')).json()
+    assert.equal(audit.photo,true)
+    assert.doesNotMatch(JSON.stringify(audit),/base64|data:image|secret-marker/)
     const url='/songs/'+id+'/cover'
     const owner=await get(url)
     assert.equal(owner.headers.get('content-type'),'image/jpeg')
@@ -1001,7 +1004,7 @@ http('serialize lyrical chops, backing cuts and explicit exceptions without extr
     ['Chopped vocals over a bouncing beat','chopped',hook],
     ['Wordless vocal chops behind sung verses','sung',hook],
     ['No words, only chopped vocal textures','chopped',''],
-    ['Absolutely no vocals','chopped',''],
+    ['Absolutely no vocals','instrumental',''],
     ['Lyrics:\nΣτη στροφή\nτου δρόμου','chopped','Στη στροφή\nτου δρόμου'],
     ['I do not care what the lyrics say','chopped',hook],
     ['Three second voice cut','chopped','Left right',3],
@@ -1064,7 +1067,8 @@ http('vocal placement preserves full lyrics while true instrumental requests exc
       'After an instrumental intro, sing with a wordless choir. Lyrics:\n'+lyrics,'Instrumental only','No vocals']) {
       const response=await post('/song',song({choices,prompt,seconds:120}))
       if (['Instrumental only','No vocals'].includes(prompt)) {
-        await terminal(response,choices?'choices':'voice')
+        if (choices) assert.equal(response.status,400)
+        else await terminal(response,'voice')
         continue
       }
       assert.equal((await response.json()).refineFailed,false,prompt)
@@ -1362,6 +1366,9 @@ http('seeded plans survive restart, exact and edited reuses spend once and stay 
     sent.push(input)
     return new Response(mp3(137),{headers:{'content-type':'audio/mpeg','character-cost':'42','song-id':'private-id'}})
   },{OPENAI_API_KEY:'fixture'})
+  const setPreference=feel=>writeFileSync(join(dir,'taste.json'),JSON.stringify({revision:1,epoch:0,songs:{},answers:{feel,bass:'light'}}))
+  setPreference('balanced')
+  await restart()
   const file=id=>join(dir,id,'recipe.json')
   const read=id=>JSON.parse(readFileSync(file(id),'utf8'))
   const first=await (await post('/song',job)).json()
@@ -1378,6 +1385,13 @@ http('seeded plans survive restart, exact and edited reuses spend once and stay 
   assert.deepEqual(chunks.map(c=>c.text),['[A]\nFixture one','[B]\nFixture two'])
   assert(chunks.every(c=>c.duration_ms===68500 && c.context_adherence==='high' && c.negative_styles[0]==='brass'))
   await restart()
+  setPreference('heavy')
+  await restart()
+  const original=await (await get('/songs/'+first.id+'/generation')).json()
+  assert.equal(original.hints.feel,'balanced')
+  assert.equal(original.hints.bass,undefined)
+  assert.equal(original.mode,'dynamic')
+  assert.equal(original.seconds,137)
   assert.equal((await list())[0].reusable,true)
   for (const response of [JSON.stringify(await list()),await (await get('/s/'+first.id,false)).text()]) {
     assert.doesNotMatch(response,/composition_plan|private-id|"seed"|recipe.json/)
@@ -1409,6 +1423,20 @@ http('seeded plans survive restart, exact and edited reuses spend once and stay 
   assert.equal(safe.title,'Another Turn · Take 2')
   assert.doesNotMatch(await (await get('/s/'+safe.id,false)).text(),/Last Ferry|Mute strings/)
   assert.deepEqual(read(first.id),frozen)
+  const generation=async id=>(await get('/songs/'+id+'/generation')).json()
+  for (const [i,id] of [[0,first.id],[1,same.requestId],[3,edit.requestId]]) {
+    const settings=await generation(id)
+    assert.equal(settings.path,i?'reuse':'enhanced')
+    assert.deepEqual(settings.music,{query:{output_format:'mp3_48000_192'},body:sent[i]})
+    assert.equal((await get('/songs/'+id+'/generation',false)).status,404)
+    assert.doesNotMatch(JSON.stringify(settings),/private-id|Bearer|api-key|cookie/)
+    if (i===3) assert.equal(settings.edits[0].tweak,'Mute strings')
+  }
+  rmSync(join(dir,first.id,'generation.json'))
+  const legacy=await generation(first.id)
+  assert.equal(legacy.legacy,true)
+  assert.equal(legacy.decision,undefined)
+  assert.deepEqual(legacy.music.body,sent[0])
   assert.equal((await post('/song',repeat({seed:1}))).status,400)
   assert.equal((await post('/song',{...repeat(),prompt:'unexpected'})).status,400)
   frozen.payload.composition_plan.chunks[0].duration_ms=123
@@ -1437,7 +1465,7 @@ http('malformed sections stop before spend and interrupted submission keeps its 
   const request=song()
   assert.equal((await post('/song',request)).status,502)
   assert.equal(calls,1)
-  assert.deepEqual(readdirSync(join(dir,request.requestId)),['recipe.json'])
+  assert.deepEqual(readdirSync(join(dir,request.requestId)).sort(),['generation.json','recipe.json'])
   await restart()
   assert.deepEqual(await list(),[])
   assert.equal((await post('/song',request)).status,409)

@@ -90,6 +90,9 @@ test('complete bytes recover after atomic publish failure, incomplete data never
     await start()
     assert.equal((await status(item)).status,corrupt?507:200)
     assert.equal((await request('/s/'+item.requestId,undefined,true)).status,corrupt?404:200)
+    const settings=await request('/songs/'+item.requestId+'/generation')
+    assert.equal(settings.status,corrupt?404:200)
+    if (!corrupt) assert.equal((await settings.json()).music.body.prompt,item.prompt)
   }
   assert.deepEqual(calls(),['saved','saved'])
 })

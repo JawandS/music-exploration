@@ -1,3 +1,4 @@
+import {settings,snapshot,selection} from './generation.js'
 import {journal} from './jobs.js'
 import { isDeepStrictEqual } from 'node:util'
 import { createRecipe,repeatRecipe,validate } from './recipe.js'
@@ -10,11 +11,11 @@ import pkg from './package.json' with {type:'json'}
 import { progressive } from './progressive.js'
 import { dictation } from './dictation.js'
 import { cleanPhoto } from './photo.js'
-import { direction, lyricBlock, readChoices } from './public/choices.js'
+import { direction, lyricBlock } from './public/choices.js'
 import { accounting } from './billing.js'
 import { library, sharedPage, takeTitle, titleFor, titleTaken, validTitle, validId } from './library.js'
 import { audioLimit, compose, ProviderError, balance } from './music.js'
-import { creative, refinementReason, repairDelay, rejectedTitle } from './creative.js'
+import { appliedHints, textSettings, creative, refinementReason, repairDelay, rejectedTitle } from './creative.js'
 import { createServer } from 'node:http'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync, unlinkSync } from 'node:fs'
@@ -27,7 +28,7 @@ function rejection(reason) {
     : 'Could not enhance this song. No music submitted.'
   return [reason==='unconfigured'?503:422,{failed:true,refineFailed:true,reason,error}]
 }
-const assets = new Map(['index.html', 'style.css','shared.js','lyrics.js','sound-match.js', 'app.js','art.js','sleeve.js','catalog.js','profile.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
+const assets = new Map(['index.html', 'style.css','generation.js','generation.css','shared.js','lyrics.js','sound-match.js', 'app.js','art.js','sleeve.js','catalog.js','profile.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
@@ -96,26 +97,32 @@ export function station(env = process.env, request = fetch, shutdown) {
     return taken
   }
 
-  async function prepare(prompt,mode,choices,photo,slot,requestedTitle,live) {
+  async function prepare(prompt,mode,choices,photo,slot,requestedTitle,live,originalPrompt=prompt) {
     const songs=store.list()
     const recent=songs.slice(0,12).map(song=>song.title)
     const guidance=musicalDefaults(songs,slot,++drafts,prompt,choices)
-    const input=[prompt,direction(choices)].filter(Boolean).join(' ')
+    const attempts=[]
+    const input=[originalPrompt,direction(choices)].filter(Boolean).join(' ')
     let plan,correction
     // One shared repair, never a full retry followed by a naming retry.
     for (let attempt=0;attempt<2;attempt++) {
       if (!live()) throw Error('Cancelled')
       const start=Date.now()
-      let stage=plan ? 'title' : 'refinement'
+      const stageName=plan ? 'title' : 'refinement'
+      const parameters=textSettings(plan?'song_titles':'music_brief')
+      let stage=stageName
       try {
         if (plan) plan.titles=await ai.rename(plan.brief,recent)
         else plan=await ai.refine(prompt,mode,recent,choices,photo,guidance,correction)
         stage='title'
         const title=requestedTitle || titleFor(input,plan,claimedTitles())
         if (!title) throw rejectedTitle()
-        return {brief:plan.brief,title,seconds:plan.seconds,durationFallback:plan.durationFallback}
+        attempts.push({stage:stageName,parameters,outcome:'accepted'})
+        return {brief:plan.brief,title,seconds:plan.seconds,durationFallback:plan.durationFallback,
+          audit:{attempts,slot,hints:appliedHints(guidance,choices,prompt),legacyDefaults:!guidance.structured && Boolean(env.MUSIC_PREFERENCES)}}
       } catch (error) {
         correction=refinementReason(error)
+        attempts.push({stage:stageName,parameters,outcome:correction})
         const elapsedMs=Math.max(0,Math.min(120000,Date.now()-start))
         console.warn('Refinement failed',{stage,reason:correction,elapsedMs})
         const delay=repairDelay(error)
@@ -125,7 +132,8 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
   }
 
-  async function generate({requestId,seconds:mode,slot,public:visibility,enhance,requestedTitle,prompt,choices,sessionId,plan,photo,reuse,original,expiry},prepared) {
+  async function generate({requestId,seconds:mode,slot,public:visibility,enhance,requestedTitle,prompt,choices,decision,sessionId,plan:approvedPlan,photo,reuse,original,expiry},prepared) {
+    let plan=approvedPlan
     const live = () => !shutdown?.aborted && !draining && !revoked.has(sessionId) && expiry>Date.now() && !ledgerJobs.find(requestId)?.cancelled
     // Only the provider boundary can establish that music was never sent.
     let stage='permission', submittedAt
@@ -144,7 +152,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         // A crash anywhere in the two-attempt window is ambiguous. The
         // existing worker treats refining as terminal across restarts.
         ledgerJobs.replace(requestId,{stage:'refining'})
-        try { plan=await prepare(prompt,mode,choices,photo,slot,requestedTitle,live) }
+        try { plan=await prepare(decision?.effective ?? prompt,mode,choices,photo,slot,requestedTitle,live,prompt) }
         catch (error) {
           if (!live()) return interrupted()
           return failures.set(requestId,rejection(refinementReason(error)))
@@ -182,6 +190,15 @@ export function station(env = process.env, request = fetch, shutdown) {
       const result = await compose(description,seconds,key,(url, options) => {
         if (!live()) throw new Error()
         if (recipe && !isDeepStrictEqual(JSON.parse(options.body),recipe.payload)) throw new Error()
+        const attempts=plan?.audit?.attempts ?? (reuse?.tweak ? [{stage:'edit',parameters:textSettings('style_change'),outcome:'accepted'}] : [])
+        snapshot(root,requestId,{
+          version:pkg.version,path:reuse?'reuse':!enhance?'direct':approvedPlan?'preview':'enhanced',
+          prompt,brief:refinedPrompt,title,explicitTitle:Boolean(requestedTitle),photo:Boolean(photo),
+          choices:choices ?? recipe?.choices,decision,mode:reuse?undefined:mode,seconds,
+          fallback:plan?.durationFallback,instrumental:recipe?.instrumental,
+          parent:recipe?.parent,edits:recipe?.changes,slot:plan?.audit?.slot,hints:plan?.audit?.hints,legacyDefaults:plan?.audit?.legacyDefaults,
+          attempts
+        },url,options.body)
         ledgerJobs.replace(requestId,{stage:'music'})
         stage='music'
         submittedAt = Date.now()
@@ -385,6 +402,11 @@ export function station(env = process.env, request = fetch, shutdown) {
           return store.stream(req,res,song,media[2])
         }
         if (!session()) return req.headers['x-radio-session'] ? fail(401,'Station locked.') : fail(404,'Not found')
+        const generation=/^\/songs\/([^/]+)\/generation$/.exec(path)
+        if (generation) {
+          const song=store.get(generation[1])
+          return song ? send(200,settings(root,store,song)) : fail(404,'Not found')
+        }
         if (path==='/taste') return send(200,taste.read())
         if (path==='/match') return send(200,quiz.read())
         const clip=/^\/match\/([^/]+)\/([0-3])$/.exec(path)
@@ -539,8 +561,8 @@ export function station(env = process.env, request = fetch, shutdown) {
       const {prompt='',seconds}=body || {}
       if (typeof prompt!=='string' || prompt.length>500 || body?.photo!==undefined ||
           (seconds!==undefined && seconds!=='dynamic' && (!Number.isInteger(seconds) || seconds<3 || seconds>600))) return fail(400,'Check your draft.')
-      let choices
-      try { choices=readChoices(body?.choices,prompt) }
+      let choices,decision
+      try { ({choices,decision}=selection(body || {},prompt)) }
       catch (error) { return fail(400,error.message) }
       suggestions = suggestions.filter(time => time > now - 3600000)
       if (suggesting || suggestions.length >= 12) return fail(429,'Suggestion limit reached. Try later.')
@@ -555,7 +577,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         ])].map(({prompt,rating,choices,refinedPrompt})=>({
           prompt:prompt || direction(choices) || refinedPrompt?.split('\n\nLyrics:')[0],rating
         }))
-        return send(200,await ai.suggest(sample,musicalDefaults(songs,body?.slot,++ideas,prompt,choices),{prompt,seconds,choices}))
+        return send(200,await ai.suggest(sample,musicalDefaults(songs,body?.slot,++ideas,decision.effective,choices),{prompt:decision.effective,seconds,choices}))
       } catch { return fail(502,'Suggestion unavailable. Enter your own request.') }
       finally { suggesting = false }
     }
@@ -577,18 +599,18 @@ export function station(env = process.env, request = fetch, shutdown) {
     if (typeof visibility !== 'boolean') return fail(400,'Check song visibility.')
     if (body?.prompt !== undefined && typeof body.prompt !== 'string') return fail(400,'Check your song description.')
     const prompt = reuse ? reuse.tweak || 'Same arrangement' : body?.prompt?.trim() || ''
-    let choices
+    let choices,decision
     if (slot!==undefined && !['morning','afternoon','evening','night'].includes(slot)) return fail(400,'Check the listening period.')
     if (body.progressive!==undefined && typeof body.progressive!=='boolean') return fail(400,'Check the streaming setting.')
     if (body.queue!==undefined && typeof body.queue!=='boolean') return fail(400,'Check the queue setting.')
     if (!enhance) {
       if (req.url!=='/song' || seconds==='dynamic' ||
-          ['choices','photo','preview','resolvedSeconds'].some(field=>Object.hasOwn(body,field))) {
+          ['choices','photo','preview','resolvedSeconds','sources','changes','overrides'].some(field=>Object.hasOwn(body,field))) {
         return fail(400,'Use a finished text brief with a fixed duration and no preview or additional inputs.')
       }
       if (!prompt || prompt.length>4100) return fail(400,'Enter a finished brief of 1–4100 characters.')
     } else {
-      try { choices = readChoices(body?.choices,prompt) }
+      try { if (!reuse) ({choices,decision}=selection(body,prompt)) }
       catch (error) { return fail(400,error.message) }
       if ((!prompt && !choices && body?.photo===undefined) || prompt.length > 500) return fail(400,'Enter 1–500 characters or choose a song trait.')
     }
@@ -635,11 +657,12 @@ export function station(env = process.env, request = fetch, shutdown) {
       try {
         reviewingTitle=requestedTitle
         const live=()=>session()===id && !draining && !shutdown?.aborted && !res.destroyed
-        const plan = await prepare(prompt,seconds,choices,photo,slot,requestedTitle,live)
+        const plan = await prepare(decision.effective,seconds,choices,photo,slot,requestedTitle,live,prompt)
         if (!live()) return fail(401,'Station locked.')
         const token = randomBytes(16).toString('hex')
-        preview = {token,plan,requestedTitle,prompt,seconds,choices,photoId,public:visibility,session:id,expires:Date.now()+300000}
-        return send(200,{...plan,token})
+        const {audit,...display}=plan
+        preview = {token,plan,decision,requestedTitle,prompt,seconds,choices,photoId,public:visibility,session:id,expires:Date.now()+300000}
+        return send(200,{...display,token})
       } catch (error) {
         if (!session()) return fail(401,'Station locked.')
         return send(...rejection(refinementReason(error)))
@@ -652,7 +675,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     let approved = null
     if (body.preview !== undefined) {
       if (!preview || preview.token !== body.preview || preview.session !== id || preview.expires <= Date.now() ||
-          preview.requestedTitle!==requestedTitle || preview.public!==visibility || preview.photoId!==photoId || preview.prompt !== prompt || preview.seconds !== seconds || JSON.stringify(preview.choices)!==JSON.stringify(choices) ||
+          !isDeepStrictEqual(preview.decision,decision) || preview.requestedTitle!==requestedTitle || preview.public!==visibility || preview.photoId!==photoId || preview.prompt !== prompt || preview.seconds !== seconds || JSON.stringify(preview.choices)!==JSON.stringify(choices) ||
           (body.resolvedSeconds!==undefined && preview.plan.seconds!==body.resolvedSeconds)) {
         return fail(409,'Check Recent in Add to queue and review the request again before submitting.')
       }
@@ -669,7 +692,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       if (!store.reserve(requestId,bytes+pending.reduce((total,row)=>total+row.input.bytes,0))) {
         return send(409,{reason:'status_unknown',error:'Already submitted. Check Recent in Add to queue before retrying.'})
       }
-      ledgerJobs.accept({requestId,bytes,seconds,slot,public:visibility,enhance,requestedTitle,prompt,choices,
+      ledgerJobs.accept({requestId,bytes,decision,seconds,slot,public:visibility,enhance,requestedTitle,prompt,choices,
         sessionId:id,ownerStamp:ownerStamp(id),expiry,plan:approved,photo,reuse,original,progressive:body.progressive===true})
     } catch {
       return send(507,{failed:true,error:'Library storage unavailable. Nothing submitted.'})

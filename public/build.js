@@ -1,7 +1,4 @@
-import {vocalIntent,lyricBlock} from './choices.js'
-function needsVoice(text) {
-  return lyricBlock(text) || ['lyrics','texture'].includes(vocalIntent(text)) || /[“”]/.test(text)
-}
+import {disagreements,clearText} from './choices.js'
 const options = {
   groove:['Bouncy','Driving','Loose'],
   bass:['Light','Balanced','Heavy'],
@@ -66,30 +63,102 @@ export function builder() {
       $('add').removeAttribute('data-preparing')
     }
   }
-  let manual=new Set(), generated=new Set(), chosen, undo, palette=[]
-  const snapshot=()=>({editing:{...editing},manual:new Set(manual),generated:new Set(generated),chosen})
+  // Keep the original control values separate from what the listener sees
+  // so a text edit can be evaluated again, including after Undo or retry.
+  const description=$('description')
+  const groups={}
+  let sources={}, decisions={}, chosen, undo, palette=[], idea='', current
+  const snapshot=()=>({editing:{...editing},sources:{...sources},decisions:{...decisions},chosen,words:original().trim()})
+  function original() {
+    return idea ? description.value.replace(idea,'').replace(/^\n/,'') : description.value
+  }
   function restore(prior) {
-    manual=prior.manual
+    sources={...prior.sources}
+    decisions=original().trim()===prior.words ? {...prior.decisions} : {}
     chosen=prior.chosen
-    generated=prior.generated
     load(prior.editing)
   }
   function remember() {
     $('buildBody').dispatchEvent(new Event('soundedit'))
-    undo=snapshot()
+    undo={...snapshot(),idea,description:description.value}
+  }
+  function selection() {
+    const choices={...editing}, origins={}, overrides=[], changes={}, pending=[]
+    for (const key of Object.keys(choices)) origins[key]=sources[key]
+    for (const {field,value} of disagreements(editing,original())) {
+      const source=sources[field]
+      const resolution=source==='manual' ? decisions[field] : 'text'
+      if (!resolution) {
+        pending.push({field,value})
+        continue
+      }
+      changes[field]={from:editing[field],source,resolution}
+      if (resolution==='control') overrides.push(field)
+      else if (value) {
+        choices[field]=value
+        origins[field]='text'
+      } else {
+        delete choices[field]
+        delete origins[field]
+      }
+    }
+    return {choices,sources:origins,overrides,changes,pending}
+  }
+  const label=key=>key==='voice'?'Vocals':capital(key)
+  function ask({field,value}) {
+    const row=document.createElement('div')
+    row.className='decision'
+    row.setAttribute('role','group')
+    row.setAttribute('aria-label',label(field)+' conflict')
+    for (const [action,text] of [['text',value?'Use '+value:'Use description'],['control','Keep '+editing[field]]]) {
+      const button=document.createElement('button')
+      button.textContent=text
+      button.onclick=()=>{
+        remember()
+        decisions[field]=action
+        update()
+        const group=groups[field]
+        const focus=group.querySelector('[aria-pressed=true]') || group.querySelector('button')
+        focus.focus({preventScroll:true})
+      }
+      row.append(button)
+    }
+    groups[field].after(row)
   }
   function update() {
+    current=selection()
+    const {choices,pending}=current
+    // A generated cue must neither veto a later tap nor mask a confirmed
+    // override by making the combined text look like a mixed request.
+    if (idea) {
+      const clashes=disagreements(choices,idea).map(c=>c.field)
+      clashes.push(...current.overrides)
+      for (const key of Object.keys(current.changes)) if (!choices[key]) clashes.push(key)
+      if (clashes.length) {
+        const start=description.value.indexOf(idea)
+        const end=start+idea.length
+        idea=clearText(idea,clashes).trim()
+        const skip=!idea && description.value[end]==='\n' ? 1 : 0
+        description.setRangeText(idea,start,end+skip,'preserve')
+      }
+    }
     $('undoSound').hidden=!undo
     $('resetChoices').disabled=!Object.keys(editing).length
     for (const node of $('starters').children) node.setAttribute('aria-pressed',chosen===node.value)
-
-    for (const button of document.querySelectorAll('#options button,#extras button')) {
-      button.setAttribute('aria-pressed',editing[button.name]===button.value)
+    for (const button of document.querySelectorAll('#options fieldset button,#extras fieldset button')) {
+      button.setAttribute('aria-pressed',choices[button.name]===button.value)
     }
+    for (const row of document.querySelectorAll('#buildBody .decision')) row.remove()
+    for (const item of pending) ask(item)
+    const field=pending[0]?.field
+    const cue=field ? label(field)+(field==='voice'?' differ':' differs')+' from your description.' : 'Generation uses credits'
+    if ($('costCue').textContent!==cue) $('costCue').textContent=cue
+    const action=field?'Review':'Generate'
+    if ($('add').textContent!==action) $('add').textContent=action
     const summary=$('soundChoices').querySelector('summary')
-    summary.textContent=editing.pace && editing.energy ? capital(editing.pace)+' · '+capital(editing.energy) : 'More sound'
+    summary.textContent=choices.pace && choices.energy ? capital(choices.pace)+' · '+capital(choices.energy) : 'More sound'
     summary.setAttribute('aria-label','More sound choices · '+summary.textContent)
-    $('readback').textContent = describe({...editing,bass:null,voice:null,groove:null})
+    $('readback').textContent = describe({...choices,bass:null,voice:null,groove:null})
   }
   function load(choices) {
     editing = {...choices}
@@ -99,7 +168,8 @@ export function builder() {
   for (const [key,labels] of Object.entries(options)) {
     const group = document.createElement('fieldset')
     const legend = document.createElement('legend')
-    legend.textContent = key==='voice' ? 'Vocals' : capital(key)
+    groups[key]=group
+    legend.textContent = label(key)
     group.append(legend)
     for (const label of labels) {
       const button = document.createElement('button')
@@ -109,9 +179,9 @@ export function builder() {
       button.value = label.toLowerCase()
       button.onclick = () => {
         remember()
-        generated.delete(key)
-        manual.add(key)
-        if (editing[key]===button.value) delete editing[key]
+        sources[key]='manual'
+        delete decisions[key]
+        if (current.choices[key]===button.value) delete editing[key]
         else editing[key] = button.value
         update()
       }
@@ -122,39 +192,67 @@ export function builder() {
   for (const [key,input] of Object.entries(fields)) {
     input.oninput = () => {
       $('buildBody').dispatchEvent(new Event('soundedit'))
-      manual.add(key)
+      sources[key]='manual'
       undo=null
       if (input.value.trim()) editing[key] = input.value.trim()
       else delete editing[key]
       update()
     }
   }
-  $('resetChoices').onclick=()=>{remember();manual=new Set();generated.clear();chosen=null;load()}
+  $('resetChoices').onclick=()=>{remember();sources={};decisions={};chosen=null;load()}
   $('undoSound').onclick=()=>{
     if (!undo) return
     const prior=undo
     undo=null
     $('buildBody').dispatchEvent(new Event('soundedit'))
+    if (prior.description!==undefined) {
+      description.value=prior.description
+      idea=prior.idea
+    }
     restore(prior)
   }
   update()
   return {
-    fixed(){ return Object.fromEntries(Object.entries(editing).filter(([field])=>!generated.has(field))) },
-    suggest(choices){
-      const prior=snapshot(), lastUndo=undo
-      const fixed=this.fixed()
-      generated=new Set(Object.keys(choices).filter(field=>!Object.hasOwn(fixed,field)))
+    original,
+    review(){
+      if (!current.pending.length) return false
+      const group=groups[current.pending[0].field]
+      if ($('extras').contains(group)) $('soundChoices').open=true
+      const row=group.nextElementSibling
+      row.querySelector('button').focus({preventScroll:true})
+      row.scrollIntoView({block:'center'})
+      return true
+    },
+    request(fixed=false){
+      const {choices,sources,overrides,changes}=current
+      const keys=Object.keys(choices).filter(field=>!fixed || sources[field]!=='idea')
+      const select=values=>Object.fromEntries(keys.map(key=>[key,values[key]]))
+      return {choices:keys.length?select(choices):undefined,sources:select(sources),overrides,changes}
+    },
+    draft(){return {sound:snapshot(),idea}},
+    suggest(reply,result){
+      const prior=snapshot(),lastUndo=undo,previous=idea,before=description.value
+      const choices={...editing}
+      for (const [key,value] of Object.entries(reply.choices)) {
+        if (current.choices[key] && current.sources[key]!=='idea') continue
+        sources[key]='idea'
+        delete decisions[key]
+        choices[key]=value
+      }
+      idea=reply.prompt
+      description.value=result
       undo=null
       load(choices)
-      return ()=>{undo=lastUndo;restore(prior)}
+      return ()=>{idea=previous;description.value=before;undo=lastUndo;restore(prior)}
     },
-    reconcile(text){
-      if (!chosen || manual.has('voice')) return
-      // A preset cannot silence words the listener types or dictates later.
-      if (needsVoice(text) && editing.voice==='instrumental') {
-        delete editing.voice
-        update()
+    reconcile(){
+      if (!description.value.includes(idea)) idea=''
+      if (undo) {
+        delete undo.description
+        undo.decisions={}
       }
+      decisions={}
+      update()
     },
     clearPalette(){
       palette=[]
@@ -169,26 +267,33 @@ export function builder() {
         node.value=name
         node.onclick=()=>{
           remember()
-          generated.clear()
           chosen=chosen===name ? null : name
           const values=chosen ? {...preset} : {}
-          for (const key of manual) {
+          const next=Object.fromEntries(Object.keys(values).map(key=>[key,'preset']))
+          for (const [key,source] of Object.entries(sources)) {
+            if (source!=='manual') continue
+            next[key]=source
             if (editing[key]) values[key]=editing[key]
             else delete values[key]
           }
-          if (values.voice==='instrumental' && !manual.has('voice') && needsVoice($('description').value)) delete values.voice
+          sources=next
           load(values)
         }
         return node
       }))
       update()
     },
-    get:()=>Object.keys(editing).length ? {...editing} : undefined,
     photo:()=>selected,
-    set(choices,photo){ version++; generated.clear(); manual=new Set(Object.keys(choices||{}));chosen=undo=null; load(choices); showPhoto(photo) },
+    set(track){
+      version++
+      undo=null
+      description.value=track.prompt
+      idea=track.idea || ''
+      restore(track.sound || {editing:track.choices,sources:Object.fromEntries(Object.keys(track.choices||{}).map(key=>[key,'preset']))})
+      showPhoto(track.photo)
+    },
     reset(){
-      this.set()
-      $('description').value=''
+      this.set({prompt:''})
       $('soundChoices').open=false
       $('buildError').textContent=''
     }

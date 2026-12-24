@@ -1,0 +1,12 @@
+#songBody { grid-template-columns:minmax(0,1fr) }
+.generation { background:var(--sage); border-radius:14px; padding:0 14px; overflow-wrap:anywhere }
+.generation summary { line-height:1.4; padding-block:13px; list-style-position:inside }
+.generation details { border-top:1px solid var(--line) }
+.generation dl { margin:0 0 12px; font-size:.9rem }
+.generation dl > div { padding:6px 0 }
+.generation dt { font-size:.8rem; color:var(--muted) }
+.generation dd { margin:0; white-space:pre-wrap }
+.generation dl:first-child > div:first-child dd { font-weight:650 }
+.generation button { padding:6px 12px; border:1px solid var(--rule); margin:10px 0 }
+.generation small:not(:empty), .generation p { display:block; padding-bottom:8px }
+.generation summary:focus-visible { outline-offset:2px; border-radius:6px }

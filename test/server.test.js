@@ -335,20 +335,26 @@ async function studio(t,responses) {
   },{...config,OPENAI_API_KEY:'fixture'})
   const auth=await login()
   const submit=(fields={},path='/song')=>post(path,{prompt:'Fixture request',seconds:30,...fields},auth)
-  return {calls,music,submit,read:id=>send('/jobs/'+id,null,auth),get covers(){return covers}}
+  return {calls,music,submit,settings:async id=>(await send('/songs/'+id+'/generation',null,auth)).json(),read:id=>send('/jobs/'+id,null,auth),get covers(){return covers}}
 }
 test('rejected names repair only the name, keeping original approved words and sound choices',async t=>{
   const first={...plan,title:'Recording 11',alternateTitle:'Fixture request',lyrics:'Fixture line',lyricMode:'supplied'}
   const s=await studio(t,[()=>structured(first),()=>structured({...plan,brief:'Do not change',seconds:12})])
-  const fields={prompt:'Fixture request\n\nLyrics:\nFixture line',choices:{bass:'heavy'}}
+  const fields={slot:'morning',prompt:'Fixture request\n\nLyrics:\nFixture line',choices:{bass:'heavy'}}
   const preview=await (await s.submit(fields,'/refine')).json()
   assert.equal(preview.title,plan.title)
   assert.equal(preview.seconds,30)
   assert.deepEqual(s.calls.map(r=>r.text.format.name),['music_brief','song_titles'])
   assert.equal(JSON.parse(s.calls[1].input).brief,preview.brief)
   assert.equal(s.music.length,0)
-  const saved=await (await s.submit({...fields,preview:preview.token})).json()
+  const saved=await (await s.submit({...fields,slot:'evening',preview:preview.token})).json()
   assert.equal(saved.refinedPrompt,preview.brief)
+  const audit=await s.settings(saved.id)
+  assert.equal(audit.path,'preview')
+  assert.equal(audit.slot,'morning')
+  assert.deepEqual(audit.attempts.map(a=>[a.stage,a.outcome]),[['refinement','title'],['title','accepted']])
+  assert.deepEqual(audit.music.body,s.music[0])
+  assert.equal(audit.attempts[1].parameters.model,s.calls[1].model)
   assert.match(saved.refinedPrompt,/heavy/i)
   assert.match(saved.refinedPrompt,/Dry snare/)
   assert.equal(s.music[0].composition_plan.chunks[0].text,'Fixture line')
@@ -406,4 +412,58 @@ test('lock during transient backoff cancels repair, while a failed queue head re
   assert.equal((await queue.read(next)).status,200)
   assert.equal(queue.music.length,1)
   assert.equal(queue.calls.length,3)
+})
+
+test('unresolved directions spend nothing, a confirmed decision reaches the SDK once',async t=>{
+  const prompt='Melodic rap over piano', choices={voice:'instrumental'},sources={voice:'manual'}
+  const s=await studio(t,[()=>structured({...plan,brief:'Instrumental piano with ringing low chords.'})])
+  for (const endpoint of ['/song','/refine','/suggest']) {
+    for (const input of [{prompt,choices},{prompt:'No vocals',choices:{voice:'sung'}},
+      {prompt:'Fast tempo',choices:{pace:'slow'}},{prompt,choices,overrides:['voice'],sources:{voice:'idea'}},
+      {prompt,choices,sources,overrides:['bass']}]) assert.equal((await s.submit(input,endpoint)).status,400)
+  }
+  assert.equal(s.calls.length+s.music.length,0)
+  const saved=await (await s.submit({prompt,choices,sources,overrides:['voice'],
+    changes:{voice:{from:'instrumental',source:'manual',resolution:'control'}}})).json()
+  assert.equal(saved.prompt,prompt)
+  assert.equal(s.calls.length,1)
+  assert.doesNotMatch(s.calls[0].input,/rap/i)
+  assert.match(s.calls[0].input,/piano/)
+  assert.equal(s.music.length,1)
+  assert(s.music[0].composition_plan.chunks.every(c=>!c.text && c.negative_styles.includes('vocals')))
+  const audit=await s.settings(saved.id)
+  assert.equal(audit.decision.changes.voice.resolution,'control')
+  assert.equal(audit.instrumental,true)
+})
+
+test('resolved melodic rap keeps vocal chunks, private decision and exact request across preview',async t=>{
+  const prompt='Processed melodic rap without exposed clean vocals'
+  const input={prompt,choices:{voice:'rap'},sources:{voice:'text'},
+    changes:{voice:{from:'instrumental',source:'idea',resolution:'text'}}}
+  const s=await studio(t,[()=>structured({...plan,brief:'Processed rap verses over piano, no exposed clean vocals.',lyrics:'Fixture words',lyricMode:'original'})])
+  const preview=await (await s.submit(input,'/refine')).json()
+  assert(preview.token)
+  assert.equal((await s.submit({...input,sources:{voice:'manual'},preview:preview.token})).status,409)
+  const saved=await (await s.submit({...input,preview:preview.token})).json()
+  assert.equal(s.music.length,1)
+  const chunk=s.music[0].composition_plan.chunks[0]
+  assert.equal(chunk.text,'Fixture words')
+  assert.match(chunk.positive_styles.join(' '),/rap/)
+  assert(!chunk.negative_styles.includes('vocals'))
+  const audit=await s.settings(saved.id)
+  assert.deepEqual(audit.decision.changes,input.changes)
+  assert.deepEqual(audit.music.body,s.music[0])
+  assert.equal(audit.instrumental,false)
+})
+
+test('direct brief keeps only actual SDK parameters and no fabricated taste or provenance',async t=>{
+  const s=await studio(t,[])
+  const fields={enhance:false,title:'Copper Doors'}
+  assert.equal((await s.submit({...fields,overrides:[]})).status,400)
+  const saved=await (await s.submit(fields)).json()
+  const audit=await s.settings(saved.id)
+  assert.equal(audit.path,'direct')
+  assert.equal(audit.hints,undefined)
+  assert.equal(audit.decision,undefined)
+  assert.deepEqual(audit.music,{query:{output_format:'mp3_48000_192'},body:s.music[0]})
 })
