@@ -88,7 +88,7 @@ export function audioLimit(seconds) {
   return Math.max(4_000_000, seconds * 42_000 + 500_000)
 }
 
-export async function compose(prompt, seconds, key, request, feed, detailed=false, recipe) {
+export async function compose(prompt, seconds, key, request, feed, detailed=false, recipe, onId) {
   const transport = {}
   const client = await musicClient(key,request,transport)
   const timeoutInSeconds = Math.max(150, 90 + seconds * 2)
@@ -110,6 +110,7 @@ export async function compose(prompt, seconds, key, request, feed, detailed=fals
   } catch (error) {
     throw new ProviderError(error.statusCode,transport.reason)
   }
+  if (songId) onId?.(songId)
   let size = 0
   const chunks = []
   const push=part=>{

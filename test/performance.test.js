@@ -61,3 +61,33 @@ test('an unexpected binary response must also be a complete recording without a 
   await assert.rejects(compose('fixture',3,'test',async()=>new Response(bytes.subarray(0,-30),
     {headers:{'content-type':'audio/mpeg'}}),undefined,true),/Incomplete recording/)
 })
+
+import {createRecipe} from '../recipe.js'
+test('seeded SDK stream handles terminal metadata and encoder padding but rejects truncation',async()=>{
+  const recipe=createRecipe('Synthetic fixture',132,null,132)
+  const full=mp3(132)
+  const padded=Buffer.concat([full,mp3(.144)])
+  for(const [audio,tail,ok] of [
+    [full,'event: complete\ndata: {}\n\nevent: optional\ndata: {',true],
+    [full,'event: song_metadata\ndata: {',true],
+    [padded,'data: [DONE]\n',true],
+    [full.subarray(0,-1),'event: complete\ndata: {}\n\n',false],
+    [full.subarray(0,-240*576),'data: [DONE]\n\n',false],
+    [full,'event: audio_chunk\ndata: {',false],
+    [full,'event: error\ndata: {}\n\n',false]
+  ]) {
+    let calls=0
+    const result=compose('',132,'fake',async(url,options)=>{
+      calls++
+      assert.deepEqual(JSON.parse(options.body),recipe.payload)
+      const body=Buffer.concat([event(audio.subarray(0,48000),[valid]),event(audio.subarray(48000)),Buffer.from(tail)])
+      return new Response(new ReadableStream({start(controller){
+        for(let i=0;i<body.length;i+=16381) controller.enqueue(body.subarray(i,i+16381))
+        controller.close()
+      }}),{headers:{'content-type':'text/event-stream'}})
+    },undefined,true,recipe)
+    if(ok) assert.deepEqual((await result).audio,audio)
+    else await assert.rejects(result)
+    assert.equal(calls,1)
+  }
+})

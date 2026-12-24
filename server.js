@@ -152,10 +152,9 @@ export function station(env = process.env, request = fetch, shutdown) {
         submittedAt = Date.now()
         if (clock) clock.dispatched=submittedAt
         return request(url,options)
-      },feed,true,recipe)
-      if (result.songId) {
-        try { store.providerId(requestId,result.songId) } catch { console.warn('Provider ID storage unavailable') }
-      }
+      },feed,true,recipe,songId=>{
+        try { store.providerId(requestId,songId) } catch { console.warn('Provider ID storage unavailable') }
+      })
       const {cost,lyrics} = result
       const song = {id:requestId, title, ...(recipe && {reusable:true}), ...(!recipe?.instrumental && choices?.voice!=='instrumental' && lyrics && {lyrics}), createdAt:new Date().toISOString(),
         ...(choices && {choices,submittedPrompt:description}),...(reuse && recipe.choices && {choices:recipe.choices}),
@@ -164,6 +163,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       try {
         await store.record(song,result.audio,photo && Buffer.from(photo.split(',')[1],'base64'))
       } catch {
+        console.warn('Recording failed',{stage:'storage'})
         failures.set(requestId,[507,{...failureFlags(),error:'Could not save the recording. Check storage and credits before retrying.'}])
         return
       }
@@ -175,9 +175,14 @@ export function station(env = process.env, request = fetch, shutdown) {
       }
     } catch (error) {
       if (submittedAt===undefined && !live()) return interrupted()
-      const details = error instanceof ProviderError
+      const sent=submittedAt!==undefined
+      const reason=!sent ? 'before_dispatch' : error instanceof ProviderError ? 'provider'
+        : error?.message==='Incomplete recording' ? 'frames' : 'stream'
+      console.warn('Recording failed',{stage,reason})
+      const details = !sent ? {error:'Could not prepare the request. No music submitted.'}
+        : error instanceof ProviderError
         ? {error:error.message,code:error.code}
-        : {error:'Generation interrupted. Check your credits before trying again.'}
+        : {error:'Recording incomplete. Check credits before retrying.'}
       failures.set(requestId,[502,{...failureFlags(),...details}])
     } finally {
       if (failures.size > 100) failures.delete(failures.keys().next().value)

@@ -1378,3 +1378,20 @@ http('malformed sections stop before spend and interrupted submission keeps its 
   assert.equal((await post('/song',request)).status,409)
   assert.equal(calls,1)
 })
+
+http('interrupted seeded audio keeps a private provider reference without publishing partial bytes or retrying',async t=>{
+  let calls=0
+  const {dir,post,get,list}=await fixture(t,async()=>{
+    calls++
+    return new Response(mp3(30).subarray(0,-1),{headers:{'content-type':'audio/mpeg','song-id':'safe-private-reference'}})
+  })
+  const input=song({seconds:30})
+  const result=await post('/song',input)
+  assert.equal(result.status,502)
+  assert.match((await result.json()).error,/incomplete.*credits/)
+  assert.equal(readFileSync(join(dir,input.requestId,'provider-id'),'utf8'),'safe-private-reference')
+  assert.equal((await get('/songs/'+input.requestId+'/audio',false)).status,404)
+  assert.equal((await list()).length,0)
+  assert.equal((await post('/song',input)).status,409)
+  assert.equal(calls,1)
+})

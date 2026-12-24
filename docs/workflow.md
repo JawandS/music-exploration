@@ -185,3 +185,9 @@ Open Library, choose a supported song's menu and expand Reuse arrangement. Playi
 For ordinary songs, compile the existing refinement into Music 2.5 chunks. The [provider schema](https://api.elevenlabs.io/openapi.json) pairs a numeric seed with composition_plan and excludes prompt. Keep direct briefs and Sound match on their existing paths. Validate and persist the exact payload in private recipe.json before dispatch. Verify SDK serialization against it. An interrupted reservation never authorizes another submission. Never print recipe files. The separate provider-id file holds the optional song-id header.
 
 A reuse request supplies a new requestId and reuse with id, fresh and tweak. Only a nonempty sound change invokes a single style edit. Exact and seed-only variations skip creative requests and use local sleeves. Check with `python3 scripts/dev.py verify reuse lyrics`. Fixtures prove serialization, persistence and browser behavior. Provider reproducibility requires separately authorized evidence.
+
+### Interrupted generation
+
+Check the recording failure stage before attributing a charge. Only a failure before dispatch establishes that nothing was submitted. The private provider ID is saved at headers when available. A stream or frame failure after dispatch can still be billed. Never submit again to investigate. Terminal SSE metadata cannot replace frame validation. A complete final event and bounded encoder padding are accepted, but shortened or malformed recordings must stay out of the library.
+
+Run `python3 scripts/dev.py verify recovery journey` for interrupted Create, explicit retry, background completion, deliberate pause, removal, reload and blocked playback. The initiating tab can try playing once when idle. A restored job waits for Play. Simulated visibility tests verify app intent only.

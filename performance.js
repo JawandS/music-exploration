@@ -36,19 +36,27 @@ async function* events(stream,limit) {
       else if(line.startsWith('data:')) data.push(line.slice(5).trimStart())
     }
   }
-  if(buffer || data.length) throw Error('Incomplete event')
+  // A final SSE line need not be followed by a second newline. Optional
+  // metadata cannot invalidate audio. Never discard an unfinished audio event.
+  if(buffer.startsWith('data:')) data.push(buffer.slice(5).trim())
+  else if(buffer.startsWith('event:')) name=buffer.slice(6).trim()
+  else if(buffer.trim() && !buffer.startsWith(':')) throw Error('Incomplete event')
+  if(data.length || name) {
+    if(['song_metadata','waveform_visual'].includes(name)) return
+    yield {name,text:data.join('\n'),final:true}
+  }
 }
 
 export async function readPerformance(stream,limit,seconds,push) {
   let words=[]
-  for await(const {name,text} of events(stream,limit*2+1000000)) {
+  for await(const {name,text,final} of events(stream,limit*2+1000000)) {
     if(name==='error') throw Error('Music stream failed')
-    if(text==='[DONE]') break
+    if(text==='[DONE]' || name==='complete') break
     if(name && name!=='message' && name!=='audio_chunk') continue
     let event
     try { event=JSON.parse(text) }
     catch {
-      if(name==='audio_chunk') throw Error('Invalid audio event')
+      if(final || name==='audio_chunk') throw Error('Invalid audio event')
       continue
     }
     const type=name==='audio_chunk' ? name : event?.type ?? event?.event
