@@ -1,3 +1,4 @@
+import {isReview,reviewAnswer} from './plan-fixture.mjs'
 import {structuredFixture} from './plan-fixture.mjs'
 // A real loopback station with a slow MP3, successful refinement and late JPEG.
 import assert from 'node:assert/strict'
@@ -22,7 +23,8 @@ async function run(width,colorScheme,mode) {
   const password=randomUUID(), art=Promise.withResolvers()
   const state=Promise.withResolvers()
   let dropped=false,controller,composed=0,illustrated=0,failed=false,images=0
-  const mock=async url=>{
+  const mock=async (url,opts)=>{
+    if (isReview(url,opts)) return reviewAnswer()
     if (url.endsWith('subscription')) return Response.json({character_limit:1000,character_count:20})
     if (url.endsWith('/responses')) {
       if (mode==='playing') await new Promise(r=>setTimeout(r,5500))

@@ -1,3 +1,4 @@
+import {isReview,reviewAnswer} from '../scripts/plan-fixture.mjs'
 import {fixtureText} from '../scripts/plan-fixture.mjs'
 import {fixtureBrief} from '../scripts/plan-fixture.mjs'
 import {mp3} from '../scripts/recording.mjs'
@@ -36,7 +37,7 @@ async function terminal(response,reason,status=422) {
   return failure
 }
 
-async function fixture(t,mock,options={}) {
+async function fixture(t,mock,options={},reviewer=()=>reviewAnswer()) {
   const dir = mkdtempSync(join(tmpdir(),'library-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
   const env = {RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'fixture',RADIO_DATA_DIR:dir,...options}
@@ -44,6 +45,7 @@ async function fixture(t,mock,options={}) {
   async function restart() {
     if (server) await new Promise(resolve=>server.close(resolve))
     server = station(env,async(url,options)=>{
+      if (isReview(url,options)) return reviewer(JSON.parse(JSON.parse(options.body).input))
       const response=await mock(url,options)
       return typeof response==='function' ? response(fixtureBrief(JSON.parse(options.body)).music_length_ms/1000) : response
     })
@@ -535,12 +537,13 @@ http('conflicts and unavailable enhancement fail closed on review and submission
     const body=JSON.parse(opts.body)
     const input=JSON.parse(body.input)
     requests.push(input)
+    if (input.revision) return answer(JSON.stringify(input.revision.previous))
     if (input.prompt==='Velvet strings') return answer(JSON.stringify({...titles(),
       brief:'Fast tempo and light bass lead an airy waltz.',seconds:154,hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''}))
     return new Response('provider sentinel',{status:503})
-  },{OPENAI_API_KEY:'mock'})
+  },{OPENAI_API_KEY:'mock'},()=>reviewAnswer([{section:0,target:'styles',reason:'contradiction',detail:'Respect the explicit sound request'}]))
   const choices={bass:'heavy',pace:'slow',energy:'intense',style:'x'.repeat(50),mood:'y'.repeat(50)}
-  for(const [prompt,reason] of [['Velvet strings','choices'],['A'.repeat(500),'provider']]) {
+  for(const [prompt,reason] of [['Velvet strings','review-rejected'],['A'.repeat(500),'provider']]) {
     for (const path of ['/refine','/song']) {
       const job=song({seconds:'dynamic',prompt,choices,refine:false})
       const before=requests.length
@@ -919,15 +922,19 @@ http('Dynamic preserves negated choices, filters optional titles and logs a boun
   const warnings=t.mock.method(console,'warn',()=>{})
   const {post,get,list,restart}=await fixture(t,async(url,opts)=>{
     if (url.endsWith('subscription')) return Response.json({character_limit:2000,character_count:0})
+    if (url.endsWith('/responses')) {
+      const {revision}=JSON.parse(JSON.parse(opts.body).input)
+      if (revision) return answer(JSON.stringify(revision.previous))
+    }
     if (url.endsWith('/responses')) return answer(JSON.stringify({
       brief:music.length ? brief+' Add a fast tempo.' : brief,seconds:164,
       references:[],hasNamedReferences:false,lyrics:'',lyricMode:'none',
-      title:'Low Beams',alternateTitle:'Fictional Orchard Orchestra'
+      title:music.length?'Across the Pass':'Low Beams',alternateTitle:'Fictional Orchard Orchestra'
     }))
     if (url.endsWith('/generations')) {images++;return cover()}
     music.push(fixtureBrief(JSON.parse(opts.body)))
     return audio(41)
-  },{OPENAI_API_KEY:'fixture',MUSIC_PREFERENCES:profile})
+  },{OPENAI_API_KEY:'fixture',MUSIC_PREFERENCES:profile},({request})=>music.length ? reviewAnswer([{section:0,target:'styles',reason:'contradiction',detail:'Respect the explicit sound request'}]) : reviewAnswer())
   const response=await post('/song',song({choices,prompt,seconds:'dynamic'}))
   assert.equal(response.headers.get('server-timing'),null)
   const result=await response.json()
@@ -935,17 +942,17 @@ http('Dynamic preserves negated choices, filters optional titles and logs a boun
   assert.equal(result.title,'Low Beams')
   assert(!JSON.stringify(result).includes(profile))
   const job=song({choices,prompt,seconds:'dynamic'})
-  await terminal(await post('/song',job),'choices')
+  await terminal(await post('/song',job),'review-rejected')
   assert.deepEqual(music,[{with_timestamps:true,model_id:'music_v2_5',music_length_ms:164000,prompt:withDirection(choices,brief)}])
   assert.equal(images,1)
   const failures=warnings.mock.calls.filter(call=>call.arguments[0]==='Refinement failed')
-  assert.equal(failures.length,2)
+  assert.equal(failures.length,1)
   for (const {arguments:[,fields]} of failures) {
-    assert.deepEqual(fields,{reason:'choices',stage:'refinement',elapsedMs:fields.elapsedMs})
+    assert.deepEqual(fields,{reason:'review-rejected',stage:'review',elapsedMs:fields.elapsedMs})
     assert(fields.elapsedMs>=0 && fields.elapsedMs<=120000)
   }
   await restart()
-  await terminal(await get('/jobs/'+job.requestId),'choices')
+  await terminal(await get('/jobs/'+job.requestId),'review-rejected')
   assert.deepEqual((await list()).map(s=>s.id),[result.id])
 })
 
@@ -1062,14 +1069,14 @@ http('vocal placement preserves full lyrics while true instrumental requests exc
     }
     tracks.push(body)
     return audio(11)
-  },{OPENAI_API_KEY:'mock'})
+  },{OPENAI_API_KEY:'mock'},({request})=>['Instrumental only','No vocals'].includes(request) ? reviewAnswer([{section:0,target:'styles',reason:'contradiction',detail:'Respect the explicit sound request'}]) : reviewAnswer())
   for (const choices of [undefined,{voice:'chopped'}]) {
     for (const prompt of ['Keep the sung verses nestled inside an instrumental mix','Process the vocals over instrumental backing',
       'After an instrumental intro, sing with a wordless choir. Lyrics:\n'+lyrics,'Instrumental only','No vocals']) {
       const response=await post('/song',song({choices,prompt,seconds:120}))
       if (['Instrumental only','No vocals'].includes(prompt)) {
         if (choices) assert.equal(response.status,400)
-        else await terminal(response,'voice')
+        else await terminal(response,'review-rejected')
         continue
       }
       assert.equal((await response.json()).refineFailed,false,prompt)
@@ -1523,4 +1530,35 @@ http('owner profile preview, read and apply enforce privacy, revisions and persi
   assert.deepEqual(await (await post('/taste',body)).json(),saved)
   assert.equal((await post('/taste',{...body,event:randomUUID()})).status,409)
   assert.equal((await (await get('/taste')).json()).revision,1)
+})
+
+http('targeted plan repair identifies the section without copying rejected content or dispatching twice',async t=>{
+  const {prompt,sections}=await import('../scripts/producer-fixture.mjs')
+  const warnings=t.mock.method(console,'warn',()=>{})
+  const instructions=[]
+  let dispatches=0
+  const {post}=await fixture(t,async(url,options)=>{
+    if (url.endsWith('/subscription')) return Response.json({character_limit:5000,character_count:0})
+    if (url.endsWith('/generations')) return cover()
+    if (url.endsWith('/responses')) {
+      instructions.push(JSON.parse(options.body).instructions)
+      const parts=structuredClone(sections)
+      if (instructions.length===1) Object.assign(parts[1],{bars:9,name:'Verse',positive:['English female rap','private sentinel']})
+      return answer(JSON.stringify({...titles(),seconds:108,brief:'Piano opens against a close rainfall texture.',
+        references:[],hasNamedReferences:false,positive:[],negative:[],lyricMode:'original',sections:parts}))
+    }
+    dispatches++
+    return audio(41)
+  },{OPENAI_API_KEY:'mock'})
+  const invalid=await post('/song',song({prompt:prompt.replace('17–24','16–24'),seconds:'dynamic'}))
+  await terminal(invalid,'input')
+  assert.equal(instructions.length,0)
+  const job=await post('/song',song({prompt,seconds:'dynamic'}))
+  assert.equal(job.status,200)
+  assert.equal(dispatches,1)
+  assert.equal(instructions.length,2)
+  assert.match(instructions[1],/bar-count in section 2/)
+  const logs=warnings.mock.calls.map(c=>c.arguments)
+  assert.doesNotMatch(JSON.stringify([logs,instructions]),/private sentinel|rainfall texture/)
+  assert(logs.some(([,d])=>d?.phase==='compile' && d.rule==='bar-count' && d.section===2))
 })

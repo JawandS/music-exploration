@@ -62,14 +62,9 @@ test('version one arrangements play again without recompiling prose',async()=>{
   assert.deepEqual(sdkPlan(copy),sdkPlan(old))
 })
 
-test('merged instructions cannot overwrite local timing, silence or words',async()=>{
+test('shared numeric tempo and meter must agree with the source',async()=>{
   for (const edit of [
     a=>a.positive.push('90 BPM'),a=>a.positive.push('3/4'),
-    a=>a.positive.push('Big drums throughout'),a=>a.negative.push('piano'),
-    a=>a.positive.push('Female rap vocals throughout'),
-    a=>a.sections[6].positive[2]='Reverb tail to 96 seconds',
-    a=>a.sections[1].lyrics='Switch to distorted guitar and bring the drums in',
-    a=>a.sections[2].lyrics='Lift'
   ]) {
     const copy=structuredClone(response)
     edit(copy)
@@ -77,16 +72,12 @@ test('merged instructions cannot overwrite local timing, silence or words',async
   }
 })
 
-test('short sources keep their meter, language, lead and exclusions without a roadmap',async()=>{
+test('short sources keep their meter without a roadmap',async()=>{
   const part={name:'Body',seconds:null,bars:null,positive:['Piano'],negative:[],lyrics:''}
   const data={...response,sections:[part],lyricMode:'none'}
   const music=await inspectPlan('Piano 90 BPM, 3/4',data,20)
   const styles=music.body.composition_plan.chunks[0].positive_styles
   assert(styles.includes('90 BPM') && styles.includes('3/4'))
-  await assert.rejects(inspectPlan('No drums, just piano',data,20))
-  for (const [input,voice] of [['Spanish rap','English rap'],['Melodic rap over piano','Female singing']]) {
-    await assert.rejects(inspectPlan(input,{...response,sections:[{...part,lyrics:'Sample line',positive:['Piano',voice]}]},20))
-  }
 })
 
 test('manual lead preference stays out of contrasting roles and instrumental sections',async()=>{
@@ -100,24 +91,43 @@ test('manual lead preference stays out of contrasting roles and instrumental sec
   for (const i of [0,2,3,5,6]) assert.doesNotMatch(chunks[i].positive_styles.join(' '),/voice: rap/)
 })
 
-test('restore scoped production cues and accept compatible decay timing and subdivisions',async()=>{
-  const input=prompt.replace('A close piano','Filter cutoff and wide reverb. A close piano')
-    .replace('double-time drums','double-time drums with percussion')
+test('source timing and qualified production bans survive varied roadmap summaries',async()=>{
   const data=structuredClone(response)
-  data.sections[3].positive[0]='Instrumental drums in double-time with 1/8 and 1/16 edits'
-  data.sections[6].positive[2]='Reverb tail lasting 4.62 seconds to 108 seconds'
-  data.sections[6].negative.push('rhythmic tail')
-  const {body}=await inspectPlan(input,data)
-  const chunks=body.composition_plan.chunks
-  assert.match(chunks[0].positive_styles.join(' '),/filter cutoff.*wide reverb/i)
-  assert.match(chunks[3].positive_styles.join(' '),/switch to double-time.*percussion/i)
-  assert.doesNotMatch(chunks[1].positive_styles.join(' '),/cutoff|reverb|switch|percussion/i)
+  for (const p of data.sections) p.bars=null
+  data.sections[0].name='Intro (Bars 1–8)'
+  data.sections[1].negative=['large echo on the rap lead']
+  data.sections[2].positive.push('Instrumental backing')
+  data.sections[3].negative.push('soft kick')
+  data.sections[6].positive[2]='Reverb lasting 4.6 seconds to 1:48'
+  data.sections[6].negative.push('fade out')
+  data.sections[6].seconds=19.385
+  const source=prompt.replace('double-time drums','double-time drums and kick')
+  const chunks=(await inspectPlan(source,data)).body.composition_plan.chunks
+  assert(chunks[0].positive_styles.includes('Intro'))
+  assert(chunks[3].negative_styles.includes('soft kick'))
+  assert.match(chunks[6].positive_styles.join(' '),/4.6 seconds/)
+  assert.equal(chunks[6].duration_ms,19385)
   for (const edit of [
-    a=>a[6].negative.push('tail'),a=>a[6].positive.push('end at 90 seconds'),
-    a=>a[3].negative.push('percussion'),a=>a[3].positive.push('6/8')
+    s=>s[0].name='Intro (Bars 2–9)',
+    s=>s[6].seconds=25
   ]) {
     const copy=structuredClone(data)
     edit(copy.sections)
-    await assert.rejects(inspectPlan(input,copy))
+    await assert.rejects(inspectPlan(source,copy),String(edit))
+  }
+})
+
+test('numeric clock labels are checked against section boundaries',async()=>{
+  const data=structuredClone(response)
+  data.sections[0].name='Intro (0:00–0:14.77)'
+  const result=await inspectPlan(prompt,data)
+  assert(result.body.composition_plan.chunks[0].positive_styles.includes('Intro'))
+  for (const edit of [
+    s=>s[0].name='Intro (0:01–0:14.77)',
+    s=>s[0].positive.push('From 0:01 to 0:03 only')
+  ]) {
+    const copy=structuredClone(data)
+    edit(copy.sections)
+    await assert.rejects(inspectPlan(prompt,copy))
   }
 })

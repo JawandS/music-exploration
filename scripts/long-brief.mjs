@@ -1,3 +1,4 @@
+import {isReview,reviewAnswer} from './plan-fixture.mjs'
 // Long briefs in an isolated loopback station. Never contacts a provider.
 import {prompt,sections} from './producer-fixture.mjs'
 import {mp3} from './recording.mjs'
@@ -18,6 +19,7 @@ async function run(width,colorScheme) {
   const password=randomUUID(),posts=[],errors=[]
   const inputs=[],music=[]
   const server=station({RADIO_DATA_DIR:dir,RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'mock',OPENAI_API_KEY:'mock'},async (url,opts)=>{
+    if (isReview(url,opts)) return reviewAnswer()
     if (url.endsWith('/subscription')) return Response.json({character_limit:5000,character_count:0})
     if (url.endsWith('/generations')) return new Response(null,{status:503})
     const body=JSON.parse(opts.body)
