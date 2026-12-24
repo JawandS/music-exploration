@@ -1060,7 +1060,7 @@ http('new links survive restart and revocation wins over delayed art and retries
   assert.equal((await get('/s/'+shared.id,false)).status,200)
 })
 
-http('direct briefs reach music unchanged, keep a neutral public title and use only the image provider for art',async t=>{
+http('direct briefs reach music unchanged, keep a separate public title and use only the image provider for art',async t=>{
   const tracks=[],images=[],unexpected=[]
   const {post,get,list,restart}=await fixture(t,async(url,options)=>{
     if(url.endsWith('/generations')) {images.push(JSON.parse(options.body));return cover()}
@@ -1071,7 +1071,7 @@ http('direct briefs reach music unchanged, keep a neutral public title and use o
   assert.equal((await (await get('/session')).json()).directBrief,true)
   assert.equal((await (await get('/session',false)).json()).directBrief,undefined)
   const text='Title: "Private specimen"\r\n\r\n'+('Clipped keys,  muted drums.\n'.repeat(22))+'Lyrics:\nCafé au lait\n   Second line.'
-  const job=song({enhance:false,prompt:' \n'+text+'\t ',slot:'afternoon',seconds:600})
+  const job=song({enhance:false,title:'  Tide & Glass  ',prompt:' \n'+text+'\t ',slot:'afternoon',seconds:600})
   const id=job.requestId
   assert.equal((await post('/song',job,false)).status,401)
   const saved=await (await post('/song',job)).json()
@@ -1082,7 +1082,7 @@ http('direct briefs reach music unchanged, keep a neutral public title and use o
   assert.equal(saved.durationFallback,false)
   assert.equal(saved.enhance,false)
   assert.equal(saved.cost,41)
-  assert.match(saved.title,/^Recording \d+$/)
+  assert.equal(saved.title,'Tide & Glass')
   assert.equal(tracks.length,1)
   assert.deepEqual(Buffer.from(tracks[0].prompt),Buffer.from(text))
   assert.equal(tracks[0].music_length_ms,600000)
@@ -1091,10 +1091,12 @@ http('direct briefs reach music unchanged, keep a neutral public title and use o
   assert.doesNotMatch(images[0].prompt,/Second line|preference sentinel/)
   const page=await get('/s/'+id,false)
   assert.equal(page.status,200)
+  assert.match(await page.clone().text(),/<h1>Tide &amp; Glass<\/h1>/)
   assert.doesNotMatch(await page.text(),/Private specimen|Clipped keys|Second line|preference sentinel/i)
   for(let i=0;i<30 && !(await list())[0].cover;i++) await new Promise(r=>setTimeout(r,10))
   await restart()
   assert.equal((await list())[0].cover,true)
+  assert.equal((await list())[0].title,'Tide & Glass')
   assert.equal((await (await get('/jobs/'+id)).json()).prompt,text)
   assert.equal((await post('/song',job)).status,409)
   assert.equal(tracks.length,1)
@@ -1113,7 +1115,7 @@ http('direct validation rejects conflicts before provider work or reservation, n
     calls.push(JSON.parse(options.body).prompt)
     return audio(2)
   },{OPENAI_API_KEY:'mock'})
-  const job=song({enhance:false})
+  const job=song({enhance:false,title:'Half Moon'})
   for(const enhance of [null,0,'false',{},[]]) for(const path of ['/song','/refine']) {
     assert.equal((await post(path,{...job,enhance})).status,400)
   }
@@ -1143,7 +1145,7 @@ http('direct streaming without OpenAI recovers by ID after losing the submit res
     if (tracks.length===1) return new Response(mp3(15),{headers:{'content-type':'audio/mpeg','character-cost':'21'}})
     return Response.json({detail:{code:'bad_prompt',message:'private response'}},{status:400})
   })
-  const job=song({enhance:false,prompt:'Z'.repeat(4100),seconds:15,public:false,progressive:true})
+  const job=song({enhance:false,title:'Signal Lost',prompt:'Z'.repeat(4100),seconds:15,public:false,progressive:true})
   const id=job.requestId
   await (await post('/song',job)).body.cancel()
   let response
@@ -1155,13 +1157,14 @@ http('direct streaming without OpenAI recovers by ID after losing the submit res
   assert.equal(response.status,200)
   const saved=await response.json()
   assert.equal(saved.refineFailed,false)
+  assert.equal(saved.title,'Signal Lost')
   assert.equal(saved.cost,21)
   assert.equal(saved.public,false)
   assert.equal(tracks[0].prompt,job.prompt)
   assert.equal((await get('/songs/'+id+'/audio',false)).status,404)
   assert.equal((await get('/songs/'+id+'/audio',true,{range:'bytes=0-19'})).status,206)
   assert.equal((await post('/song',job)).status,409)
-  const failed=song({enhance:false,seconds:3})
+  const failed=song({enhance:false,title:'Second Wave',seconds:3})
   const result=await post('/song',failed)
   assert.equal(result.status,502)
   const data=await result.json()
@@ -1170,4 +1173,67 @@ http('direct streaming without OpenAI recovers by ID after losing the submit res
   assert.doesNotMatch(JSON.stringify(data),/private response/)
   assert.equal((await post('/song',failed)).status,409)
   assert.equal(tracks.length,2)
+})
+
+http('explicit title validation and preview binding protect pending and saved titles before spending',async t=>{
+  let drafts=0,tracks=0
+  const started=Promise.withResolvers(),resume=Promise.withResolvers()
+  const {post,get,list}=await fixture(t,async url=>{
+    if(url.endsWith('/responses')){
+      drafts++
+      started.resolve()
+      await resume.promise
+      return answer(JSON.stringify({brief:'Gentle piano and bells.',hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''}))
+    }
+    if(url.endsWith('/generations')) return cover()
+    tracks++
+    return audio(3)
+  },{OPENAI_API_KEY:'mock'})
+  assert.equal((await (await get('/session')).json()).explicitTitle,true)
+  assert.equal((await (await get('/session',false)).json()).explicitTitle,undefined)
+  assert.equal((await post('/song',song({enhance:false}))).status,400)
+  for(const title of [null,[],42,' ','<>','A\nB','\u202eDanger','Recording ７','recording-98','www.example.com','n'.repeat(73)]) {
+    for(const path of ['/song','/refine']) assert.equal((await post(path,song({title}))).status,400)
+  }
+  assert.deepEqual([drafts,tracks],[0,0])
+  const input=song({title:'  Painted   Rain ',public:false})
+  const other=song({title:'painted-rain',enhance:false})
+  const pending=post('/refine',input)
+  await started.promise
+  try { assert.equal((await post('/song',other)).status,409) }
+  finally { resume.resolve() }
+  const plan=await (await pending).json()
+  assert.equal(plan.title,'Painted   Rain')
+  assert.equal((await post('/song',other)).status,409)
+  for(const title of [undefined,'Painted Rain','Replacement']) {
+    assert.equal((await post('/song',{...input,preview:plan.token,title})).status,409)
+  }
+  assert.deepEqual([drafts,tracks],[1,0])
+  const saved=await (await post('/song',{...input,preview:plan.token,title:plan.title})).json()
+  assert.equal(saved.title,plan.title)
+  assert.equal((await list())[0].title,plan.title)
+  assert.equal((await get('/s/'+saved.id,false)).status,404)
+  for (const path of ['/song','/refine']) {
+    const conflict=await post(path,song({title:other.title}))
+    assert.equal(conflict.status,409)
+    assert.match((await conflict.json()).error,/Title already/)
+  }
+  assert.deepEqual([drafts,tracks],[1,1])
+  const title='A'.repeat(72)
+  assert.equal((await (await post('/song',song({title}))).json()).title,title)
+  assert.deepEqual([drafts,tracks],[2,2])
+})
+
+http('unreadable title history stops review and submission without a provider call',async t=>{
+  let calls=0
+  const {dir,post}=await fixture(t,async()=>{calls++;throw Error()},{OPENAI_API_KEY:'mock'})
+  const path=join(dir,randomUUID())
+  mkdirSync(path)
+  writeFileSync(join(path,'song.json'),'{broken fixture')
+  for(const route of ['/refine','/song']) {
+    const response=await post(route,song({title:'Winter Window'}))
+    assert.equal(response.status,507)
+    assert.deepEqual(await response.json(),{failed:true,error:'Library storage unavailable. Nothing submitted.'})
+  }
+  assert.equal(calls,0)
 })

@@ -6,7 +6,7 @@ import { dictation } from './dictation.js'
 import { cleanPhoto } from './photo.js'
 import { direction, lyricBlock, readChoices, withDirection } from './public/choices.js'
 import { accounting } from './billing.js'
-import { library, sharedPage, titleFor, validId } from './library.js'
+import { library, sharedPage, titleFor, titleTaken, validTitle, validId } from './library.js'
 import { audioLimit, compose, ProviderError, balance } from './music.js'
 import { creative, refinementReason } from './creative.js'
 import { createServer } from 'node:http'
@@ -54,7 +54,7 @@ export function station(env = process.env, request = fetch, shutdown) {
   const ai = env.OPENAI_API_KEY?.trim() ? creative(env.OPENAI_API_KEY,request,env.MUSIC_PREFERENCES) : null
   const failures = new Map()
   let recordings=[], microphone
-  let activeJob, measured, feed, progress, preview, suggestions = [], suggesting = false, processingPhoto = false
+  let activeJob, measured, feed, progress, preview, reviewingTitle, suggestions = [], suggesting = false, processingPhoto = false
 
   function jobResult(requestId) {
     if (!validId(requestId)) return [400,{error:'Invalid request ID.'}]
@@ -68,16 +68,17 @@ export function station(env = process.env, request = fetch, shutdown) {
     return {failed:true,refineFailed:progress.refineFailed,...(progress.refinement && {refinement:progress.refinement}),...(progress.durationFallback && {durationFallback:true})}
   }
 
-  function availableTitle(prompt,plan) {
+  function claimedTitles(excludePreview=false) {
     // Recheck after refinement. A pending review and an in-flight recording
     // may have claimed a title while the provider was deciding.
     const taken=store.list()
-    if (preview?.expires>Date.now()) taken.unshift(preview.plan)
+    if (reviewingTitle) taken.unshift({title:reviewingTitle})
+    if (!excludePreview && preview?.expires>Date.now()) taken.unshift(preview.plan)
     if (activeJob && progress.title) taken.unshift(progress)
-    return titleFor(prompt,plan,taken)
+    return taken
   }
 
-  async function prepare(prompt,mode,choices,photo,slot) {
+  async function prepare(prompt,mode,choices,photo,slot,requestedTitle) {
     const start=Date.now()
     let stage='history'
     try {
@@ -86,7 +87,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       stage='refinement'
       const plan=await ai.refine(prompt,mode,recent,choices,photo,musicalDefaults(songs,slot,++drafts))
       stage='title'
-      const title=availableTitle([prompt,direction(choices)].filter(Boolean).join(' '),plan)
+      const title=requestedTitle || titleFor([prompt,direction(choices)].filter(Boolean).join(' '),plan,claimedTitles())
       return {brief:plan.brief,title,seconds:plan.seconds,durationFallback:plan.durationFallback}
     } catch (error) {
       const reason=refinementReason(error)
@@ -96,7 +97,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
   }
 
-  async function generate({requestId,seconds:mode,slot,public:visibility,enhance},prompt,choices,sessionId,plan,photo) {
+  async function generate({requestId,seconds:mode,slot,public:visibility,enhance,requestedTitle},prompt,choices,sessionId,plan,photo) {
     const live = () => !shutdown?.aborted && !revoked.has(sessionId)
     // Only the provider boundary can establish that music was never sent.
     let stage='permission', submittedAt, refinement
@@ -110,7 +111,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       if (enhance && ai && !plan) import('@elevenlabs/elevenlabs-js').catch(()=>{})
       stage='refinement'
       if (enhance && !plan && ai) {
-        try { plan = await prepare(prompt,mode,choices,photo,slot) }
+        try { plan = await prepare(prompt,mode,choices,photo,slot,requestedTitle) }
         catch (error) {
           const reason=refinementReason(error)
           refinement=['timeout','transport','provider','internal'].includes(reason) ? 'unavailable' : 'rejected'
@@ -124,7 +125,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       if (!live()) return interrupted()
       if (clock) clock.refined=Date.now()
       const seconds=plan?.seconds ?? (mode==='dynamic' ? 180 : mode)
-      const title=plan?.title || availableTitle(prompt,null)
+      const title=requestedTitle || plan?.title || titleFor(prompt,null,claimedTitles())
       const refinedPrompt=plan?.brief ?? null
       const refineFailed=enhance && !plan
       progress={requestId,title,seconds,refineFailed,...(refinement && {refinement}),durationFallback:plan ? plan.durationFallback : mode==='dynamic'}
@@ -231,7 +232,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       const path = req.url.split('?')[0]
       if (path === '/session') {
         const id = session()
-        return send(200, { session:id, configured, openai:Boolean(id && ai), ...(id && {directBrief:true}) })
+        return send(200, { session:id, configured, openai:Boolean(id && ai), ...(id && {directBrief:true,explicitTitle:true}) })
       }
       if (path === '/health') {
         const health = {revision:env.RAILWAY_GIT_COMMIT_SHA || 'local',configured}
@@ -430,6 +431,10 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
     if (req.url !== '/refine' && !validId(requestId)) return fail(400,'Invalid request ID.')
     if (seconds!=='dynamic' && (!Number.isInteger(seconds) || seconds < 3 || seconds > 600)) return fail(400,'Choose 3–600 seconds.')
+    const requestedTitle=typeof body.title==='string' ? body.title.trim() : undefined
+    if ((!enhance || body.title!==undefined) && !validTitle(requestedTitle)) {
+      return fail(400,'Choose a safe, distinctive title of 1–72 characters. Recording numbers are reserved.')
+    }
     let photo,photoId
     if (body.photo!==undefined) {
       if (!ai) return send(422,{failed:true,error:photoError})
@@ -443,33 +448,49 @@ export function station(env = process.env, request = fetch, shutdown) {
       finally { processingPhoto=false }
       if (!session() || res.destroyed) return fail(401,'Station locked.')
     }
+    // Check after asynchronous photo processing, immediately before taking a
+    // claim. Only a matching preview may consume its own title.
+    function checkTitle(excludePreview=false) {
+      if (!requestedTitle) return true
+      try {
+        if (!titleTaken(requestedTitle,claimedTitles(excludePreview))) return true
+      } catch {
+        send(507,{failed:true,error:'Library storage unavailable. Nothing submitted.'})
+        return false
+      }
+      fail(409,'Title already in use. Choose another title.')
+      return false
+    }
     // Optional owner review. Bind the approved brief to the exact input and unlock.
     if (req.url === '/refine') {
+      if (!checkTitle()) return
       if (!ai) return fail(503,refinementError)
       suggestions = suggestions.filter(time => time > now - 3600000)
       if (suggesting || suggestions.length >= 12) return fail(429,'Creative limit reached. Try later.')
       suggesting = true
       suggestions.push(now)
       try {
-        const plan = await prepare(prompt,seconds,choices,photo,body.slot)
+        reviewingTitle=requestedTitle
+        const plan = await prepare(prompt,seconds,choices,photo,slot,requestedTitle)
         if (revoked.has(id)) return fail(401,'Station locked.')
         const token = randomBytes(16).toString('hex')
-        preview = {token,plan,prompt,seconds,choices,photoId,public:visibility,session:id,expires:Date.now()+300000}
+        preview = {token,plan,requestedTitle,prompt,seconds,choices,photoId,public:visibility,session:id,expires:Date.now()+300000}
         return send(200,{...plan,token})
       } catch { return fail(422,photo ? photoError : refinementError) }
-      finally { suggesting = false }
+      finally { reviewingTitle=undefined; suggesting = false }
     }
     if (quiz.busy) return send(409,{reason:'busy',error:'Sound match is composing. Try again later.'})
     if (activeJob) return activeJob === requestId ? send(202,progress) : send(409,{reason:'busy',error:'Station is composing. Try again later.'})
     let approved = null
     if (body.preview !== undefined) {
       if (!preview || preview.token !== body.preview || preview.session !== id || preview.expires <= now ||
-          preview.public!==visibility || preview.photoId!==photoId || preview.prompt !== prompt || preview.seconds !== seconds || JSON.stringify(preview.choices)!==JSON.stringify(choices) ||
+          preview.requestedTitle!==requestedTitle || preview.public!==visibility || preview.photoId!==photoId || preview.prompt !== prompt || preview.seconds !== seconds || JSON.stringify(preview.choices)!==JSON.stringify(choices) ||
           (body.resolvedSeconds!==undefined && preview.plan.seconds!==body.resolvedSeconds)) {
         return fail(409,'Check the library and review the request again before submitting.')
       }
       approved = preview.plan
     }
+    if (!checkTitle(Boolean(approved))) return
     jobs = jobs.filter(time => time > now - 3600000)
     if (jobs.length >= 12) return fail(429, 'Station limit reached. Try again in an hour.')
     try {
@@ -481,13 +502,13 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
     if (approved) preview = null
     jobs.push(now)
-    progress={requestId,refineFailed:false,seconds}
+    progress={requestId,title:requestedTitle,refineFailed:false,seconds}
     activeJob = requestId
     const clock=req.headers['x-measure-music']==='1' ? {start:Date.now()} : null
     measured=clock ? {requestId,owner:id,clock} : null
     if (body.progressive===true) feed=progressive(id,clock)
     let timer
-    await Promise.race([...(feed ? [feed.ready] : []),generate({requestId,seconds,slot,public:visibility,enhance},prompt,choices,id,approved,photo),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
+    await Promise.race([...(feed ? [feed.ready] : []),generate({requestId,seconds,slot,public:visibility,enhance,requestedTitle},prompt,choices,id,approved,photo),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
     clearTimeout(timer)
     timing(res,clock)
     try { return send(...jobResult(requestId)) }

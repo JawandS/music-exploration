@@ -1,5 +1,7 @@
 // Private owner API client. Only the explicit generate command can submit music.
-import {readFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {resolve} from 'node:path'
+import {existsSync,readFileSync} from 'node:fs'
 import {setTimeout as delay} from 'node:timers/promises'
 import {readChoices} from '../../public/choices.js'
 import {period} from '../../public/taste.js'
@@ -10,7 +12,20 @@ function requireValue(ok,message) {
   if (!ok) throw new Error(message)
 }
 
-export async function ownerAPI(password) {
+export function checkPause() {
+  const common=execFileSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],
+    {cwd:new URL('.',import.meta.url),encoding:'utf8'}).trim()
+  requireValue(!existsSync(resolve(common,'../private/generation-paused')),'Music generation paused')
+}
+
+export function checkedTitle(value) {
+  const title=typeof value==='string'?value.trim():''
+  requireValue(title.length>0 && title.length<=72 && !/[\p{C}\p{Zl}\p{Zp}<>@/]/u.test(title)
+    && !/^(?:recording\s*\d+|untitled)$/i.test(title),'Provide a distinct public-safe song title')
+  return title
+}
+
+export async function ownerAPI(password,beforeSpend=checkPause) {
   requireValue(password?.length>=16,'Missing station credentials')
   const headers={Origin:origin,'Content-Type':'application/json'}
   async function call(path,body) {
@@ -44,7 +59,7 @@ export async function ownerAPI(password) {
   async function check() {
     const {data,status}=await call('/session')
     requireValue(status===200 && data.session===login.data.session,'Session check failed')
-    return {configured:data.configured,refinement:data.openai,directBrief:data.directBrief===true}
+    return {configured:data.configured,refinement:data.openai,directBrief:data.directBrief===true,explicitTitle:data.explicitTitle===true}
   }
   async function generate(job) {
     const {requestId,prompt='',seconds='dynamic',choices,slot=period(),public:visibility,requiredCues=[],enhance=true}=job
@@ -67,9 +82,13 @@ export async function ownerAPI(password) {
       'Invalid cue groups')
     const prior=await status(requestId)
     if (prior.state!=='unknown' || prior.status!==409) return prior
-    const input={prompt:prompt.trim(),seconds,choices:sound,slot,public:visibility}
+    const title=checkedTitle(job.title)
+    const support=await check()
+    requireValue(support.explicitTitle,'Title support unavailable. No music submitted.')
+    const input={title,prompt:prompt.trim(),seconds,choices:sound,slot,public:visibility}
     let brief=input.prompt,submission
     if(enhance){
+      beforeSpend()
       const plan=await call('/refine',input)
       const {token,seconds:resolvedSeconds,durationFallback}=plan.data
       brief=plan.data.brief
@@ -78,13 +97,14 @@ export async function ownerAPI(password) {
         'Refinement failed. No music submitted.')
       submission={...input,requestId,preview:token,resolvedSeconds}
     } else {
-      requireValue((await check()).directBrief,'Direct brief unavailable. No music submitted.')
-      submission={requestId,prompt:brief,seconds,slot,public:visibility,enhance:false}
+      requireValue(support.directBrief,'Direct brief unavailable. No music submitted.')
+      submission={requestId,title,prompt:brief,seconds,slot,public:visibility,enhance:false}
     }
     const direction=' '+normalize(brief.split(/^\s*lyrics\s*:/im,1)[0])+' '
     requiredCues.forEach((group,index)=>requireValue(
       group.some(term=>direction.includes(' '+normalize(term)+' ')),
       'Missing cue group '+(index+1)+'. No music submitted.'))
+    beforeSpend()
     // Server binds preview to this session and exact inputs, and reserves the UUID on disk.
     try {
       return summary(requestId,await call('/song',submission))
@@ -99,6 +119,7 @@ if (import.meta.main) {
   const [command,id]=process.argv.slice(2)
   try {
     requireValue(['check','status','generate'].includes(command),'Use check, status UUID, or generate with JSON on stdin')
+    if(command==='generate') checkPause()
     const input=command==='generate'?JSON.parse(readFileSync(0,'utf8')):null
     const api=await ownerAPI(process.env.RADIO_PASSWORD)
     let result=command==='check'?await api.check():command==='status'?await api.status(id):await api.generate(input)
