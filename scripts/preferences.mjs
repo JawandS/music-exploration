@@ -63,7 +63,7 @@ async function run(width,colorScheme) {
     await tap('#playSleeve')
     const tick=seconds=>page.evaluate(value=>{window.seconds=value;player.dispatchEvent(new Event('timeupdate'))},seconds)
     await playing()
-    await tick(14)
+    await tick(11)
     assert.equal(await page.locator('#question button').count(),0)
     await shot('before')
     const start=await bounds()
@@ -74,14 +74,14 @@ async function run(width,colorScheme) {
     },value)
     if (colorScheme==='dark') await hidden(true)
     else await tap('#createToggle')
-    await tick(15)
+    await tick(12)
     assert.equal(await page.locator('#question button').count(),0)
     const exposed=page.waitForResponse(r=>r.url().endsWith('/taste') && r.request().postDataJSON().action==='question')
     if (colorScheme==='dark') await hidden(false)
     else await tap('#close')
     await exposed
     await page.waitForSelector('#question button')
-    assert.equal(await page.locator('#question span').textContent(),'Bass next time?')
+    assert.equal(await page.locator('#question span').textContent(),'Feel now?')
     await shot('question')
     assert(await page.evaluate(()=>{
       const bottom=document.querySelector('#play').getBoundingClientRect().bottom
@@ -93,7 +93,7 @@ async function run(width,colorScheme) {
       // Force one lost answer, then retry deliberately.
       if (width===320) await page.route('**/taste',r=>r.abort(),{times:1})
       await page.evaluate(()=>{Date.prototype.getHours=()=>21})
-      await page.getByText('More',{exact:true}).tap()
+      await page.locator('#question').getByText('Heavy',{exact:true}).tap()
       if (width===320) await page.locator('#question').getByText('Retry').tap()
       await page.locator('#question').getByText('Undo',{exact:true}).waitFor()
       await page.evaluate(()=>{Date.prototype.getHours=()=>22})
@@ -111,7 +111,7 @@ async function run(width,colorScheme) {
       const clickAnswer=async label=>{
         const saved=page.waitForResponse(r=>r.url().endsWith('/taste') && r.request().postDataJSON().action==='answer')
         await page.locator('#question').getByText(label,{exact:true}).tap()
-        return (await (await saved).json()).answers.bass
+        return (await (await saved).json()).answers.feel
       }
       assert.equal(await clickAnswer('Light'),'light')
       await page.reload()
@@ -128,19 +128,29 @@ async function run(width,colorScheme) {
         await tap('#return')
         await page.waitForSelector('#listen')
         await playing()
+        if(id===ids[0]){
+          await tick(16)
+          assert.equal(await page.locator('#question button').count(),0)
+          continue
+        }
         const cadence=page.waitForResponse(r=>r.url().endsWith('/taste') &&
           ['between','question'].includes(r.request().postDataJSON().action))
         await tick(16)
         await cadence
-        assert.equal(await page.isVisible('#question button'),id===ids[0])
+        assert(await page.isVisible('#question button'))
       }
-      assert.equal(await clickAnswer('Heavy'),'heavy')
-      assert.equal(await clickAnswer('Undo'),'light')
+
     }
     await tap('#gear')
     await shot('settings')
     await tap('#tasteTab')
     await shot('preferences')
+    await page.locator('#profile > .row').first().getByText('Light',{exact:true}).tap()
+    await page.waitForSelector('#profile details summary')
+    await page.locator('#profile summary').first().tap()
+    await shot('edit')
+    await page.locator('#profile details[open] button').last().tap()
+    await page.waitForSelector('#profile details[open]',{state:'hidden'})
     await tap('#questions')
     await page.waitForSelector('#questions:enabled:not(:checked)')
     await tap('#learn')
@@ -204,7 +214,7 @@ async function run(width,colorScheme) {
     assert.match(music[0].prompt,/springy syncopation/)
     assert.match(music[0].prompt,/no vocals or lyrics/)
     assert.equal(music[0].music_length_ms,127000)
-    assert.equal(events.filter(e=>e==='answer').length,colorScheme==='dark'?(width===320?3:2):width===390?3:0)
+    assert.equal(events.filter(e=>e==='answer').length,colorScheme==='dark'?(width===320?3:2):width===390?1:0)
     assert.deepEqual(errors,[])
     console.log(width,colorScheme,'passed')
   } finally {

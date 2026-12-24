@@ -92,7 +92,12 @@ let libraryTimer, libraryVersion = 0, creditsVersion = 0
 
 const audio = new Audio()
 const lyrics=lyricsReader(audio)
-const taste=learning(audio,ownerRequest)
+const taste=learning(audio,ownerRequest,()=>{
+  // Re-rank saved suggestions only. Current and manually ordered songs stay put.
+  for(let i=queue.length-1;i>=0;i--) if(queue[i].auto) queue.splice(i,1)
+  render()
+  refreshLibrary()
+})
 const trace=playbackLog(audio,()=>!queue.length ? 'empty' : queue[0].ready ? 'ready' : 'pending')
 let mediaCover
 const art = playerArt(audio,(id,src)=>{

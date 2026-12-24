@@ -87,27 +87,22 @@ test('private suggestions vary their musical focus without disclosing regional h
 
 function ideaText(prompt) { return JSON.stringify({prompt,choices:{groove:'bouncy',bass:'heavy',pace:'slow',energy:'intense',voice:'instrumental'}}) }
 
-test('feedback cadence survives restart and requires distinct listening before revisiting a trait',async t=>{
+test('feedback cadence offers the next song immediately and avoids the last song in the same period',async t=>{
   const {questionDue,questionTrait}=await import('../public/taste.js')
   const dir=mkdtempSync(join(tmpdir(),'cadence-'))
   t.after(()=>rmSync(dir,{force:true,recursive:true}))
   const [a,b,c,d]=Array.from({length:4},()=>randomUUID())
   const update=(action,id,extra={})=>preferences(dir).update({action,id,epoch:0,event:randomUUID(),...extra},{id})
   assert(questionDue(undefined,a))
-  update('question',a,{trait:'bass'})
+  update('question',a,{trait:'bass',slot:'morning'})
   update('answer',a,{trait:'bass',value:'heavy'})
-  update('between',a)
-  update('between',b)
-  let state=update('between',b)
-  assert.equal(questionDue(state.cadence,c),false)
-  state=update('between',c)
-  for(const id of [b,c]) assert.equal(questionDue(state.cadence,id),false)
-  assert(questionDue(state.cadence,a)) // A → B → C → A can ask again with just three tracks.
-  assert(questionDue(state.cadence,d))
-  assert.equal(questionTrait({},state),'bass')
-  assert.equal(questionTrait({prompt:'Instrumental'},state),'bass')
-  assert.equal(questionTrait({choices:{voice:'sung'}},state),'voice')
-  state=update('question',d,{trait:'bass'})
+  let state=preferences(dir).read()
+  assert(!questionDue(state.cadence,a,false,'morning'))
+  assert(questionDue(state.cadence,a,false,'evening'))
+  for(const id of [b,c,d]) assert(questionDue(state.cadence,id))
+  assert.equal(questionTrait({},state),'feel')
+  state=update('question',d,{trait:'feel'})
+  assert.equal(questionTrait({prompt:'Instrumental'},state),'pace')
   assert.equal(state.answers.bass,'heavy')
   assert.equal(state.cadence.between.length,0)
   assert.equal(update('reset',d).cadence,undefined)
@@ -125,15 +120,16 @@ function fixture(t) {
 test('queued songs bypass spacing, repeated dismissals rest two tracks, pause and reset win',t=>{
   const {id,dir,update}=fixture(t)
   for (let i=0;i<2;i++) {
-    const state=update('question',{queued:true,trait:'bass'})
-    assert(questionDue(state.cadence,id,true))
-    assert(!questionDue(state.cadence,id))
+    const slot=i?'evening':'morning'
+    const state=update('question',{queued:true,trait:'bass',slot})
+    assert(!questionDue(state.cadence,id,true,slot))
+    assert(questionDue(state.cadence,randomUUID(),false,slot))
     update('dismiss')
     update('dismiss')
   }
   assert.equal(preferences(dir).read().cadence.cooldown,2)
   assert(!questionDue(update('between').cadence,id,true))
-  assert(questionDue(update('between').cadence,id,true))
+  assert(questionDue(update('between').cadence,randomUUID(),true))
   update('questions',{value:false})
   assert.equal(update('question',{queued:true,trait:'bass',epoch:1}),null)
   update('reset')
@@ -158,13 +154,13 @@ test('opposite local answers, changed preferences, migration, original-slot undo
   assert.deepEqual(answer('evening','light',{event}),now)
   assert.equal(answer('morning',null,{undo:event}),null)
   const undone=answer('evening',null,{undo:event})
-  assert.equal(answersFor(undone,'evening').bass,'heavy')
+  assert.equal(answersFor(undone,'evening').bass,'light')
   assert.equal(answersFor(undone,'morning').bass,'light')
   assert.equal(answersFor(undone,'night').bass,'balanced')
   assert.equal(answer('unknown','heavy'),null)
   assert.equal(answer('morning','false'),null)
   assert(Object.values(undone.feedback.bass).every(bucket=>Object.values(bucket).every(weight=>weight<2.23)))
-  assert(JSON.stringify(undone).length<1400)
+  assert(JSON.stringify(undone).length<2100)
   update('paused',{value:true})
   assert.deepEqual(answer('morning','heavy',{epoch:1}).feedback,undone.feedback)
   assert.deepEqual(answersFor(update('reset'),'evening'),{})
@@ -215,4 +211,116 @@ test('Sound match uses soft pair evidence, dedupes, honors undo during pause and
   paused.match({...signal,index:2})
   assert.deepEqual(matchTraits(paused.match({...signal,undo:true})) ,['clipped synth riff'])
   assert.deepEqual(matchTraits(update('reset')),[])
+})
+
+test('scoped statements guide the same library and briefs without global spill or raw evidence',t=>{
+  const {dir,update}=fixture(t)
+  const entries=[
+    {trait:'feel',value:'light',slot:'morning',tentative:true},
+    {trait:'feel',value:'heavy',slot:'evening'},
+    {trait:'pace',value:'fast'},
+    {trait:'lyrics',value:'full'},
+    {trait:'lyrics',value:'sparse',genre:'Phonk'},
+    {trait:'processing',value:'processed'},
+    {trait:'delivery',value:'smooth'}
+  ]
+  const state=update('apply',{revision:0,entries})
+  const songs=['Bright','Dark'].map(mood=>({id:mood,prompt:mood+' Phonk',choices:{pace:'fast'}}))
+  const catalog=new Map(songs.map(song=>[song.id,{song,index:indexSong(song)}]))
+  for(const [slot,first,feel] of [['morning','Bright','light'],['evening','Dark','heavy']]){
+    const guidance=hints(songs,state,slot,'Phonk')
+    assert.equal(guidance.lyrics,'sparse')
+    assert.equal(guidance.feel,feel)
+    assert.equal(guidance.pace,'fast')
+    const text=variation(guidance,{pace:'slow'})
+    assert.doesNotMatch(text,/pace fast|tentative|chat|morning|evening/)
+    assert.match(text,/processing processed/)
+    assert.match(text,/delivery smooth/)
+    assert.equal(createMix(()=>0).picks(catalog,[],null,state,1,slot)[0].id,first)
+  }
+  assert.equal(hints(songs,state,'night','Jazz').lyrics,'full')
+  const temp=update('correct',{revision:1,entries:[{trait:'feel',value:'heavy',temporary:true}]})
+  assert.equal(answersFor(temp,'morning').feel,'heavy')
+  const later=structuredClone(temp)
+  later.profile.entries.at(-1).expires=1
+  assert.equal(answersFor(later,'morning').feel,'light')
+  const forgotten=update('correct',{revision:2,entries:[{...entries[0],forget:true}]})
+  assert.equal(answersFor(forgotten,'morning').feel,'heavy')
+  assert.equal(answersFor(forgotten,'evening').feel,'heavy')
+  update('paused',{value:true})
+  assert.equal(update('apply',{revision:4,entries}),false)
+  update('reset')
+  const reset=preferences(dir).read()
+  assert.deepEqual(reset.profile.entries,[])
+  assert.equal(hints([],reset,'night').structured,true)
+})
+
+import {preferencesClient} from '../scripts/preferences-client.mjs'
+test('owner client previews without writing and verifies an idempotent apply with readback',async t=>{
+  const {dir}=fixture(t)
+  const db=preferences(dir)
+  const calls=[]
+  const fake=async(url,options)=>{
+    const path=new URL(url).pathname
+    calls.push(path)
+    if (path==='/unlock') return Response.json({session:'mock'},{headers:{'set-cookie':'owner=test; Secure'}})
+    assert.equal(options.headers.cookie,'owner=test')
+    assert.equal(options.headers['x-radio-session'],'mock')
+    if(path==='/lock') return Response.json({})
+    assert.equal(path,'/taste')
+    const result=options.body?db.update(JSON.parse(options.body)):db.read()
+    return result?Response.json(result):new Response(null,{status:409})
+  }
+  const input={event:randomUUID(),entries:[{trait:'feel',value:'balanced'}]}
+  const run=(action,rev)=>preferencesClient(action,input,rev,'fake',fake)
+  const preview=await run('preview')
+  assert.equal(preview.revision,0)
+  assert.equal(db.read().profile,undefined)
+  const applied=await run('apply',0)
+  assert.equal(applied.revision,1)
+  assert.deepEqual(await run('apply',0),applied)
+  assert.deepEqual(await run('read'),applied)
+  input.event=randomUUID()
+  await assert.rejects(run('apply',0))
+  assert.equal(calls.at(-1),'/lock')
+  input.entries[0].note='not allowed'
+  await assert.rejects(run('preview'))
+  assert.equal(calls.filter(path=>path==='/unlock').length,5)
+})
+
+test('old defaults remain after a first answer and Undo, while a later correction rejects stale answers',t=>{
+  const {dir,update}=fixture(t)
+  const old=preferences(dir).read()
+  old.answers={bass:'heavy'}
+  writeFileSync(join(dir,'taste.json'),JSON.stringify(old))
+  const event=randomUUID()
+  const answered=update('answer',{event,trait:'feel',value:'light',slot:'morning'})
+  const undone=update('answer',{undo:event,trait:'feel',slot:'morning'})
+  const catalog=new Map(['light','heavy'].map(bass=>{
+    const song={id:bass,prompt:'Jazz',choices:{bass}}
+    return [bass,{song,index:indexSong(song)}]
+  }))
+  for (const state of [answered,undone]) {
+    assert.equal(createMix(()=>0).picks(catalog,[],null,state)[0].id,'heavy')
+    assert.equal(hints([],state,'night').structured,false)
+  }
+  const revised=update('correct',{revision:undone.revision,entries:[{trait:'feel',slot:'morning',value:'light'}]})
+  assert.equal(update('answer',{revision:undone.revision,trait:'feel',slot:'morning',value:'heavy'}),false)
+  assert.equal(answersFor(preferences(dir).read(),'morning').feel,'light')
+  assert.equal(answersFor(update('answer',{revision:revised.revision,trait:'feel',slot:'morning',value:'heavy'}),'morning').feel,'heavy')
+})
+
+test('correcting voice texture leaves the instrumental comparison and arrangement preference intact',t=>{
+  const {dir,id}=fixture(t)
+  const db=preferences(dir)
+  db.match({id,index:0,winner:1,loser:0})
+  db.match({id,index:1,winner:3,loser:2})
+  const state=db.update({action:'correct',revision:2,event:randomUUID(),
+    entries:[{trait:'processing',value:'natural'},{trait:'variety',value:'evolving'}]})
+  assert.deepEqual(matchTraits(state,'night'),['clipped synth riff'])
+  const catalog=new Map(['steady','evolving'].map(prompt=>{
+    const song={id:prompt,prompt}
+    return [prompt,{song,index:indexSong(song)}]
+  }))
+  assert.equal(createMix(()=>0).picks(catalog,[],null,state)[0].id,'evolving')
 })

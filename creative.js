@@ -19,10 +19,12 @@ function validPrompt(value) {
 }
 
 // Rotate the creative lens without another model call or a fixed vocalist.
-export function variation({terms=[],avoid=[],bass,voice,match=[],turn=1}={},fixed={}) {
+export function variation({terms=[],avoid=[],bass,voice,match=[],turn=1,structured,...traits}={},fixed={}) {
   if (fixed?.bass) bass=undefined
   if (fixed?.voice) voice=undefined
   if (fixed?.voice==='instrumental' || fixed?.texture || fixed?.instruments) match=[]
+  const colors=Object.entries(traits).filter(([key])=>!fixed?.[key] && !(fixed?.voice==='instrumental' && ['lyrics','delivery','processing','language'].includes(key)))
+    .map(([key,value])=>key+' '+value)
   const lenses=['rhythmic space and syncopation','register and contrasting timbres',
     'acoustic texture against electronic percussion','a different groove and instrument family',
     'phrasing and call-and-response','a sparse opening with an unexpected lift',
@@ -35,6 +37,7 @@ export function variation({terms=[],avoid=[],bass,voice,match=[],turn=1}={},fixe
     (terms.length ? 'Optional colors: '+terms.join(', ')+'. ' : '')+
     (avoid.length ? 'Deprioritize '+avoid.join(', ')+'. ' : '')+
     (match.length ? 'Optional details where compatible: '+match.join(', ')+'. ' : '')+
+    (colors.length ? 'Optional traits: '+colors.join(', ')+'. Feel is independent of tempo and bass. Apply words and delivery only to compatible vocal songs. ' : '')+
     (bass ? 'Prefer '+bass+' bass. ' : '')+(voice ? 'If compatible prefer '+voice+' delivery. ' : '')+
     'Never describe private defaults or history. Current words and choices override these hints. '
 }
@@ -166,7 +169,7 @@ export function creative(key, request = fetch, preferences='') {
       const prefixLength = choices ? withDirection(choices,'',prompt).length + 2 : 0
       const lyricLimit = Math.min(3400,4100 - prefixLength - maxPrompt - '\n\nLyrics:\n'.length)
       const raw = await text(
-        defaults + variation(guidance,choices) + timing + vision + selection +
+        (guidance?.structured ? '' : defaults) + variation(guidance,choices) + timing + vision + selection +
         'The current request overrides every default. Read through the last word. Retain explicit instruments, their roles, ' +
         'exclusions (state them explicitly), theme, delivery, language, and independent tempo, intensity and bass. ' +
         'Interpret fragments and typos in context. Fill gaps with two or three compatible groove, texture and arrangement ' +
@@ -274,7 +277,7 @@ export function creative(key, request = fetch, preferences='') {
           prompt:{type:'string'},choices:{type:'object',additionalProperties:false,properties:soundSchema,required:groups}
         }
       }}
-      const raw=await text(defaults+variation(guidance,choices)+
+      const raw=await text((guidance?.structured ? '' : defaults)+variation(guidance,choices)+
         'Create one coherent, editable original musical idea. Preserve every supplied selection exactly. '+
         'Fill ALL five sound groups consistently with the selections, draft, duration, instruments, language and exclusions. '+
         'Groove, pace, bass and intensity are independent. Chopped means rhythmic vocal processing and can include full lyrics. '+

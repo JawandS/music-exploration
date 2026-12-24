@@ -197,3 +197,17 @@ Run `python3 scripts/dev.py verify recovery journey` for interrupted Create, exp
 The player and shared reader prefer valid performance timestamps. Small overlaps end at the next onset. Clock resets, large overlaps and sparse timings disable highlighting. Only a screened, dedicated generated block can supply a labeled draft. Derive it on read, never from the original request or a direct brief. Revalidate public access on each lyrics fetch. Timing counts can distinguish absence from rejection for future calls. No provider guarantee prevents a style cue being sung.
 
 Use `python3 scripts/dev.py verify shared lyrics` to compare the same audio on both players. The server maps unambiguous genre cues to a fixed shape. The existing audio analysis drives peaks, arcs and pulses without touching native playback.
+
+### Private listening preferences
+
+Questions use about 12 seconds of distinct played ranges. A hidden player defers exposure. Test with `python3 scripts/dev.py verify preferences queued`. Compare a light morning and a heavy evening at the same tempo. The stored summaries are separate from the original requests. Only fixed musical traits can enter creative guidance. Settings explains the basis for each suggestion. Ratings and tags represent preferences and requested attributes, never acoustic measurements.
+
+The owner can preview structured corrections using a private JSON file outside Git. Supply a fresh UUID in `event` and one to 32 `entries`. Each uses a trait and value from `public/profile.js`. Optional fields include `slot` (morning, afternoon, evening or night), `genre` (Library spelling), and true flags for `avoid`, `tentative`, `temporary` (one hour) or `forget`. Use one entry per trait and context. Keep the same event ID for the same update. Never import raw conversation. Keep all output private.
+
+```sh
+node --env-file=.env scripts/preferences-client.mjs preview "$PRIVATE_FILE"
+node --env-file=.env scripts/preferences-client.mjs apply "$PRIVATE_FILE" "$PREVIEW_REVISION"
+node --env-file=.env scripts/preferences-client.mjs read
+```
+
+Only apply approved statements. Preview uses the current revision without a write. A changed revision requires a new preview. Apply checks readback and locks its own session. After interrupted delivery, check readback before any other action. Reset clears the structured profile, suppresses old environment defaults and keeps saved ratings. Prefer explicit requests over temporary steering, scoped answers, ordinary preferences and weaker listening evidence.

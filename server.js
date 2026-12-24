@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { createRecipe,repeatRecipe,validate } from './recipe.js'
 import { performanceWords } from './performance.js'
 import { soundMatch } from './match.js'
+import {explain} from './profile.js'
+import {indexSong} from './public/catalog.js'
 import {preferences,hints,palette} from './taste.js'
 import pkg from './package.json' with {type:'json'}
 import { progressive } from './progressive.js'
@@ -19,7 +21,7 @@ import { join } from 'node:path'
 
 const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
 const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
-const assets = new Map(['index.html', 'style.css','shared.js','lyrics.js','sound-match.js', 'app.js','art.js','sleeve.js','catalog.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
+const assets = new Map(['index.html', 'style.css','shared.js','lyrics.js','sound-match.js', 'app.js','art.js','sleeve.js','catalog.js','profile.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
@@ -48,9 +50,9 @@ export function station(env = process.env, request = fetch, shutdown) {
   const store = library(root)
   const taste=preferences(root)
   let ideas=0, drafts=0
-  function musicalDefaults(songs,slot,turn) {
+  function musicalDefaults(songs,slot,turn,prompt,choices) {
     let summary={}
-    try { summary=hints(songs,taste.read(),slot) } catch {}
+    try { summary=hints(songs,taste.read(),slot,indexSong({prompt:choices?.style || prompt}).tags.genre[0]) } catch {}
     return {...summary,turn}
   }
   const readLibrary = accounting(store,key,request)
@@ -88,7 +90,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       const songs=store.list()
       const recent=songs.slice(0,12).map(song=>song.title)
       stage='refinement'
-      const plan=await ai.refine(prompt,mode,recent,choices,photo,musicalDefaults(songs,slot,++drafts))
+      const plan=await ai.refine(prompt,mode,recent,choices,photo,musicalDefaults(songs,slot,++drafts,prompt,choices))
       stage='title'
       const title=requestedTitle || titleFor([prompt,direction(choices)].filter(Boolean).join(' '),plan,claimedTitles())
       return {brief:plan.brief,title,seconds:plan.seconds,durationFallback:plan.durationFallback}
@@ -284,6 +286,7 @@ export function station(env = process.env, request = fetch, shutdown) {
           return store.stream(req,res,song,media[2])
         }
         if (!session()) return req.headers['x-radio-session'] ? fail(401,'Station locked.') : fail(404,'Not found')
+        if (path==='/taste') return send(200,taste.read())
         if (path==='/match') return send(200,quiz.read())
         const clip=/^\/match\/([^/]+)\/([0-3])$/.exec(path)
         if (clip && quiz.stream(req,res,clip[1],Number(clip[2]))) return
@@ -291,10 +294,10 @@ export function station(env = process.env, request = fetch, shutdown) {
           const songs = await readLibrary()
           if (!session()) return fail(401,'Station locked.')
           let learning
-          try { learning=taste.read() } catch {}
+          try { learning=explain(taste.read(),songs,req.headers['x-radio-slot']) } catch {}
           return send(200,{songs,learning,...(learning && {
             palette:palette(songs,learning,env.MUSIC_PREFERENCES,ideas,req.headers['x-radio-slot']),
-            starterBase:palette(songs,{songs:{},answers:{}},env.MUSIC_PREFERENCES,ideas)
+            starterBase:palette(songs,{songs:{},answers:{}},learning.profile?.migrated?'':env.MUSIC_PREFERENCES,ideas)
           })})
         }
         if (path === '/credits') {
@@ -399,6 +402,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       try {
         const live=body?.id===activeJob && feed?.owner===id && feed.available
         const learning=taste.update(body,live ? {id:activeJob} : validId(body?.id) ? store.get(body.id) : null)
+        if (learning===false) return fail(409,'Refresh preferences before saving.')
         return learning ? send(200,learning) : fail(400,'Invalid preference.')
       } catch { return fail(507,'Could not save preferences.') }
     }
@@ -433,7 +437,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         ])].map(({prompt,rating,choices,refinedPrompt})=>({
           prompt:prompt || direction(choices) || refinedPrompt?.split('\n\nLyrics:')[0],rating
         }))
-        return send(200,await ai.suggest(sample,musicalDefaults(songs,body?.slot,++ideas),{prompt,seconds,choices}))
+        return send(200,await ai.suggest(sample,musicalDefaults(songs,body?.slot,++ideas,prompt,choices),{prompt,seconds,choices}))
       } catch { return fail(502,'Suggestion unavailable. Enter your own request.') }
       finally { suggesting = false }
     }

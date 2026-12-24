@@ -17,6 +17,7 @@ const terms = {
     'Melancholic','Melancholy','Mellow','Moody','Nostalgic','Peaceful','Playful',
     'Psychedelic','Relaxed','Romantic','Sad','Serene','Soft','Somber','Upbeat','Warm']
 }
+export const genres=terms.genre
 const vocabulary = Object.fromEntries(fields.map(field=>[field,terms[field].map(label=>[label,words(label)])]))
 
 export function indexSong(song) {

@@ -1,4 +1,5 @@
 import {answerFit,evidence,period,answersFor} from './taste.js'
+import {fitProfile,resolved} from './profile.js'
 import { fields, words } from './catalog.js'
 
 export function enqueueManual(queue,track) {
@@ -25,10 +26,8 @@ export function createMix(random=Math.random) {
   function tagsOf(index) {
     return fields.flatMap(field=>index.tags[field].map(tag=>field+':'+words(tag)))
   }
-  function picks(catalog,queue,active,state={},count=0) {
+  function picks(catalog,queue,active,state={},count=0,slot=period()) {
     state ??= {}
-    const slot=period()
-    const answers=answersFor(state,slot)
     const excluded=new Set([active?.id,...removed,...heard,...queue.map(item=>item.id)])
     const affinity=new Map(),pool=[]
     for (const {song,index} of catalog.values()) {
@@ -40,8 +39,11 @@ export function createMix(random=Math.random) {
     for (const entry of pool) {
       const fit=entry.tags.reduce((sum,tag)=>sum+Math.max(-2,Math.min(3,affinity.get(tag))),0)
       const song=entry.song
+      const genre=catalog.get(song.id).index.tags.genre[0]
+      const legacy=answersFor(state,slot,genre)
+      for(const {trait} of resolved(state,slot,genre)) delete legacy[trait]
       entry.score=(song.rating==='like'?22:0)+Math.max(-3,Math.min(3,fit))+
-        answerFit(song,answers)+evidence(state.songs?.[song.id],slot)+random()
+        fitProfile(song,catalog.get(song.id).index.tags,state,slot)+answerFit(song,legacy)+evidence(state.songs?.[song.id],slot)+random()
       entry.similar=remaining>0 && entry.tags.some(tag=>avoid.includes(tag))
     }
     pool.sort((a,b)=>Number(a.similar)-Number(b.similar) || b.score-a.score)
