@@ -31,7 +31,7 @@ async function run(width,colorScheme) {
       if (url.endsWith('subscription')) return Response.json({character_limit:1000,character_count:50})
       if (url.endsWith('generations')) return new Response(null,{status:503})
       if (url.endsWith('/responses')) {
-        const text=JSON.stringify({brief:'Heavy low end, bouncy broken drums and slow pulse with intense energy. No vocals.',title:'Low Water',
+        const text=JSON.stringify({brief:'Heavy low end, bouncy broken drums and slow pulse with intense energy. No vocals.',title:'Low Water',alternateTitle:'Distant Tide',
           seconds:127,hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''})
         return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
       }

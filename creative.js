@@ -8,6 +8,27 @@ class CreativeFailure extends Error {
   }
 }
 const unavailable=(reason='invalid')=>new CreativeFailure(reason)
+export const rejectedTitle=()=>unavailable('title')
+
+// A single repair budget belongs to the job, not the HTTP client. Avoid
+// retrying refusals, policy blocks, credential failures or exhausted quota.
+export function repairDelay(error) {
+  const reason=refinementReason(error)
+  if (['timeout','transport'].includes(reason) || error instanceof CreativeFailure && error.transient) {
+    return Math.max(error.after || 0,300+Math.floor(Math.random()*250))
+  }
+  if (['invalid','incomplete','oversized','choices','lyrics','voice','exclusion','references','length','unchanged','title'].includes(reason)) return 0
+  return null
+}
+function providerFailure(status,details,header) {
+  const failure=unavailable('provider')
+  if (![408,500,502,503,504].includes(status) &&
+      !(status===429 && ['rate_limit_exceeded','slow_down'].includes(details?.code)) &&
+      !(status===200 && ['server_error','rate_limit_exceeded'].includes(details?.code))) return failure
+  const after=!header ? 0 : /^\d+$/.test(header) ? Number(header)*1000 : Date.parse(header)-Date.now()
+  if (Number.isFinite(after) && after<=5000) Object.assign(failure,{transient:true,after})
+  return failure
+}
 
 // Classify only errors created here. Upstream error codes can include user data.
 export function refinementReason(error) {
@@ -114,7 +135,11 @@ export function creative(key, request = fetch, preferences='') {
         headers: { authorization: 'Bearer ' + key, ...(!multipart && {'content-type':'application/json'}) },
         body: multipart ? body : JSON.stringify(body)
       })
-      if (!response.ok || Number(response.headers.get('content-length')) > byteLimit) {
+      if (!response.ok && response.status!==429) {
+        await response.body?.cancel()
+        throw providerFailure(response.status,null,response.headers.get('retry-after'))
+      }
+      if (Number(response.headers.get('content-length')) > byteLimit) {
         await response.body?.cancel()
         throw unavailable(response.ok ? 'oversized' : 'provider')
       }
@@ -122,11 +147,14 @@ export function creative(key, request = fetch, preferences='') {
       let size = 0
       for await (const part of response.body) {
         size += part.length
-        if (size > byteLimit) throw unavailable('oversized')
+        if (size > byteLimit) throw unavailable(response.ok?'oversized':'provider')
         chunks.push(part)
       }
-      try { return JSON.parse(Buffer.concat(chunks).toString()) }
-      catch { throw unavailable('invalid') }
+      let result
+      try { result=JSON.parse(Buffer.concat(chunks).toString()) }
+      catch { throw unavailable(response.ok?'invalid':'provider') }
+      if (!response.ok) throw providerFailure(response.status,result?.error,response.headers.get('retry-after'))
+      return result
     } catch (error) {
       if (error instanceof CreativeFailure) throw error
       throw unavailable(deadline.aborted || error?.name==='TimeoutError' ? 'timeout' : 'transport')
@@ -147,8 +175,10 @@ export function creative(key, request = fetch, preferences='') {
         {type:'input_image',image_url:photo,detail:'low'}
       ]}] : JSON.stringify(input)
     }, format?.name==='music_brief' ? 75000 : 30000, 64000, cancel)
+    if (result?.incomplete_details?.reason==='content_filter' || result?.output?.some?.(item=>
+      Array.isArray(item?.content) && item.content.some(part=>part?.type==='refusal'))) throw unavailable('refusal')
     if (result?.status==='incomplete') throw unavailable('incomplete')
-    if (result?.status==='failed') throw unavailable('provider')
+    if (result?.status==='failed') throw providerFailure(200,result.error)
     if (result?.status !== 'completed' || !Array.isArray(result.output)) throw unavailable()
     const parts = result.output.filter(item => item?.type === 'message').flatMap(item => item.content)
     if (parts.some(part=>part?.type==='refusal')) throw unavailable('refusal')
@@ -158,7 +188,20 @@ export function creative(key, request = fetch, preferences='') {
     return output
   }
 
+  const unsafe=value=>/data:image|base64,|https?:|[a-zA-Z0-9+/]{128}/i.test(value)
+  const safeTitles=values=>values.filter(value=>typeof value==='string' && !unsafe(value) && !echoes(value,true))
   return {
+    async rename(brief,recentTitles) {
+      const format={type:'json_schema',name:'song_titles',strict:true,schema:{
+        type:'object',additionalProperties:false,required:['title','alternateTitle'],
+        properties:{title:{type:'string'},alternateTitle:{type:'string'}}
+      }}
+      const output=await text('Name the existing song only. Supply two different concise public titles grounded in the scene or sound. Use different openings from recent titles. Avoid personal details, real names, genre labels, instructions, generic or numbered placeholders. Do not rewrite the song.',
+        {brief,recentTitles},1000,format)
+      let names
+      try { names=JSON.parse(output) } catch { throw rejectedTitle() }
+      return safeTitles([names?.title,names?.alternateTitle])
+    },
     async editStyle(styles,tweak,exclude) {
       const format={type:'json_schema',name:'style_change',strict:true,schema:{
         type:'object',additionalProperties:false,required:['index','value'],
@@ -171,7 +214,7 @@ export function creative(key, request = fetch, preferences='') {
       if (typeof edit.value!=='string' || echoes(edit.value) || /https?:/i.test(edit.value)) throw unavailable()
       return edit
     },
-    async refine(prompt, seconds, recentTitles=[], choices, photo, guidance) {
+    async refine(prompt, seconds, recentTitles=[], choices, photo, guidance, correction) {
       const dynamic=seconds==='dynamic'
       if (!(validPrompt(prompt) || ((choices || photo) && prompt==='')) || (!dynamic && (!Number.isInteger(seconds) || seconds < 3 || seconds > 600))) throw unavailable()
       const properties={
@@ -208,6 +251,7 @@ export function creative(key, request = fetch, preferences='') {
       const prefixLength = choices ? withDirection(choices,'',prompt).length + 2 : 0
       const lyricLimit = Math.min(3400,4100 - prefixLength - maxPrompt - '\n\nLyrics:\n'.length)
       const raw = await text(
+        (correction ? 'The previous response failed '+correction+' validation. Correct it using the original constraints. ' : '') +
         (guidance?.structured ? '' : defaults) + variation(guidance,choices,prompt) + timing + vision + selection +
         'The current request overrides every default. Read through the last word. Retain explicit instruments, their roles, ' +
         'exclusions (state them explicitly), theme, delivery, language, and independent tempo, intensity and bass. ' +
@@ -241,16 +285,15 @@ export function creative(key, request = fetch, preferences='') {
         'If impossible or asking to copy an existing work, return an empty brief.',
         {prompt,seconds,...(choices && {choices,direction:direction(choices,prompt)}),...(recentTitles.length && {recentTitles})}, 14000, format, undefined, photo)
       try {
-        const unsafe=value=>/data:image|base64,|https?:|[a-zA-Z0-9+/]{128}/i.test(value)
         const resultData=JSON.parse(raw)
         const {brief,references,lyrics,hasNamedReferences,lyricMode,title,alternateTitle}=resultData
+        if (brief==='') throw unavailable('refusal')
         if (!validPrompt(brief) || brief.trim().length < 20 || !Array.isArray(references) ||
             typeof lyrics !== 'string' || references.some(value=>typeof value!=='string')) throw unavailable()
         if (echoes(brief) || echoes(lyrics,true) || (photo && [brief,lyrics,...references].some(unsafe))) {
           throw unavailable('privacy')
         }
-        // A rejected title is optional. Do not discard the song or duration.
-        const titles=[title,alternateTitle].filter(value=>typeof value==='string' && !unsafe(value) && !echoes(value,true))
+        const titles=safeTitles([title,alternateTitle])
         if (conflicts(choices, brief)) throw unavailable('choices')
         const marked = lyricBlock(prompt)
         const supplied=marked?.[1].trim()

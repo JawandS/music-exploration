@@ -272,7 +272,7 @@ test('ordinary composition blocks a round and locking the original session preve
     paid.resolve()
     return finish.promise
   }
-  const pending=send('/song',{prompt:'test',seconds:15,requestId:randomUUID()})
+  const pending=send('/song',{prompt:'test',enhance:false,title:'Crossing Miles',seconds:15,requestId:randomUUID()})
   await playing.promise
   const job=start()
   assert.equal((await command(job)).status,409)

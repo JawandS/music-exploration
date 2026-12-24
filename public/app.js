@@ -196,6 +196,11 @@ function refill() {
   }
 }
 
+function submissionBlocked() {
+  return !sessionId || checking || Boolean(pausedJob) || $('#suggest').hasAttribute('aria-busy') ||
+    watching.size>=4 || [...watching].some(track=>track.sending)
+}
+
 function render() {
   refill()
   controls()
@@ -216,9 +221,9 @@ function render() {
   if (sessionId) art.update(active)
   updateMedia()
   $('#count').textContent = queue.length || ''
-  const blocked = !sessionId || checking || Boolean(pausedJob) || $('#suggest').hasAttribute('aria-busy')
-  $('#add').disabled=blocked || watching.size>=4 || [...watching].some(track=>track.sending)
-  if ($('#repeat')) $('#repeat').disabled=$('#add').disabled
+  const blocked=submissionBlocked()
+  $('#add').disabled=blocked || !$('#noAI').hidden
+  if ($('#repeat')) $('#repeat').disabled=blocked
   $('#createToggle').disabled=!sessionId || checking
   const focus = document.activeElement
   const list = $('ol')
@@ -436,8 +441,6 @@ async function api(path, data, signal = AbortSignal.timeout(20000), measure=fals
     const details = await result.json().catch(() => null)
     const error = new Error(details?.error || 'Station unavailable. Try again later.')
     error.refineFailed = details?.refineFailed
-    error.refinement = details?.refinement
-    error.durationFallback = details?.durationFallback
     error.status = result.status
     error.reason = details?.reason
     error.gateway = result.status >= 500 && details?.failed !== true
@@ -593,16 +596,17 @@ function showDrafts() {
 $('#restoreRequest').onclick = () => {
   const current = draft()
   if (current.prompt || current.choices || current.photo) savedDrafts.push(current)
-  fillDraft(savedDrafts.shift())
+  const restored=savedDrafts.shift()
+  fillDraft(restored)
+  if (restored.requestId) {
+    if (lastSubmission?.requestId===restored.requestId) lastSubmission=null
+    if (!pausedJob) showJob('')
+  }
   showDrafts()
   openCreate()
 }
 
 function fallbackMessage(result) {
-  if (result.refineFailed) {
-    const reason=result.refinement==='rejected' ? 'AI draft skipped.' : 'Refinement unavailable.'
-    return reason+' Using your request'+(result.durationFallback ? ' for 3:00.' : '.')
-  }
   return result.durationFallback ? 'Duration unavailable. Using 3:00.' : ''
 }
 async function jobResponse(track, session, checkOnly, epoch) {
@@ -630,7 +634,7 @@ async function jobResponse(track, session, checkOnly, epoch) {
       if (status.requestId!==requestId) throw Error('Unexpected request')
       track.sending=false
       track.queued=status.queued
-      if (track.queued) showJob('')
+      if (track.queued && !job.hasAttribute('data-failed')) showJob('')
       track.refining=!status.title
       if (Number.isInteger(status.seconds)) track.seconds=status.seconds
       if (status.title) track.title=status.title
@@ -674,7 +678,9 @@ async function generate(checkOnly = false,track=pausedJob || queue.find(item=>!i
   track.reconnecting = false
   generating = track.pending = true
   if (!checkOnly) $('#fallback').textContent = ''
-  showJob(checkOnly ? 'Checking status…' : 'Submitting · '+trackTime(track))
+  if (!checkOnly || !savedDrafts.length || !job.hasAttribute('data-failed')) {
+    showJob(checkOnly ? 'Checking status…' : 'Submitting · '+trackTime(track))
+  }
   render()
   try {
     const song = await jobResponse(track, originalSession, checkOnly, epoch)
@@ -705,7 +711,6 @@ async function generate(checkOnly = false,track=pausedJob || queue.find(item=>!i
       return
     }
     if (track.removed) return
-    if (fallbackMessage(error)) $('#fallback').textContent=fallbackMessage(error)
     if (!error.status) {
       pausedJob = track
       clearTimeout(discoverTimer)
@@ -714,7 +719,7 @@ async function generate(checkOnly = false,track=pausedJob || queue.find(item=>!i
       showJob('Connection lost. Check this request without submitting again.',true)
       return
     }
-    showJob(error.status === 409 ? error.message : 'Song failed. ' + error.message,true)
+    showJob(error.refineFailed || error.status === 409 ? error.message : 'Song failed. ' + error.message,true)
     track.pending = false
     if (track.streaming) {
       const index=played.indexOf(track)
@@ -727,9 +732,9 @@ async function generate(checkOnly = false,track=pausedJob || queue.find(item=>!i
       delete track.id
     }
     if (!track.restored && !track.reuse) {
-      savedDrafts.push(track)
+      savedDrafts.unshift(track)
       showDrafts()
-      $('#restoreRequest').textContent='Edit failed song'
+      $('#restoreRequest').textContent='Edit and retry'
     }
     if (queue.includes(track)) queue.splice(queue.indexOf(track),1)
     return
@@ -782,12 +787,12 @@ $('#add').onclick = () => {
   catch (error) { return createError(error.message) }
   const signature = JSON.stringify(request)
   if (lastSubmission?.signature === signature && performance.now() < lastSubmission.until) return
-  const marker=lastSubmission = {signature,until:performance.now()+800}
+  const marker=lastSubmission = {signature,until:performance.now()+800,requestId:crypto.randomUUID()}
   setTimeout(()=>{ if (lastSubmission===marker) lastSubmission=null },850)
   if (request.photo && !navigator.onLine) return createError('Reconnect to generate from this photo.')
   notice('')
   trace.begin()
-  enqueueManual(queue,{...request,refining:$('#noAI').hidden,ready:false,requestId:crypto.randomUUID()})
+  enqueueManual(queue,{...request,refining:true,ready:false,requestId:marker.requestId})
   views.close()
   build.reset()
   description.oninput()
@@ -912,6 +917,7 @@ function setMode(id, ai = false) {
   const openai = Boolean(id && ai)
   $('#suggest').hidden = !openai
   $('#noAI').hidden = !id || openai
+  $('#costCue').hidden = !openai
   $('#credits').hidden = !id
   $('#suggest').disabled = false
   $('#suggest').removeAttribute('aria-busy')
@@ -1623,7 +1629,9 @@ function reuseOptions(song) {
   const [tweak,fresh]=section.querySelectorAll('input')
   const submit=section.querySelector('button')
   const draft=reuseDrafts.get(song.id)
-  tweak.value=draft?.tweak || ''
+  tweak.disabled=!$('#noAI').hidden
+  if (tweak.disabled) tweak.placeholder='Editing requires OpenAI'
+  else tweak.value=draft?.tweak || ''
   fresh.checked=Boolean(draft?.fresh)
   const options=()=>({id:song.id,tweak:tweak.value.trim(),fresh:fresh.checked})
   function describe() {
@@ -1639,9 +1647,9 @@ function reuseOptions(song) {
   section.ontoggle=()=>{
     if (section.open) section.scrollIntoView({block:'nearest'})
   }
-  submit.disabled=$('#add').disabled
+  submit.disabled=submissionBlocked()
   submit.onclick=()=>{
-    if (!section.isConnected || submit.disabled || $('#add').disabled) return
+    if (!section.isConnected || submit.disabled || submissionBlocked()) return
     submit.disabled=true
     const reuse=options()
     reuseDrafts.set(song.id,reuse)
@@ -1708,6 +1716,7 @@ function details(song,tags) {
     created(info,song)
     info.append(element('p'))
     info.lastElementChild.id='cost'
+    if (song.refineFailed) info.append(element('p','Saved without enhancement.','warning'))
     if (fallbackMessage(song)) info.append(element('p',fallbackMessage(song),'warning'))
     prompts(info,song)
     if (song.reusable) body.append(reuseOptions(song))

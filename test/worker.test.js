@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {fork} from 'node:child_process'
 import {once} from 'node:events'
-import {existsSync,mkdtempSync,readFileSync,rmSync,mkdirSync} from 'node:fs'
+import {existsSync,mkdtempSync,readFileSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import test from 'node:test'
 
-const job=prompt=>({queue:true,prompt,requestId:randomUUID(),seconds:3,public:false})
+let number=0
+const job=prompt=>({enhance:false,title:"Side Street "+(++number),queue:true,prompt,requestId:randomUUID(),seconds:3,public:false})
 async function fixture(t) {
   const root=mkdtempSync(join(tmpdir(),'worker-'))
   let child,base,headers
@@ -107,5 +108,43 @@ test('failed durable acceptance and locked queued jobs cannot spend',{skip:!proc
   assert.equal((await request('/jobs')).status,401)
   await start()
   assert.match((await (await status(next)).json()).error,/cancelled/)
+  assert.deepEqual(calls(),['first'])
+})
+
+test('a crash during title repair never issues a third call or dispatches music',{skip:!process.env.CI},async t=>{
+  const {start,request,status,calls}=await fixture(t)
+  await start()
+  const item={enhance:true,seconds:3,prompt:'test fixture',queue:true,requestId:randomUUID()}
+  assert.equal((await request('/song',item)).status,202)
+  for(let i=0;i<500 && calls().length<2;i++) await delay(20)
+  assert.deepEqual(calls(),['music_brief','song_titles'])
+  await start()
+  assert.equal((await status(item)).status,409)
+  assert.equal((await request('/song',item)).status,409)
+  assert.deepEqual(calls(),['music_brief','song_titles'])
+})
+
+test('stale prepared records with missing enhancement or placeholder titles cannot dispatch after upgrade',{skip:!process.env.CI},async t=>{
+  const {root,start,kill,request,status,calls}=await fixture(t)
+  await start('stall')
+  const first=job('first')
+  await request('/song',first)
+  for(let i=0;i<100 && !calls().length;i++) await delay(25)
+  const pending=[job('old'),job('untitled')]
+  for (const item of pending) assert.equal((await request('/song',item)).status,202)
+  await kill()
+  const file=join(root,'.requests.json')
+  const data=JSON.parse(readFileSync(file))
+  for (const [i,item] of pending.entries()) {
+    const row=data.rows.find(row=>row.id===item.requestId)
+    row.stage='prepared'
+    row.input.enhance=true
+    delete row.input.requestedTitle
+    const title=i?'Recording 42':'Streetlights'
+    row.prepared={title,recipe:{},plan:i?{title,brief:'Synthetic fixture with a numbered name.',seconds:3}:null}
+  }
+  writeFileSync(file,JSON.stringify(data))
+  await start()
+  for (const item of pending) assert.equal((await status(item)).status,422)
   assert.deepEqual(calls(),['first'])
 })

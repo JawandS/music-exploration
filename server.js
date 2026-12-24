@@ -10,18 +10,23 @@ import pkg from './package.json' with {type:'json'}
 import { progressive } from './progressive.js'
 import { dictation } from './dictation.js'
 import { cleanPhoto } from './photo.js'
-import { direction, lyricBlock, readChoices, withDirection } from './public/choices.js'
+import { direction, lyricBlock, readChoices } from './public/choices.js'
 import { accounting } from './billing.js'
 import { library, sharedPage, takeTitle, titleFor, titleTaken, validTitle, validId } from './library.js'
 import { audioLimit, compose, ProviderError, balance } from './music.js'
-import { creative, refinementReason } from './creative.js'
+import { creative, refinementReason, repairDelay, rejectedTitle } from './creative.js'
 import { createServer } from 'node:http'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
 const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
-const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
+function rejection(reason) {
+  const error=reason==='title' ? 'Could not name this song. No music submitted.'
+    : reason==='unconfigured' ? 'Enhancement unavailable. No music submitted.'
+    : 'Could not enhance this song. No music submitted.'
+  return [reason==='unconfigured'?503:422,{failed:true,refineFailed:true,reason,error}]
+}
 const assets = new Map(['index.html', 'style.css','shared.js','lyrics.js','sound-match.js', 'app.js','art.js','sleeve.js','catalog.js','profile.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
@@ -74,7 +79,7 @@ export function station(env = process.env, request = fetch, shutdown) {
   }
 
   function failureFlags() {
-    return {failed:true,refineFailed:progress.refineFailed,...(progress.refinement && {refinement:progress.refinement}),...(progress.durationFallback && {durationFallback:true})}
+    return {failed:true,refineFailed:progress.refineFailed,...(progress.durationFallback && {durationFallback:true})}
   }
 
   function claimedTitles(excludePreview=false) {
@@ -91,29 +96,39 @@ export function station(env = process.env, request = fetch, shutdown) {
     return taken
   }
 
-  async function prepare(prompt,mode,choices,photo,slot,requestedTitle) {
-    const start=Date.now()
-    let stage='history'
-    try {
-      const songs=store.list()
-      const recent=songs.slice(0,12).map(song=>song.title)
-      stage='refinement'
-      const plan=await ai.refine(prompt,mode,recent,choices,photo,musicalDefaults(songs,slot,++drafts,prompt,choices))
-      stage='title'
-      const title=requestedTitle || titleFor([prompt,direction(choices)].filter(Boolean).join(' '),plan,claimedTitles())
-      return {brief:plan.brief,title,seconds:plan.seconds,durationFallback:plan.durationFallback}
-    } catch (error) {
-      const reason=refinementReason(error)
-      const elapsedMs=Math.max(0,Math.min(120000,Date.now()-start))
-      console.warn('Refinement failed',{stage,reason,elapsedMs})
-      throw error
+  async function prepare(prompt,mode,choices,photo,slot,requestedTitle,live) {
+    const songs=store.list()
+    const recent=songs.slice(0,12).map(song=>song.title)
+    const guidance=musicalDefaults(songs,slot,++drafts,prompt,choices)
+    const input=[prompt,direction(choices)].filter(Boolean).join(' ')
+    let plan,correction
+    // One shared repair, never a full retry followed by a naming retry.
+    for (let attempt=0;attempt<2;attempt++) {
+      if (!live()) throw Error('Cancelled')
+      const start=Date.now()
+      let stage=plan ? 'title' : 'refinement'
+      try {
+        if (plan) plan.titles=await ai.rename(plan.brief,recent)
+        else plan=await ai.refine(prompt,mode,recent,choices,photo,guidance,correction)
+        stage='title'
+        const title=requestedTitle || titleFor(input,plan,claimedTitles())
+        if (!title) throw rejectedTitle()
+        return {brief:plan.brief,title,seconds:plan.seconds,durationFallback:plan.durationFallback}
+      } catch (error) {
+        correction=refinementReason(error)
+        const elapsedMs=Math.max(0,Math.min(120000,Date.now()-start))
+        console.warn('Refinement failed',{stage,reason:correction,elapsedMs})
+        const delay=repairDelay(error)
+        if (attempt || delay===null || !live()) throw error
+        if (delay) await new Promise(resolve=>setTimeout(resolve,delay))
+      }
     }
   }
 
   async function generate({requestId,seconds:mode,slot,public:visibility,enhance,requestedTitle,prompt,choices,sessionId,plan,photo,reuse,original,expiry},prepared) {
     const live = () => !shutdown?.aborted && !draining && !revoked.has(sessionId) && expiry>Date.now() && !ledgerJobs.find(requestId)?.cancelled
     // Only the provider boundary can establish that music was never sent.
-    let stage='permission', submittedAt, refinement
+    let stage='permission', submittedAt
     const clock=measured?.clock
     const interrupted = () => failures.set(requestId,[409,{failed:true,reason:'cancelled',stage,
       error:'Request cancelled. No music submitted.'}])
@@ -123,37 +138,38 @@ export function station(env = process.env, request = fetch, shutdown) {
       // scheduled until the request has passed the checks below.
       if (enhance && ai && !plan) import('@elevenlabs/elevenlabs-js').catch(()=>{})
       stage='refinement'
-      if (prepared) {
-        plan=prepared.plan
-        refinement=prepared.refinement
-      } else if (enhance && !reuse && !plan && ai) {
+      if (prepared) plan=prepared.plan
+      else if (enhance && !reuse && !plan) {
+        if (!ai) return failures.set(requestId,rejection('unconfigured'))
+        // A crash anywhere in the two-attempt window is ambiguous. The
+        // existing worker treats refining as terminal across restarts.
         ledgerJobs.replace(requestId,{stage:'refining'})
-        try { plan = await prepare(prompt,mode,choices,photo,slot,requestedTitle) }
+        try { plan=await prepare(prompt,mode,choices,photo,slot,requestedTitle,live) }
         catch (error) {
-          const reason=refinementReason(error)
-          refinement=['timeout','transport','provider','internal'].includes(reason) ? 'unavailable' : 'rejected'
-          // A visual request cannot safely fall back to text alone.
-          if (photo) {
-            failures.set(requestId,[422,{failed:true,error:photoError}])
-            return
-          }
+          if (!live()) return interrupted()
+          return failures.set(requestId,rejection(refinementReason(error)))
         }
       }
       if (!live()) return interrupted()
       if (clock) clock.refined=Date.now()
-      const seconds=plan?.seconds ?? (mode==='dynamic' ? 180 : mode)
-      const title=prepared ? prepared.title : reuse ? takeTitle(store.get(reuse.id),claimedTitles()) : requestedTitle || plan?.title || titleFor(prompt,null,claimedTitles())
+      const seconds=plan?.seconds ?? mode
+      const title=prepared ? prepared.title : reuse ? takeTitle(store.get(reuse.id),claimedTitles()) : requestedTitle || plan?.title
       const refinedPrompt=plan?.brief ?? null
-      const refineFailed=enhance && !plan && !reuse
-      progress={requestId,title,seconds,refineFailed,...(refinement && {refinement}),durationFallback:plan ? plan.durationFallback : mode==='dynamic'}
-      const description = enhance ? refinedPrompt || withDirection(choices,prompt) : prompt
+      // Old journals may contain an unenhanced prepared payload or a
+      // numbered placeholder. Never dispatch it or silently change an approval.
+      if (enhance && !reuse && (typeof refinedPrompt!=='string' || !refinedPrompt.trim() ||
+          !Number.isInteger(seconds) || plan.title!==title)) return failures.set(requestId,rejection('invalid'))
+      if (!validTitle(title) || titleTaken(title,store.list())) return failures.set(requestId,rejection('title'))
+      const refineFailed=false
+      progress={requestId,title,seconds,refineFailed,durationFallback:Boolean(plan?.durationFallback)}
+      const description=enhance && !reuse ? refinedPrompt : prompt
       let recipe
       if (enhance) {
         try {
           if (!prepared && reuse?.tweak) ledgerJobs.replace(requestId,{stage:'refining'})
           recipe=prepared ? prepared.recipe : reuse ? await repeatRecipe(original,reuse,ai) : createRecipe(description,seconds,choices,mode,Boolean(plan))
           if (!live()) return interrupted()
-          if (!prepared) ledgerJobs.replace(requestId,{stage:'prepared',prepared:{recipe,title,plan,refinement}})
+          if (!prepared) ledgerJobs.replace(requestId,{stage:'prepared',prepared:{recipe,title,plan}})
           const file=join(root,requestId,'recipe.json')
           if (!existsSync(file)) store.freeze(requestId,recipe)
           else if (!isDeepStrictEqual(JSON.parse(readFileSync(file)),JSON.parse(JSON.stringify(recipe)))) throw Error()
@@ -177,7 +193,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       const {cost,lyrics} = result
       const song = {id:requestId, title, ...(recipe && {reusable:true}), ...(!recipe?.instrumental && choices?.voice!=='instrumental' && lyrics && {lyrics}), createdAt:new Date().toISOString(),
         ...(choices && {choices,submittedPrompt:description}),...(reuse && recipe.choices && {choices:recipe.choices}),
-        prompt, refinedPrompt, refineFailed, ...(!enhance && {enhance:false}),...(refinement && {refinement}), durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
+        prompt, refinedPrompt, refineFailed, ...(!enhance && {enhance:false}),durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
         costPending:cost === null, public:visibility, rating:null, cover:false}
       try {
         // Only validated bytes reach the checkpoint. The digest also guards
@@ -289,10 +305,6 @@ export function station(env = process.env, request = fetch, shutdown) {
         if (stage==='music' || stage==='refining') {
           const error=stage==='music' ? 'Recording interrupted. Check credits before retrying.' : 'AI request interrupted. Check credits. No music submitted.'
           ledgerJobs.finish(id,[409,{failed:true,error}])
-          continue
-        }
-        if (input.photo && !ai && !input.plan && !row.prepared) {
-          ledgerJobs.finish(id,[422,{failed:true,error:photoError}])
           continue
         }
         if (row.cancelled || input.ownerStamp!==ownerStamp(input.sessionId) || input.expiry<=Date.now() || locks().blocked[input.sessionId]) {
@@ -601,10 +613,10 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
     // Check after asynchronous photo processing, immediately before taking a
     // claim. Only a matching preview may consume its own title.
-    function checkTitle(excludePreview=false) {
-      if (!requestedTitle) return true
+    function checkTitle(excludePreview=false,name=requestedTitle) {
+      if (!name) return true
       try {
-        if (!titleTaken(requestedTitle,claimedTitles(excludePreview))) return true
+        if (!titleTaken(name,claimedTitles(excludePreview))) return true
       } catch {
         send(507,{failed:true,error:'Library storage unavailable. Nothing submitted.'})
         return false
@@ -615,33 +627,39 @@ export function station(env = process.env, request = fetch, shutdown) {
     // Optional owner review. Bind the approved brief to the exact input and unlock.
     if (req.url === '/refine') {
       if (!checkTitle()) return
-      if (!ai) return fail(503,refinementError)
+      if (!ai) return send(...rejection('unconfigured'))
       suggestions = suggestions.filter(time => time > now - 3600000)
       if (suggesting || suggestions.length >= 12) return fail(429,'Creative limit reached. Try later.')
       suggesting = true
       suggestions.push(now)
       try {
         reviewingTitle=requestedTitle
-        const plan = await prepare(prompt,seconds,choices,photo,slot,requestedTitle)
-        if (revoked.has(id)) return fail(401,'Station locked.')
+        const live=()=>session()===id && !draining && !shutdown?.aborted && !res.destroyed
+        const plan = await prepare(prompt,seconds,choices,photo,slot,requestedTitle,live)
+        if (!live()) return fail(401,'Station locked.')
         const token = randomBytes(16).toString('hex')
         preview = {token,plan,requestedTitle,prompt,seconds,choices,photoId,public:visibility,session:id,expires:Date.now()+300000}
         return send(200,{...plan,token})
-      } catch { return fail(422,photo ? photoError : refinementError) }
+      } catch (error) {
+        if (!session()) return fail(401,'Station locked.')
+        return send(...rejection(refinementReason(error)))
+      }
       finally { reviewingTitle=undefined; suggesting = false }
     }
     if (quiz.busy) return send(409,{reason:'busy',error:'Sound match is composing. Try again later.'})
     if (activeJob && (body.queue!==true || requestId===activeJob)) return activeJob === requestId ? send(202,progress) : send(409,{reason:'busy',error:'Station is composing. Try again later.'})
+    if (enhance && !reuse && !ai) return send(...rejection('unconfigured'))
     let approved = null
     if (body.preview !== undefined) {
-      if (!preview || preview.token !== body.preview || preview.session !== id || preview.expires <= now ||
+      if (!preview || preview.token !== body.preview || preview.session !== id || preview.expires <= Date.now() ||
           preview.requestedTitle!==requestedTitle || preview.public!==visibility || preview.photoId!==photoId || preview.prompt !== prompt || preview.seconds !== seconds || JSON.stringify(preview.choices)!==JSON.stringify(choices) ||
           (body.resolvedSeconds!==undefined && preview.plan.seconds!==body.resolvedSeconds)) {
         return fail(409,'Check Recent in Add to queue and review the request again before submitting.')
       }
+      if (!validTitle(preview.plan.title)) return fail(409,'Review this request again.')
       approved = preview.plan
     }
-    if (!checkTitle(Boolean(approved))) return
+    if (!checkTitle(Boolean(approved),approved?.title || requestedTitle)) return
     if (draining || shutdown?.aborted) return fail(503,'Station shutting down. Nothing submitted.')
     try {
       if (!ledgerJobs.capacity()) return fail(429,'Station limit reached. Try again in an hour.')

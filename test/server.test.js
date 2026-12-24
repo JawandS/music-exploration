@@ -38,8 +38,9 @@ async function setup(t, provider, env = config) {
     })
     return response
   }
+  let serial=0
   const post = (url,data,...rest) => send(url,url === '/song' ?
-    {seconds:30,requestId:randomUUID(),...data} : data,...rest)
+    {seconds:30,requestId:randomUUID(),...(env.OPENAI_API_KEY?{}:{enhance:false,title:'Test Passage '+(++serial)}),...data} : data,...rest)
   const login = async () => {
     const result = await post('/unlock',{password})
     const cookie = result.headers.get('set-cookie').split(';')[0]
@@ -66,7 +67,7 @@ test('access checks and rotation happen before generation', async t => {
   for (const auth of [{},{cookie:current.cookie},{session:current.session},{...current,session:'old'}]) {
     assert.equal((await post('/song',{prompt:'sun'},auth)).status,401)
   }
-  for (const prompt of [' ','a'.repeat(501)]) assert.equal((await post('/song',{prompt},current)).status,400)
+  for (const prompt of [' ','a'.repeat(501)]) assert.equal((await post('/song',{prompt,enhance:true},current)).status,400)
   assert.equal(called,0)
 })
 
@@ -76,7 +77,7 @@ test('serialized jobs, provider error privacy, recovery and hourly bound', async
   const prompts = []
   const {post,login} = await setup(t, (url,options) => {
     firstRequest ??= {url, ...options}
-    prompts.push(JSON.parse(options.body).composition_plan.chunks[0].positive_styles[0])
+    prompts.push(JSON.parse(options.body).prompt)
     if (prompts.length === 1) {
       started()
       return new Promise(resolve => {finish=resolve})
@@ -93,14 +94,13 @@ test('serialized jobs, provider error privacy, recovery and hourly bound', async
   assert.equal(firstRequest.headers.get('xi-api-key'),'fake')
   assert.equal(firstRequest.headers.get('content-type'),'application/json')
   assert.deepEqual(JSON.parse(firstRequest.body),{
-    with_timestamps:true, model_id:'music_v2_5',seed:JSON.parse(firstRequest.body).seed,
-    composition_plan:{chunks:[{text:'',duration_ms:30000,positive_styles:['rain'],negative_styles:[],context_adherence:'high'}]}
+    with_timestamps:true, model_id:'music_v2_5',prompt:'rain',music_length_ms:30000
   })
   assert.equal((await song('blocked')).status,409)
   finish(new Response('sensitive error',{status:403}))
   const failed = await first
   assert.equal(failed.status,502)
-  assert.deepEqual(await failed.json(),{failed:true,refineFailed:true,error:'Check Music access on your ElevenLabs key.'})
+  assert.deepEqual(await failed.json(),{failed:true,refineFailed:false,error:'Check Music access on your ElevenLabs key.'})
   for (let i=0;i<11;i++) assert.equal((await (await song('track '+i)).json()).prompt,'track '+i)
   assert.deepEqual(prompts.slice(0,3),['rain','track 0','track 1'])
   assert.equal((await song('extra')).status,429)
@@ -116,7 +116,7 @@ test('real HTTP request and audio response', {skip: !process.env.CI}, async t =>
   const login = await fetch(base+'/unlock',{method:'POST', headers, body:JSON.stringify({password})})
   headers.Cookie = login.headers.get('set-cookie').split(';')[0]
   headers['X-Radio-Session'] = (await login.json()).session
-  const song = await fetch(base+'/song',{method:'POST', headers, body:JSON.stringify({prompt:'jazz',seconds:30,requestId:randomUUID()})})
+  const song = await fetch(base+'/song',{method:'POST', headers, body:JSON.stringify({enhance:false,title:'Concrete Streets',prompt:'jazz',seconds:30,requestId:randomUUID()})})
   assert.equal(song.status,200)
   const recording = await fetch(base+'/songs/'+(await song.json()).id+'/audio',{headers})
   assert.equal(recording.headers.get('content-type'),'audio/mpeg')
@@ -314,4 +314,96 @@ test('Settings shows the loaded numeric version while health retains the full re
     assert.equal((await (await send('/health')).json()).revision,sha || 'local')
     assert(!page.includes('<!--version-->'))
   }
+})
+
+const plan={brief:'Dry snare with a steady brushed rhythm and soft reed melody.',title:'Stairs to the Dock',alternateTitle:'Further Inland',
+  lyrics:'',lyricMode:'none',hasNamedReferences:false,references:[]}
+const structured=value=>Response.json({status:'completed',output:[{type:'reasoning',summary:[]},
+  {type:'message',status:'completed',content:[{type:'output_text',text:JSON.stringify(value)}]}]})
+async function studio(t,responses) {
+  const calls=[],music=[]
+  let covers=0
+  const {post,send,login}=await setup(t,async(url,options)=>{
+    const body=JSON.parse(options.body)
+    if(url.endsWith('/responses')) {
+      calls.push(body)
+      return responses.shift()()
+    }
+    if(url.endsWith('/generations')) {covers++;return new Response(null,{status:403})}
+    music.push(body)
+    return audio()
+  },{...config,OPENAI_API_KEY:'fixture'})
+  const auth=await login()
+  const submit=(fields={},path='/song')=>post(path,{prompt:'Fixture request',seconds:30,...fields},auth)
+  return {calls,music,submit,read:id=>send('/jobs/'+id,null,auth),get covers(){return covers}}
+}
+test('rejected names repair only the name, keeping original approved words and sound choices',async t=>{
+  const first={...plan,title:'Recording 11',alternateTitle:'Fixture request',lyrics:'Fixture line',lyricMode:'supplied'}
+  const s=await studio(t,[()=>structured(first),()=>structured({...plan,brief:'Do not change',seconds:12})])
+  const fields={prompt:'Fixture request\n\nLyrics:\nFixture line',choices:{bass:'heavy'}}
+  const preview=await (await s.submit(fields,'/refine')).json()
+  assert.equal(preview.title,plan.title)
+  assert.equal(preview.seconds,30)
+  assert.deepEqual(s.calls.map(r=>r.text.format.name),['music_brief','song_titles'])
+  assert.equal(JSON.parse(s.calls[1].input).brief,preview.brief)
+  assert.equal(s.music.length,0)
+  const saved=await (await s.submit({...fields,preview:preview.token})).json()
+  assert.equal(saved.refinedPrompt,preview.brief)
+  assert.match(saved.refinedPrompt,/heavy/i)
+  assert.match(saved.refinedPrompt,/Dry snare/)
+  assert.equal(s.music[0].composition_plan.chunks[0].text,'Fixture line')
+  assert.equal(s.music.length,1)
+  assert.equal(s.calls.length,2)
+})
+test('retry policy inspects structured errors and refusal before allowing a second response',async t=>{
+  const bad=()=>new Response('bad',{status:503})
+  const refusal=()=>Response.json({status:'incomplete',output:[{type:'message',content:[{type:'refusal',refusal:'sensitive'}]}]})
+  const quota=()=>Response.json({error:{code:'insufficient_quota'}},{status:429})
+  const rate=after=>()=>Response.json({error:{code:'rate_limit_exceeded'}},{status:429,headers:{'retry-after':after}})
+  const malformed=()=>structured('not a plan')
+  const placeholder=()=>structured({...plan,title:'Untitled',alternateTitle:'Recording 99'})
+  for(const [responses,expected,reason] of [
+    [[bad,()=>structured(plan)],2],[[rate('0'),()=>structured(plan)],2],
+    [[malformed,()=>structured(plan)],2],[[bad,bad],2,'provider'],
+    [[refusal],1,'refusal'],[[quota],1,'provider'],[[rate('60')],1,'provider'],
+    [[()=>new Response(null,{status:401})],1,'provider'],
+    [[placeholder,placeholder],2,'title'],[[malformed,placeholder],2,'title'],
+    [[()=>Response.json({status:'failed',error:{code:'invalid_prompt'}})],1,'provider']
+  ]) {
+    const s=await studio(t,responses)
+    const requestId=randomUUID()
+    const result=await s.submit({requestId})
+    const details=await result.json()
+    assert.equal(s.calls.length,expected)
+    assert.equal(result.status,reason?422:200)
+    assert.equal(details.reason,reason)
+    assert.equal(s.music.length,reason?0:1)
+    if(reason) {
+      assert.equal(s.covers,0)
+      assert.doesNotMatch(JSON.stringify(details),/sensitive|Fixture request/)
+      assert.equal((await s.submit({requestId})).status,409)
+      assert.equal(s.calls.length,expected)
+    }
+  }
+})
+test('lock during transient backoff cancels repair, while a failed queue head releases the next request',async t=>{
+  const gate=Promise.withResolvers()
+  const s=await studio(t,[()=>{gate.resolve();return new Response(null,{status:503})}])
+  const result=s.submit()
+  await gate.promise
+  await s.submit({},'/lock')
+  assert.equal((await result).status,409)
+  assert.equal(s.calls.length,1)
+  assert.equal(s.music.length,0)
+  const hold=Promise.withResolvers()
+  const queue=await studio(t,[()=>hold.promise,()=>structured({}),()=>structured(plan)])
+  const first=randomUUID(),next=randomUUID()
+  assert.equal((await queue.submit({queue:true,requestId:first})).status,202)
+  assert.equal((await queue.submit({queue:true,requestId:next})).status,202)
+  hold.resolve(structured({}))
+  for(let i=0;i<100 && (await queue.read(next)).status===202;i++) await new Promise(r=>setTimeout(r,10))
+  assert.equal((await queue.read(first)).status,422)
+  assert.equal((await queue.read(next)).status,200)
+  assert.equal(queue.music.length,1)
+  assert.equal(queue.calls.length,3)
 })

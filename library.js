@@ -174,10 +174,11 @@ const normalize = text => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\
 
 const unsafeTitle = /[\p{C}\p{Zl}\p{Zp}<>@/\\]|\w\.\w{2,}|(?:\d\D*){6}|\b(?:https?|www|password|email|phone|address|private|secret|ignore|instructions?|prompt|generate|compose|lyrics|api key)\b/iu
 export function validTitle(title) {
-  if (!title || title.length>72 || / · [0-9A-F]{4}$/i.test(title)) return false
+  if (typeof title!=='string' || !title || title.length>72 || / · [0-9A-F]{4}$/i.test(title)) return false
   const text=title.normalize('NFKC')
   const name=normalize(text)
-  return Boolean(name) && !unsafeTitle.test(text) && !/^(?:recording *\p{N}+|untitled)$/u.test(name)
+  const placeholder=/^(?:(?:new |untitled )?(?:recording|track|song|composition)|untitled|placeholder|no title)(?: *(?:no *)?\p{N}+)?$/u
+  return Boolean(name) && !unsafeTitle.test(text) && !placeholder.test(name)
 }
 
 export function titleTaken(title,songs) {
@@ -212,7 +213,7 @@ export function titleFor(prompt,plan,songs) {
         unsafeTitle.test(candidate)) continue
     const title=candidate.trim()
     const name=normalize(title)
-    if (!name || name===input || used.has(name) || / · [0-9A-F]{4}$/i.test(title)) continue
+    if (!validTitle(title) || name===input || used.has(name) || / · [0-9A-F]{4}$/i.test(title)) continue
     if (candidate!==explicit && (input.includes(name) ||
         (sensitive.test(prompt) && name.split(' ').some(word=>word.length>=3 && input.split(' ').includes(word))) ||
         /^(?:amber|silver|indigo|violet|emerald|coral|golden|ruby) (?:horizon|tide|echo|skyline|dawn|afterglow|moon|drift)$/.test(name))) continue
@@ -224,9 +225,7 @@ export function titleFor(prompt,plan,songs) {
     if (plan?.references?.some(ref=>(' '+name+' ').includes(' '+normalize(ref)+' '))) continue
     return title
   }
-  let number=songs.length+1
-  while (used.has('recording '+number)) number++
-  return 'Recording '+number
+  return null
 }
 
 export function sharedPage(song) {

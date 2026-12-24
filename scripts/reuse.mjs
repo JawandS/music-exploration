@@ -7,6 +7,7 @@ import {recording,mp3} from './recording.mjs'
 import {createRecipe} from '../recipe.js'
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const before=process.argv[2]==='--before'
+const noAI=process.argv.includes('--without-ai')
 const root=resolve(before?process.argv[3]:'.')
 const {station}=await import(join(root,'server.js'))
 const {library}=await import(join(root,'library.js'))
@@ -14,7 +15,7 @@ const frames=await mkdtemp(join(tmpdir(),'reuse-'))
 console.log(frames)
 const password=randomUUID(),dir=await mkdtemp(join(tmpdir(),'station-'))
 const store=library(dir),id=randomUUID()
-const server=station({RADIO_DATA_DIR:dir,RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'fixture',OPENAI_API_KEY:'fixture'},async url=>{
+const server=station({RADIO_DATA_DIR:dir,RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'fixture',OPENAI_API_KEY:noAI?'':'fixture'},async url=>{
   if (url.endsWith('/subscription')) return Response.json({character_limit:1000,character_count:0})
   if (url.endsWith('/responses')) return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({index:0,value:'Softer drums.'})}]}]})
   assert(url.includes('/music/detailed/stream'))
@@ -38,6 +39,13 @@ async function run(width,colorScheme) {
   await page.goto(base)
   await page.fill('#password',password)
   await tap('#login button')
+  if (noAI) {
+    await tap('#createToggle')
+    assert(await page.isVisible('#noAI'))
+    assert(await page.isDisabled('#add'))
+    await shot('unavailable')
+    await tap('#close')
+  }
   if(!before && colorScheme==='dark') {
     await tap('#playSleeve')
   }
@@ -48,20 +56,22 @@ async function run(width,colorScheme) {
   if(!before){
     await tap('#reuse summary')
     await shot('same')
-    await page.fill('#tweak','Softer drums')
+    const tweak=noAI?'':'Softer drums'
+    assert.equal(await page.isDisabled('#tweak'),noAI)
+    if (tweak) await page.fill('#tweak',tweak)
     await tap('#fresh')
     await shot('adjust')
     await page.goBack()
     await tap('#saved-'+id+' .trackInfo')
     await tap('#reuse summary')
-    assert.equal(await page.inputValue('#tweak'),'Softer drums')
+    assert.equal(await page.inputValue('#tweak'),tweak)
     assert(await page.isChecked('#fresh'))
     assert.equal(posts.length,0)
     await page.locator('#repeat').evaluate(el=>{el.click();el.click()})
     await page.waitForSelector('#sheet',{state:'hidden'})
-    await page.waitForFunction(()=>document.querySelector('#add').disabled===false)
+    await page.waitForFunction(()=>document.querySelector('#title').textContent.includes('Take ') || document.querySelector('ol').textContent.includes('Take '))
     assert.equal(posts.length,1)
-    assert.deepEqual(posts[0].reuse,{id,tweak:'Softer drums',fresh:true})
+    assert.deepEqual(posts[0].reuse,{id,tweak,fresh:true})
     assert(store.get(posts[0].requestId)?.reusable)
     const title=store.get(posts[0].requestId).title
     assert.match(title,/^Last Ferry to the West Pier · Take [2-7]$/)
