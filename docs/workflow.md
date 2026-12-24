@@ -22,9 +22,17 @@ If delivery fails, record the handoff in docs/handoff.md and report the failure 
 
 ## Release version
 
-1. In the linked candidate after fetching `origin/main`, run `npm run release:prepare` with runtime edits present. It sets the package and both lockfile versions to the released patch plus one. It leaves planning-only changes and identical redeployments alone. Repeat after sync under the hold before final checks. Commit both manifests with the candidate before requesting UI review.
+Use **breaking.major.minor**. Choose the largest impact in the batch, increment that position once and reset every position to its right to zero.
+
+| Level | Use for | From 0.1.8 |
+| --- | --- | --- |
+| breaking | Incompatible changes | 1.0.0 |
+| major | Substantial compatible features | 0.2.0 |
+| minor | Fixes and smaller improvements | 0.1.9 |
+
+1. Fetch `origin/main` and run `npm run release:prepare -- --level major` in the linked candidate with runtime edits present, replacing `major` with the chosen level. Omitting the flag defaults to `minor` for a new batch. Preparation updates the package and both lockfile versions together. Planning and workflow edits alone and identical redeployments keep the released version. Repeat after sync under the hold. A retry keeps the prepared version. If the level changes, reconcile all three version fields with main before preparing again. Commit both manifests with the candidate before requesting UI review.
 2. Run `python3 scripts/test_release.py` to exercise the release history fixtures. From the clean candidate after fetching main and staging run `npm run release:check` before pushing and again before merging. This local gate compares the committed version against released main and runs the UI review check. Confirm the PR head still matches the checked commit. A retry or additional fix in the same batch keeps its number. Reconcile changed bases or inconsistent manifests before continuing.
-3. Compare the numeric label against the released package on both hosts. Redeploying an older artifact for rollback restores its original label. To ship a code revert as a new release, retain the current main manifests and prepare a new patch.
+3. Compare the numeric label against the released package on both hosts. Redeploying an older artifact for rollback restores its original label. To ship a code revert as a new release, retain the current main manifests and prepare a new version at the appropriate level.
 
 ## Browser access
 
@@ -89,9 +97,9 @@ Idle requests can begin from the authenticated Music 2.5 MP3 stream at 48 kHz an
 
 Create song can attach a photo for Generate. The browser resizes it to JPEG and the server checks dimensions and re-encodes it. OpenAI translates it into musical direction. If interpretation fails, no music is submitted. Dictation sends a short WebM clip for transcription and inserts editable text at the cursor. Dismissing the field or locking cancels capture. New photo songs keep the sanitized JPEG as their private cover. Sharing the song exposes only the audio and a neutral station icon, also used for OS artwork. Earlier uploads are unavailable. Dictation audio is discarded. Run `node scripts/sparkle.mjs` with Playwright Core and Chromium available for the two-request regression. Set PLAYWRIGHT_MODULE to its module path when installed separately.
 
-## Installing Unheard
+## Installing Jinx
 
-Open https://radio.jawand.dev/ in Android Chrome and choose Install app or Add to Home screen from the browser menu. When Chrome offers installation, station Settings also shows Install Unheard. Launch opens the station root. Installation on another hostname uses separate browser storage. The worker only supplies Retry when a station navigation fails to reach the network. It does not store a shell, songs or requests. Normal launches fetch the current release without reloading a playing tab.
+Open https://radio.jawand.dev/ in Android Chrome and choose Install app or Add to Home screen from the browser menu. When Chrome offers installation, station Settings also shows Install Jinx. Launch opens the station root. Installation on another hostname uses separate browser storage. The worker only supplies Retry when a station navigation fails to reach the network. It does not store a shell, songs or requests. Normal launches fetch the current release without reloading a playing tab.
 
 To compare screen-off audio privately, play a saved recording for 30 seconds with the screen locked. Repeat at the same point and volume on the same device and output route from https://radio.jawand.dev/?audio-check. In that tab tapping a Library cover opens the same recording directly in the browser player. This leaves the station and its temporary queue. Use the normal root URL to return. Do not share the media URL. Report sound, return position and any interruptions for each player separately.
 

@@ -56,6 +56,10 @@ async function run(width,colorScheme,guest) {
     await page.waitForFunction(title=>document.querySelector('#title').textContent===title,title)
   }
   await page.waitForFunction(()=>player.currentTime>.25)
+  if(!before) {
+    if(guest) assert.equal(await page.title(),title+' · Jinx')
+    else assert.equal(await page.evaluate(()=>navigator.mediaSession.metadata.artist),'Jinx')
+  }
   await shot('player')
   if(!before) await read(page,guest,tap,shot)
   assert.deepEqual(errors,[])

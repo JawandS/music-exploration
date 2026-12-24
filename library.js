@@ -202,14 +202,14 @@ export function sharedPage(song) {
   return Buffer.from(`<!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · Unheard</title><link rel="stylesheet" href="/style.css">
+<title>${title} · Jinx</title><link rel="stylesheet" href="/style.css">
 <body class="shared">
 <canvas id="wave" width="1" height="1" aria-hidden="true"></canvas>
 <main>
 ${sleeve ? '<img src="'+sleeve+'" alt="">' : ''}
 <h1>${title}</h1>
 <audio controls controlslist="nodownload" preload="metadata" src="${base}/audio"></audio>
-<div class="guestActions"><a href="/">Unheard</a><button id="lyrics" disabled hidden
+<div class="guestActions"><a href="/">Jinx</a><button id="lyrics" disabled hidden
   data-supported="${Boolean(song.lyrics)}" aria-label="Lyrics" title="Lyrics"></button></div>
 </main><script type="module" src="/shared.js"></script></body></html>`)
 }
