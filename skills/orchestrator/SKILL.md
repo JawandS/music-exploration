@@ -6,6 +6,7 @@ Read PRODUCT.md and BACKLOG.md. Use [planning-queue](../planning-queue/SKILL.md)
 
 ## Decide
 
+- Before answering a capability question or scoping provider-dependent work, run the [provider check](../provider-check/SKILL.md). Include the applicable official link and open verification question in the handoff.
 - Answer questions directly. Distinguish exploratory discussion from approval. Prioritize blockers to actual listening and the smallest useful experiment. Honor pauses immediately.
 - Record durable direction in PRODUCT. Keep only actionable owner decisions in TODO with direct links, environment and what to judge. Collect guided review edits together at the end. Keep deferred ideas in FUTURE with reconsideration triggers.
 - Give approved work a stable ID, outcome, constraints and observable checks. Separate research from implementation. Update changed requirements at their source. Use the live preview for routine design iteration. Never put credentials, real prompts or private recordings in public planning files.
