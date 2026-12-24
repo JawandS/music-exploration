@@ -25,9 +25,16 @@ If Git authentication fails after the gate, run `python3 scripts/dev.py connecto
 
 Use the existing **Music Orchestrator** and **Music Dev Agent** sessions. Locate the exact title with `list_threads` and verify the project root with `read_thread` before messaging. Keep thread IDs out of Git. Do not spawn a replacement if a session is missing.
 
-1. The orchestrator owns planning in the shared checkout on staging. Fetch and fast-forward only when clean. Commit scoped paths and push staging before dispatch. If the developer is idle, use `send_message_to_thread` once with the batch ID, revision, scope and return thread. Active developers pick up additions at sync. Send immediate coordination messages for pauses, changed scope or Git conflicts.
-2. The developer checks the latest staging backlog and worktrees before claiming a batch. Use a separate worktree for code. Leave the shared checkout on staging. Reconcile remote advances before integrating. Neither session resets the other's work, force pushes or stages unrelated paths.
-3. Before stopping, the developer checks staging again and sends the orchestrator one report via `send_message_to_thread` with batch, revision, deployed versus staging status, URL, verification, blockers and owner actions. The orchestrator closes verified work and communicates with the owner. Reports alone never trigger a new dispatch.
+Use one message per decision or handoff. Keep logs and screenshots in private files. Include paths and only the result needed to act. Use the existing return thread and `send_message_to_thread`. Never send a separate acknowledgment or mirror internal coordination to the owner.
+
+- **START** · Orchestrator publishes approved work on staging, then sends the compact `plan.py dispatch` output once if the developer is idle. Active developers reread staging at sync. Interrupt immediately for a pause, changed active scope or conflict. Combine related changes and avoid repeating the backlog.
+- **REVIEW** · Developer sends batch IDs, candidate SHA, paths to the [phone evidence](ui-review.md), verdict and gaps. Orchestrator inspects and replies once with the recorded approval or consolidated corrections for that SHA. For revisions, send only changes and new evidence.
+- **BLOCKED** · Name the blocked step, evidence and exact decision needed. Orchestrator resolves it or answers with the next action. If a decision needs the owner, ask once. A pending review alone is not a new blocker.
+- **DONE** · Developer rereads staging before stopping and sends one closeout per verified batch with IDs, live or staging status, revision, version and URL if deployed, outcome, limitations, spend and owner action if any. Combine a cleanup blocker with this report. Orchestrator verifies and closes the backlog. Closure is the receipt. Reply only for unresolved work.
+
+Deduplicate by batch, message type and revision. Handle new evidence, changed scope and urgent stops even on the same revision. Do not chase a pending decision or send a second dispatch after a closeout. Continue independent work while waiting.
+
+Keep the shared staging checkout clean. Fast-forward only when clean. Develop in a separate worktree and reconcile remote advances before integration. Neither session resets the other's work, force pushes or stages unrelated paths.
 
 If delivery fails, record the handoff in docs/handoff.md and report the failure once. Files cannot wake a session. No scheduled polling.
 

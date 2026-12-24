@@ -94,8 +94,12 @@ class Planning(unittest.TestCase):
         self.assertEqual(current, self.published())
 
     def test_dispatch_only_approved_published_work(self):
-        self.assertIn(self.base, self.plan("dispatch", "R1"))
-        self.assertIn("docs/ui-review.md", self.plan("dispatch", "R1"))
+        message = self.plan("dispatch", "R1").strip()
+        self.assertIn(self.base, message)
+        self.assertIn("R1", message)
+        self.assertIn("docs/ui-review.md", message)
+        self.assertIn("docs/workflow.md", message)
+        self.assertLessEqual(len(message), 160)
         self.plan("dispatch", "R11", fails=True)
         self.git("commit", "--allow-empty", "-qm", "Not pushed")
         self.assertIn("unpublished", self.plan("dispatch", "R1", fails=True))

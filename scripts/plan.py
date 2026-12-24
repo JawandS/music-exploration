@@ -163,10 +163,8 @@ def run(args, queue):
         ready(base)
         items = batches(docs[DOCS[0]])
         require(all(key in items for key in args.ids), "Dispatch only approved IDs on staging.")
-        print(f"Music Orchestrator dispatch {', '.join(args.ids)} at staging {base}. "
-              "Read AGENTS.md and current BACKLOG.md. Respect scope and pauses. "
-              "For UI follow docs/ui-review.md. Name the step removed, test recovery and send committed phone evidence before merge. "
-              "Report completion or blockers directly to Music Orchestrator.")
+        print(f"START {', '.join(dict.fromkeys(args.ids))} staging {base}. "
+              "See AGENTS.md, BACKLOG.md, docs/workflow.md and docs/ui-review.md.")
         return
     if cmd in ("publish", "close") and not held:
         ready(base)
