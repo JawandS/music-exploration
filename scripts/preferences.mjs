@@ -7,7 +7,7 @@ import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {station} from '../server.js'
 import {library} from '../library.js'
-import {recording} from './recording.mjs'
+import {recording,mp3} from './recording.mjs'
 import jpeg from 'jpeg-js'
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const frames=await mkdtemp(join(tmpdir(),'preferences-'))
@@ -35,7 +35,7 @@ async function run(width,colorScheme) {
         return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
       }
       music.push(JSON.parse(opts.body))
-      return new Response(recording(),{headers:{'content-type':'audio/mpeg','character-cost':'50'}})
+      return new Response(mp3(127),{headers:{'content-type':'audio/mpeg','character-cost':'50'}})
     })
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   const page=await browser.newPage({viewport:{width,height:width===320?640:844},colorScheme,hasTouch:true,isMobile:true})

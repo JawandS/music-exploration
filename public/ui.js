@@ -22,6 +22,7 @@ const paths = {
   refresh:'M20 10a8 8 0 1 0-.5 6M20 4v6h-6',
   close:'M6 6l12 12M6 18 18 6',
   listen:'M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H5q-2 0-2-2zM21 14h-4v7h2q2 0 2-2z',
+  lyrics:'M3 5h12M3 10h9M3 15h5M17 16V6l4 2M17 16a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   library:'M4 4v16M9 4v16M14 5l5 15',
   queue:'M3 5h14M3 11h9M3 17h5M17 12v10m-5-5h10',
   check:'M4 12l5 5L20 6', grip:'M6 9h12M6 15h12',

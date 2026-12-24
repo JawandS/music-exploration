@@ -1,3 +1,4 @@
+import {lyricsReader} from './lyrics.js'
 import {soundMatch} from './sound-match.js'
 import {learning} from './learning.js'
 import {period,guided} from './taste.js'
@@ -90,6 +91,7 @@ const number = new Intl.NumberFormat(undefined,{maximumFractionDigits:2})
 let libraryTimer, libraryVersion = 0, creditsVersion = 0
 
 const audio = new Audio()
+const lyrics=lyricsReader(audio)
 const taste=learning(audio,ownerRequest)
 const trace=playbackLog(audio,()=>!queue.length ? 'empty' : queue[0].ready ? 'ready' : 'pending')
 let mediaCover
@@ -193,6 +195,7 @@ function render() {
     mini.replaceChildren()
     if (active) mini.append(thumbnail(active),element('span',shortTitle(active)))
   }
+  lyrics.update(active)
   showVotes($('#vote'),active)
   sharing($('#visibility'),active)
   $('#vote').inert=$('#visibility').inert=Boolean(active?.streaming)
@@ -828,6 +831,7 @@ function resetStation(keepJob=false) {
   changing.clear()
   sharingPending.clear()
   art.clear()
+  lyrics.update(null)
   views.reset()
   build.reset()
   build.clearPalette()

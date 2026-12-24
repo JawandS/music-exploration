@@ -1,3 +1,4 @@
+import {performanceWords} from './performance.js'
 import jpeg from 'jpeg-js'
 import { sleeve as localSleeve } from './public/sleeve.js'
 import { shortTitle } from './public/ui.js'
@@ -43,6 +44,7 @@ export function library(root) {
   function get(id) {
     if (!validId(id) || !existsSync(path(id,'song.json'))) return null
     const song = JSON.parse(readFileSync(path(id,'song.json'),'utf8'))
+    if (song.lyrics) song.lyrics=performanceWords(song.lyrics,song.seconds)
     const coverPending=covers.has(id)
     const file=path(id,song.photoCover ? 'photo.jpg' : 'cover.jpg')
     const stat=lstatSync(file,{throwIfNoEntry:false})
@@ -207,6 +209,7 @@ export function sharedPage(song) {
 ${sleeve ? '<img src="'+sleeve+'" alt="">' : ''}
 <h1>${title}</h1>
 <audio controls controlslist="nodownload" preload="metadata" src="${base}/audio"></audio>
-<a href="/">Unheard</a>
+<div class="guestActions"><a href="/">Unheard</a><button id="lyrics" disabled hidden
+  data-supported="${Boolean(song.lyrics)}" aria-label="Lyrics" title="Lyrics"></button></div>
 </main><script type="module" src="/shared.js"></script></body></html>`)
 }

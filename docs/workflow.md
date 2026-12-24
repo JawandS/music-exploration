@@ -142,3 +142,11 @@ node scripts/shared.mjs
 node scripts/picker.mjs
 node scripts/first-add.mjs
 ```
+
+## Timed lyrics
+
+Full songs use [Music 2.5 detailed streaming](https://elevenlabs.io/docs/api-reference/music/compose-detailed-stream) with `with_timestamps: true` and 48 kHz, 192 kbps MP3. Sound match keeps its binary stream. The [provider schema](https://api.elevenlabs.io/openapi.json) names `audio_chunk`, `words_timestamps`, and integer `start_ms` and `end_ms` fields. SDK 2.86.0 serializes the flag but its string iterator parses individual lines as JSON. Read SSE at the intercepted fetch boundary instead. The exact audio payload envelope and live timing remain unverified. Use the next authorized recording to check them without logging content or resubmitting a paid job.
+
+Only validated performance words can enable Lyrics after save. No prompt reconstruction or historical conversion. The guest reader checks sharing again at `/s/:id/lyrics` on open and return. Revocation blocks new reads. It cannot recall words already received.
+
+Run `node --test test/performance.test.js` to compare the same 48 KB playback threshold under simulated delivery. Run `node scripts/lyrics.mjs` with the Playwright environment above for both players. Use `--before /path/to/previous/checkout` for comparison frames. The late artwork test checks streaming through save. These checks use no paid requests.

@@ -1,3 +1,4 @@
+import { readPerformance } from './performance.js'
 import { completeMp3 } from './progressive.js'
 const modelAccess = 'Check access to the Music 2.5 model in ElevenLabs.'
 const quota = 'Check your ElevenLabs credit balance and key spending limit.'
@@ -58,7 +59,7 @@ export class ProviderError extends Error {
   }
 }
 
-async function musicClient(key, request, failure) {
+async function musicClient(key, request, transport) {
   // Avoid loading the generated SDK tree on the path to Railway readiness.
   const { ElevenLabsClient } = await import('@elevenlabs/elevenlabs-js')
   return new ElevenLabsClient({
@@ -67,10 +68,16 @@ async function musicClient(key, request, failure) {
     logging: { silent: true },
     async fetch(url, options) {
       const response = await request(url, { ...options, redirect: 'error' })
-      if (response.ok && response.headers.get('content-type')?.startsWith('audio/')) return response
+      if (response.ok && response.headers.get('content-type')?.startsWith('audio/')) { transport.audio=response.body; return response }
+      if (response.ok && /^text\/event-stream(?:;|$)/i.test(response.headers.get('content-type'))) {
+        // The SDK exposes headers but omits the raw body. Retain the original
+        // stream at the fetch boundary, before its JSON-line deserializer.
+        transport.events=response.body
+        return response
+      }
 
       if (response.ok) await response.body?.cancel()
-      else failure.reason = await rejection(response)
+      else transport.reason = await rejection(response)
       return new Response(null, { status: response.ok ? 502 : response.status })
     }
   })
@@ -80,37 +87,41 @@ export function audioLimit(seconds) {
   return Math.max(4_000_000, seconds * 42_000 + 500_000)
 }
 
-export async function compose(prompt, seconds, key, request, feed) {
-  const failure = {}
-  const client = await musicClient(key,request,failure)
+export async function compose(prompt, seconds, key, request, feed, detailed=false) {
+  const transport = {}
+  const client = await musicClient(key,request,transport)
   const timeoutInSeconds = Math.max(150, 90 + seconds * 2)
-  let stream, cost = null
+  let stream, events, cost = null
   try {
-    const {data,rawResponse} = await client.music[feed ? 'stream' : 'compose']({
-      ...(feed && {outputFormat:'mp3_48000_192'}),
+    const {data,rawResponse} = await client.music[detailed ? 'composeDetailedStream' : 'stream']({
+      outputFormat:'mp3_48000_192', ...(detailed && {withTimestamps:true}),
       prompt, modelId: 'music_v2_5', musicLengthMs: seconds * 1000
     }, {
       // Keep the deadline active after response headers arrive.
       timeoutInSeconds, abortSignal: AbortSignal.timeout(timeoutInSeconds * 1000)
     }).withRawResponse()
-    stream = data
+    events = transport.events
+    stream = events || (detailed ? transport.audio : data)
     const header = rawResponse.headers.get('character-cost')
     if (/^\d+$/.test(header) && Number.isSafeInteger(Number(header))) cost = Number(header)
   } catch (error) {
-    throw new ProviderError(error.statusCode,failure.reason)
+    throw new ProviderError(error.statusCode,transport.reason)
   }
   let size = 0
   const chunks = []
-  for await (const part of stream) {
+  const push=part=>{
     size += part.length
     if (size > audioLimit(seconds)) throw new Error()
     chunks.push(part)
     feed?.push(part)
   }
+  let lyrics
+  if (events) lyrics=await readPerformance(stream,audioLimit(seconds),seconds,push)
+  else for await (const part of stream) push(part)
   if (!size) throw new Error()
   const audio=Buffer.concat(chunks)
-  if (feed && !completeMp3(audio,seconds)) throw new Error('Incomplete recording')
-  return {audio,cost}
+  if (!completeMp3(audio,seconds)) throw new Error('Incomplete recording')
+  return {audio,cost,lyrics}
 }
 
 export async function balance(key,request) {

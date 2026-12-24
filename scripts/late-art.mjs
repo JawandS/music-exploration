@@ -13,6 +13,9 @@ const frames=await mkdtemp(join(tmpdir(),'late-art-'))
 console.log('Private frames in',frames)
 const cover=jpeg.encode({width:128,height:128,data:Buffer.from(Array(128*128).fill([8,146,138,255]).flat())}).data
 const bytes=mp3(180)
+const event=(part,words=[])=>Buffer.from('event: audio_chunk\ndata: '+JSON.stringify({
+  audio_base64:part.toString('base64'),words_timestamps:words
+})+'\n\n')
 async function run(width,colorScheme,mode) {
   const dir=await mkdtemp(join(tmpdir(),'playback-'))
   const password=randomUUID(), art=Promise.withResolvers()
@@ -32,10 +35,10 @@ async function run(width,colorScheme,mode) {
       await art.promise
       return Response.json({data:[{b64_json:cover.toString('base64')}]})
     }
-    assert(url.includes('/music/stream'))
+    assert(url.includes('/music/detailed/stream'))
     composed++
-    return new Response(new ReadableStream({start(c){controller=c;c.enqueue(bytes.subarray(0,220000))}}),
-      {headers:{'content-type':'audio/mpeg','character-cost':'18'}})
+    return new Response(new ReadableStream({start(c){controller=c;c.enqueue(event(bytes.subarray(0,220000)))}}),
+      {headers:{'content-type':'text/event-stream','character-cost':'18'}})
   }
   const server=station({RADIO_PASSWORD:password,RADIO_DATA_DIR:dir,ELEVENLABS_API_KEY:'mock',OPENAI_API_KEY:'mock'},mock)
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
@@ -76,7 +79,7 @@ async function run(width,colorScheme,mode) {
     await tap('#createToggle')
     await page.fill('#description','Night roads and low strings')
     await tap('#soundChoices summary')
-    for (const value of ['instrumental','slow','heavy','intense']) await tap('#buildBody [value='+value+']')
+    for (const value of ['sung','slow','heavy','intense']) await tap('#buildBody [value='+value+']')
     await tap('#add')
     if (mode==='playing') {
       await page.waitForFunction(()=>document.querySelector('ol li small')?.textContent.includes('Refining'))
@@ -101,9 +104,14 @@ async function run(width,colorScheme,mode) {
       state.resolve()
       await page.waitForSelector('#question button')
     }
-    controller.enqueue(bytes.subarray(220000))
+    assert(await page.isDisabled('#lyrics'))
+    const position=await page.locator('#lyrics').boundingBox()
+    for(let i=220000;i<bytes.length;i+=240000) controller.enqueue(event(bytes.subarray(i,i+240000),
+      i===220000 ? [{word:'Signal',start_ms:10000,end_ms:11000}] : []))
     controller.close()
     await page.waitForFunction(()=>!document.querySelector('#add').disabled)
+    assert(await page.isEnabled('#lyrics'))
+    assert.deepEqual(await page.locator('#lyrics').boundingBox(),position)
     if (mode==='playing') assert(await page.isVisible('#question button'))
     if (mode==='paused') await tap('#play')
     const before=await page.evaluate(()=>[player.src,player.currentTime,document.activeElement.id])

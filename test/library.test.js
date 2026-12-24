@@ -1,3 +1,4 @@
+import {mp3} from '../scripts/recording.mjs'
 import {withDirection} from '../public/choices.js'
 // Keep cold SDK imports outside the four-second fixture response window.
 import '@elevenlabs/elevenlabs-js'
@@ -12,7 +13,7 @@ import {station} from '../server.js'
 const http = (name,fn)=>test(name,{skip:!process.env.CI},fn)
 const password = 'radio-fixture-password'
 const song = (fields={})=>({prompt:'private amber keys',seconds:30,requestId:randomUUID(),...fields})
-const audio = cost=>new Response('0123456789',{headers:{'content-type':'audio/mpeg',
+const audio = cost=>seconds=>new Response(mp3(seconds),{headers:{'content-type':'audio/mpeg',
   ...(cost == null ? {} : {'character-cost':String(cost)})}})
 const answer = text=>Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
 const cover = ()=>Response.json({data:[{b64_json:Buffer.from([255,216,255,1,1,1,255,217]).toString('base64')}]})
@@ -24,7 +25,10 @@ async function fixture(t,mock,options={}) {
   let server,base,headers
   async function restart() {
     if (server) await new Promise(resolve=>server.close(resolve))
-    server = station(env,mock)
+    server = station(env,async(url,options)=>{
+      const response=await mock(url,options)
+      return typeof response==='function' ? response(JSON.parse(options.body).music_length_ms/1000) : response
+    })
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
     base = 'http://127.0.0.1:'+server.address().port
     headers = {origin:base,'content-type':'application/json'}
@@ -83,17 +87,17 @@ http('private media, range playback, restart, ratings, selective publication and
   for(const path of [link,base+'/audio',base+'/cover','/library','/credits','/jobs/'+id]) {
     assert.equal((await get(path,false)).status,404)
   }
-  assert.equal((await get(base+'/audio',true,{range:'bytes=10-'})).status,416)
+  assert.equal((await get(base+'/audio',true,{range:'bytes=20000000-'})).status,416)
   const seek=await get(base+'/audio',true,{range:'bytes=3-5'})
   assert.equal(seek.status,206)
-  assert.equal(seek.headers.get('content-range'),'bytes 3-5/10')
-  assert.equal(await seek.text(),'345')
+  assert.equal(seek.headers.get('content-range'),'bytes 3-5/'+mp3(600).length)
+  assert.deepEqual(Buffer.from(await seek.arrayBuffer()),mp3(600).subarray(3,6))
   assert.equal((await post('/share',{id,public:true})).status,200)
   const page=await get(link,false)
   assert.equal(page.status,200)
   assert.match(page.headers.get('cache-control'),/no-store/)
   assert.doesNotMatch(await page.text(),/private amber keys|bright horns|127 credits|like|rating|cost|prompt/i)
-  assert.equal(await (await get(base+'/audio',false,{range:'bytes=-2'})).text(),'89')
+  assert.equal(await (await get(base+'/audio',false,{range:'bytes=-2'})).text(),'\0\0')
   assert.equal((await get(base+'/cover',false)).status,200)
   assert.equal((await post('/rate',{id,rating:'dislike'})).status,200)
   await post('/suggest',{})
@@ -208,7 +212,7 @@ http('a delayed estimate survives restart and never enters public responses',asy
   let now=start, reads=0
   t.mock.method(Date,'now',()=>now)
   const {get,post,list,restart}=await fixture(t,async url=>{
-    if (url.endsWith('/music')) return audio()
+    if (url.includes('/music/detailed/stream')) return audio()
     if (!url.endsWith('/usage-by-product-over-time')) throw new Error('Unexpected request')
     reads++
     return Response.json({
@@ -769,12 +773,11 @@ http('retired planning and stale song grants cannot spend even on an unlocked cl
 })
 
 http('streaming and saved audio share one submission, no partial guest or library access',async t=>{
-  const {mp3}=await import('../scripts/recording.mjs')
   const bytes=mp3(15)
   let calls=0,controller
   const {post,get,list}=await fixture(t,(url,options)=>{
     calls++
-    assert.match(url,/music\/stream\?output_format=mp3_48000_192/)
+    assert.match(url,/music\/detailed\/stream\?output_format=mp3_48000_192/)
     assert.equal(JSON.parse(options.body).model_id,'music_v2_5')
     return new Response(new ReadableStream({start(c){controller=c;c.enqueue(bytes.subarray(0,60000))}}),
       {headers:{'content-type':'audio/mpeg','character-cost':'77'}})
@@ -879,7 +882,7 @@ http('Dynamic preserves negated choices, filters optional titles and logs a boun
     const result=await response.json()
     assert.equal(result.seconds,seconds)
     assert.equal(result.refinement,seconds===180?'rejected':undefined)
-    assert.deepEqual(music.at(-1),{model_id:'music_v2_5',music_length_ms:seconds*1000,prompt:withDirection(choices,text)})
+    assert.deepEqual(music.at(-1),{with_timestamps:true,model_id:'music_v2_5',music_length_ms:seconds*1000,prompt:withDirection(choices,text)})
   }
   assert.equal(music.length,2)
   const failures=warnings.mock.calls.filter(call=>call.arguments[0]==='Refinement failed')
@@ -1138,7 +1141,6 @@ http('direct validation rejects conflicts before provider work or reservation, n
 })
 
 http('direct streaming without OpenAI recovers by ID after losing the submit response and never retries a refusal',async t=>{
-  const {mp3}=await import('../scripts/recording.mjs')
   const tracks=[]
   const {post,get}=await fixture(t,async(url,options)=>{
     tracks.push(JSON.parse(options.body))
@@ -1236,4 +1238,50 @@ http('unreadable title history stops review and submission without a provider ca
     assert.deepEqual(await response.json(),{failed:true,error:'Library storage unavailable. Nothing submitted.'})
   }
   assert.equal(calls,0)
+})
+
+http('detailed streams persist only timed performance words and honor guest revocation even for the owner',async t=>{
+  const bytes=mp3(3)
+  const timed=[{word:'Café',start_ms:200,end_ms:600},{word:'lights',start_ms:850,end_ms:1300}]
+  const submissions=[]
+  const {post,get,list,restart}=await fixture(t,async(url,opt)=>{
+    if(url.endsWith('/responses')) return answer(JSON.stringify({brief:'A heavy pulse and low singing.',lyricMode:'original',
+      lyrics:'Different draft',hasNamedReferences:false,references:[]}))
+    if(url.endsWith('/generations')) return cover()
+    assert.match(url,/music\/detailed\/stream\?output_format=mp3_48000_192/)
+    const input=JSON.parse(opt.body)
+    assert.equal(input.with_timestamps,true)
+    submissions.push(input.prompt)
+    const invalid=submissions.length>2
+    const event=(name,data)=>'event: '+name+'\r\ndata: '+JSON.stringify(data)+'\r\n\r\n'
+    const body=Buffer.from(': keepalive\r\n\r\n'+event('composition_plan',{words_timestamps:timed,private:'confidentialSentinel'})+
+      event('song_metadata',{title:'Not a title'})+[0,1].map(i=>event('audio_chunk',{
+        audio_base64:bytes.subarray(i*36000,(i+1)*36000).toString('base64'),
+        words_timestamps:[{...timed[i],secret:'confidentialSentinel',...(invalid && {word:'<script>'})}]
+      })).join('')+event('complete',{}))
+    return new Response(new ReadableStream({start(c){
+      for(let i=0;i<body.length;i+=37) c.enqueue(body.subarray(i,i+37))
+      c.close()
+    }}),{headers:{'content-type':'text/event-stream; charset=utf-8','character-cost':'12'}})
+  },{OPENAI_API_KEY:'mock'})
+  for(const [i,title] of ['Last Light','Evening Tide','Final Cut'].entries()){
+    const input=song({prompt:'Sing a song about dusk',title,enhance:i===1,seconds:3})
+    const link='/s/'+input.requestId
+    const saved=await (await post('/song',input)).json()
+    assert.equal(saved.cost,12)
+    assert.equal(saved.title,title)
+    assert.deepEqual(saved.lyrics,i===2?undefined:timed)
+    assert.deepEqual(Buffer.from(await (await get('/songs/'+saved.id+'/audio',false)).arrayBuffer()),bytes)
+    assert.equal((await post('/song',input)).status,409)
+    await restart()
+    assert.deepEqual((await list()).find(s=>s.id===saved.id).lyrics,saved.lyrics)
+    const html=await (await get(link,false)).text()
+    assert.doesNotMatch(html,/Café|confidentialSentinel|Different draft|Sing a song|Not a title|start_ms/)
+    const response=await get(link+'/lyrics',false)
+    if(i===2) assert.equal(response.status,404)
+    else assert.deepEqual(await response.json(),timed)
+    await post('/share',{id:saved.id,public:false})
+    for(const owner of [false,true]) assert.equal((await get(link+'/lyrics',owner)).status,404)
+  }
+  assert.deepEqual(submissions,['Sing a song about dusk','A heavy pulse and low singing.\n\nLyrics:\nDifferent draft','Sing a song about dusk'])
 })
