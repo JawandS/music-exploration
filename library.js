@@ -149,6 +149,19 @@ export function library(root) {
 
 const normalize = text => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
 
+const unsafeTitle = /[\p{C}\p{Zl}\p{Zp}<>@/\\]|\w\.\w{2,}|(?:\d\D*){6}|\b(?:https?|www|password|email|phone|address|private|secret|ignore|instructions?|prompt|generate|compose|lyrics|api key)\b/iu
+export function validTitle(title) {
+  if (!title || title.length>72 || / · [0-9A-F]{4}$/i.test(title)) return false
+  const text=title.normalize('NFKC')
+  const name=normalize(text)
+  return Boolean(name) && !unsafeTitle.test(text) && !/^(?:recording *\p{N}+|untitled)$/u.test(name)
+}
+
+export function titleTaken(title,songs) {
+  const name=normalize(title)
+  return songs.some(song=>normalize(shortTitle(song))===name)
+}
+
 // A rejected name must never discard an otherwise usable composition.
 export function titleFor(prompt,plan,songs) {
   const used=new Set(songs.map(song=>normalize(shortTitle(song))))
@@ -160,7 +173,7 @@ export function titleFor(prompt,plan,songs) {
   const explicit=plan && !sensitive.test(prompt) ? prompt.match(naming)?.[1] : null
   for (const candidate of [explicit,...(plan?.titles || [])]) {
     if (typeof candidate!=='string' || candidate.length>72 ||
-        /[\p{C}\p{Zl}\p{Zp}<>@/\\]|\w\.\w{2,}|(?:\d\D*){6}|\b(?:https?|www|password|email|phone|address|private|secret|ignore|instructions?|prompt|generate|compose|lyrics|api key)\b/iu.test(candidate)) continue
+        unsafeTitle.test(candidate)) continue
     const title=candidate.trim()
     const name=normalize(title)
     if (!name || name===input || used.has(name) || / · [0-9A-F]{4}$/i.test(title)) continue
