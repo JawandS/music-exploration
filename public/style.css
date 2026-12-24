@@ -78,10 +78,21 @@ strong svg { color:var(--rust); width:24px }
   position:relative; width:min(57vw,280px); margin:auto;
   isolation:isolate; transform:translateX(-8%);
 }
-.record::before {
+.record::before, #player .record::after {
   content:""; position:absolute; inset:4% -16% 4% 24%; z-index:-1; border-radius:50%;
+}
+.record::before {
   background:repeating-radial-gradient(#202523 0 2px,#393e3c 2.5px,#1e2120 3.5px);
   box-shadow:0 3px 6px #180c0426;
+}
+/* Only the asymmetric reflection needs to turn. Circular grooves and the
+   cast shadow remain sharp at small sizes, even on fractional CSS pixels. */
+#player .record::after {
+  background:conic-gradient(from 7deg,transparent,#d5efff36 23deg,transparent 53deg,
+    #ffd7ad13 110deg,transparent 146deg,#d8f0ff2e 185deg,transparent 203deg,
+    #d8f0ff14 227deg,transparent 249deg,#bdd9ff20 292deg,transparent 332deg);
+  transform:rotate(var(--vinyl-turn,0turn));
+  pointer-events:none;
 }
 .record canvas:first-child { display:block; width:100%; border-radius:6px; box-shadow:0 8px 20px #231a102b }
 #gate .record, #player:has(#transport[hidden]) .record { width:min(60vw,32svh,260px); margin-block:clamp(8px,11svh,120px) 32px }
@@ -105,7 +116,13 @@ strong svg { color:var(--rust); width:24px }
 @media (max-width:440px), (min-width:960px) { #title { flex-basis:100% } }
 #vote { color:var(--muted) }
 
-.controls { justify-content:center; gap:24px }
+.controls { position:relative; justify-content:center; gap:clamp(6px,calc(50% - 124px),24px) }
+.controls #repeatOne { position:absolute; right:0 }
+#repeatOne { border-radius:50%; color:var(--muted) }
+#repeatOne svg { fill:none; width:24px; height:24px }
+#repeatOne[aria-pressed=true] { background:var(--action); color:var(--on-action) }
+#repeatOne[aria-pressed=true]:focus-visible { outline-color:var(--on-action) }
+.shared #repeatOne[aria-pressed=false] { background:var(--paper) }
 #previous svg { transform:scaleX(-1) }
 #previous:disabled { opacity:.35 }
 #play { width:60px; height:60px; border-radius:50% }
@@ -525,7 +542,7 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
 #lyrics, #songInfo { width:44px; flex:none }
 .shared #lyrics { margin-left:auto }
 #lyrics:disabled { color:light-dark(#848484,#999); opacity:1; cursor:default }
-.guestActions { display:grid; grid-template-columns:auto 44px; align-items:center; gap:12px }
+.guestActions { display:grid; grid-template-columns:auto 44px 44px; align-items:center; gap:12px }
 .shared #wave[data-active] ~ main #lyrics { background:var(--paper); border-radius:50% }
 .sleeveArea { display:flow-root; width:100%; position:relative; isolation:isolate }
 .shared .sleeveArea img { display:block }

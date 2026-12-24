@@ -6,9 +6,9 @@ import { sleeve, loadCover } from './sleeve.js'
 import { dictation } from './dictate.js'
 import { checkedIdea, readChoices } from './choices.js'
 import { builder, describe } from './build.js'
-import { playbackLog, icon, setupViews, shortTitle } from './ui.js'
+import { repeatOne, playbackLog, icon, setupViews, shortTitle } from './ui.js'
 import { fields, indexSong, matches, words } from './catalog.js'
-import { createMix, enqueueManual, moveTrack } from './mix.js'
+import { soundKey, createMix, enqueueManual, moveTrack } from './mix.js'
 import { playerArt } from './art.js'
 const views = setupViews()
 const $ = selector => document.querySelector(selector)
@@ -91,6 +91,8 @@ const number = new Intl.NumberFormat(undefined,{maximumFractionDigits:2})
 let libraryTimer, libraryVersion = 0, creditsVersion = 0
 
 const audio = new Audio()
+const looping=repeatOne(audio,()=>active?.streaming)
+let waitingForSave=false
 const lyrics=lyricsReader(audio)
 const taste=learning(audio,ownerRequest,()=>{
   // Re-rank saved suggestions only. Current and manually ordered songs stay put.
@@ -171,10 +173,14 @@ $('#playSleeve').onclick=()=>{
   }
 }
 
+let anchor
 function refill() {
+  const nextAnchor=active && active.id+':'+soundKey(active)
+  const changed=anchor!==nextAnchor
+  anchor=nextAnchor
   for (let i=queue.length-1;i>=0;i--) {
     const item=queue[i]
-    if (item.auto && (!autoQueue.checked || !active || item.rating==='dislike' ||
+    if (item.auto && (changed || !autoQueue.checked || !active || item.rating==='dislike' ||
         item.available===false || item.id===active.id)) queue.splice(i,1)
   }
   idlePick=null
@@ -362,6 +368,8 @@ function dispose(track) {
 
 let retryTrack
 function playbackFailure() {
+  looping.reset()
+  waitingForSave=false
   retryTrack=active
   mix.remove(active?.id)
   if (!active) return
@@ -392,6 +400,8 @@ function previous() {
 }
 
 function advance(next = queue[0]?.ready ? queue.shift() : undefined, back=false, autoplay=true, source='advance') {
+  looping.reset()
+  waitingForSave=false
   trace.note(source+(!next ? (queue.length ? '-pending' : '-empty') : autoplay ? '-selected' : '-held'))
   if (source==='skip') taste.skip()
   if (!back && started && active && sessionId) {
@@ -677,6 +687,16 @@ async function generate(checkOnly = false,track=pausedJob || queue.find(item=>!i
     if (track.reuse && reuseDrafts.get(track.reuse.id)===track.reuse) reuseDrafts.delete(track.reuse.id)
     delete track.reuse
     Object.assign(track,song,{ready:true})
+    if (active===track) {
+      looping.sync()
+      if (waitingForSave) {
+        waitingForSave=false
+        if (looping.enabled) {
+          audio.src='/songs/'+song.id+'/audio'
+          play('repeat')
+        } else advance(undefined,false,true,'ended')
+      }
+    }
   } catch (error) {
     if (revision !== epoch || sessionId !== originalSession) return
     if (error.status === 401) {
@@ -795,7 +815,13 @@ $('#seek').oninput = event => {
 }
 $('#previous').onclick = previous
 $('#skip').onclick=()=>advance(undefined,false,true,'skip')
-audio.onended=()=>advance(undefined,false,true,'ended')
+audio.onended=()=>{
+  if (looping.enabled && active?.streaming) {
+    waitingForSave=true
+    return
+  }
+  advance(undefined,false,true,'ended')
+}
 const media = navigator.mediaSession
 let metadataKey
 function updateMedia() {

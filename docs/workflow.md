@@ -117,7 +117,9 @@ Inspect both themes at 390×844, 320×640, 430×932 and a desktop width. Use dis
 
 Create song has a private draft with optional sound choices. Generate submits it once. The station validates bass, pace, energy, voice, style, instruments and mood before refinement, binds them to the preview and puts their direction first in the submitted prompt even on fallback. A Dynamic request can use a concise 90–150 second arrangement. Fixed timing remains available.
 
-Only Generate submits music. The old planner and its song grants return 410. The sleeve plays a favorite or resumes the current song. Auto queue stores an opt-out locally and fills up to two slots from available saved songs after playback begins. Explicit requests have priority. Advancing never commissions new music.
+Only Generate submits music. The old planner and its song grants return 410. The sleeve plays a favorite or resumes the current song. Auto queue stores an opt-out locally and fills up to two slots from available saved songs after playback begins. Explicit requests have priority. Advancing never commissions new music. Only the current ID and substantive sound cues invalidate stale automatic suggestions. Dismissing a suggestion must preserve every preceding row. Check the same synthetic catalog with `node scripts/repeat.mjs` and run `node scripts/journey.mjs` to verify stable queue order.
+
+Repeat one uses native looping and preserves the existing selection, history, question and queue. For a progressive request, do not rewind until the recording is saved. Verify two wraps on each player, turning off, manual track changes, error and lock. The exposed vinyl uses the existing analysis for one turn per four beats, falling back to 72 BPM. Check rotation, steady sleeve bounds, pause and reduced motion with `node scripts/vinyl.mjs`. Synthetic timing tests do not establish tempo accuracy for every recording.
 
 The server setting `MUSIC_PREFERENCES` is optional. Set or remove it and restart to change private defaults. It guides creative text requests only. Never log its value. Explicit choices, descriptions and lyrics take priority.
 
