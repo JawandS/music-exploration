@@ -1,3 +1,4 @@
+import {structuredFixture} from '../scripts/plan-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -6,7 +7,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {creative} from '../creative.js'
 import {hints,preferences} from '../taste.js'
-import {createRecipe,repeatRecipe} from '../recipe.js'
+import {repeatRecipe} from '../recipe.js'
 import {compose} from '../music.js'
 import {mp3} from '../scripts/recording.mjs'
 
@@ -25,7 +26,7 @@ function fixture(brief,lyrics='') {
     calls.push(body)
     const result=body.text.format.name==='song_idea' ? {prompt:brief,choices} :
       {brief,hasNamedReferences:false,references:[],lyrics,lyricMode:lyrics?'supplied':'none'}
-    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(result)}]}]})
+    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(structuredFixture(result))}]}]})
   })
   return {ai,calls}
 }
@@ -57,7 +58,7 @@ test('one scoped preference reaches ideas and instrumental production styles acr
       assert.match(instructions,/shift rhythmic accents/)
       assert.match(instructions,/unchanged loop/)
     }
-    const recipe=createRecipe(plan.brief,15,draft.choices,15,true)
+    const recipe=plan.recipe
     const {composition_plan}=await submitted(plan.brief,recipe)
     for (const chunk of composition_plan.chunks) {
       assert.equal(chunk.text,'')
@@ -98,7 +99,7 @@ test('supplied words stay exact, intentional returns are retained, direct and re
   for (const brief of ['Soul with soft keys under a low melody.','Soul hook returns over a thinner backing.']) {
     const {ai,calls}=fixture(brief,lyrics)
     const plan=await ai.refine(source,15,[],{voice:'sung'},null,guidance)
-    const recipe=createRecipe(plan.brief,15,{voice:'sung'},15,true)
+    const recipe=plan.recipe
     const body=await submitted(plan.brief,recipe)
     assert.equal(body.composition_plan.chunks.map(c=>c.text).join('\n'),lyrics)
     assert.ok(body.composition_plan.chunks.every(c=>c.positive_styles.some(s=>s.includes('return'))))
@@ -115,8 +116,8 @@ test('supplied words stay exact, intentional returns are retained, direct and re
 test('a long existing draft leaves space for the original idea before optional detail',async()=>{
   const brief='Sparse strings with muted accents.'
   const {ai}=fixture(brief)
-  const draft='Rain '.repeat(86).trim()
+  const draft='Rain '.repeat(1586).trim()
   const idea=await ai.suggest([],{variety:'evolving'},{prompt:draft})
   assert.equal(idea.prompt,brief)
-  assert.ok(idea.prompt.length+1+draft.length<=500)
+  assert.ok(idea.prompt.length+1+draft.length<=8000)
 })

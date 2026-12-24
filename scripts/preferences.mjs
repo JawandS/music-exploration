@@ -1,4 +1,4 @@
-import {fixtureBrief} from '../scripts/plan-fixture.mjs'
+import {fixtureBrief,structuredFixture} from './plan-fixture.mjs'
 // Loopback only. Keep native playback, overriding played ranges to advance the
 // listening threshold without relying on a seek or waiting through three songs.
 import assert from 'node:assert/strict'
@@ -31,8 +31,8 @@ async function run(width,colorScheme) {
       if (url.endsWith('subscription')) return Response.json({character_limit:1000,character_count:50})
       if (url.endsWith('generations')) return new Response(null,{status:503})
       if (url.endsWith('/responses')) {
-        const text=JSON.stringify({brief:'Heavy low end, bouncy broken drums and slow pulse with intense energy. No vocals.',title:'Low Water',alternateTitle:'Distant Tide',
-          seconds:127,hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''})
+        const text=JSON.stringify(structuredFixture({brief:'Heavy low end, bouncy broken drums and slow pulse with intense energy. No vocals.',title:'Low Water',alternateTitle:'Distant Tide',
+          seconds:127,hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''}))
         return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
       }
       music.push(fixtureBrief(JSON.parse(opts.body)))

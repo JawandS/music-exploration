@@ -1,4 +1,4 @@
-import {disagreements,clearText} from './choices.js'
+import {disagreements,clearText,maxDescription} from './choices.js'
 const options = {
   groove:['Bouncy','Driving','Loose'],
   bass:['Light','Balanced','Heavy'],
@@ -13,7 +13,7 @@ export function describe(choices={}) {
     voice && capital(voice),style,mood,instruments,groove,texture].filter(Boolean).join(' · ')
 }
 
-export function builder() {
+export function builder(syncCreate) {
   const $ = id => document.getElementById(id)
   const fields = {texture:$('texture'),style:$('style'), mood:$('moodText'), instruments:$('instruments')}
   let editing={}, selected, version=0
@@ -85,7 +85,9 @@ export function builder() {
   function selection() {
     const choices={...editing}, origins={}, overrides=[], changes={}, pending=[]
     for (const key of Object.keys(choices)) origins[key]=sources[key]
-    for (const {field,value} of disagreements(editing,original())) {
+    // Do not parse or rewrite an oversized paste while it is being edited.
+    const conflicts=description.value.length>maxDescription ? [] : disagreements(editing,original())
+    for (const {field,value} of conflicts) {
       const source=sources[field]
       const resolution=source==='manual' ? decisions[field] : 'text'
       if (!resolution) {
@@ -130,7 +132,7 @@ export function builder() {
     const {choices,pending}=current
     // A generated cue must neither veto a later tap nor mask a confirmed
     // override by making the combined text look like a mixed request.
-    if (idea) {
+    if (idea && description.value.length<=maxDescription) {
       const clashes=disagreements(choices,idea).map(c=>c.field)
       clashes.push(...current.overrides)
       for (const key of Object.keys(current.changes)) if (!choices[key]) clashes.push(key)
@@ -142,6 +144,7 @@ export function builder() {
         description.setRangeText(idea,start,end+skip,'preserve')
       }
     }
+    syncCreate()
     $('undoSound').hidden=!undo
     $('resetChoices').disabled=!Object.keys(editing).length
     for (const node of $('starters').children) node.setAttribute('aria-pressed',chosen===node.value)

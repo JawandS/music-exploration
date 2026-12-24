@@ -1,3 +1,4 @@
+export const maxDescription=8000
 // Fixed order also gives equivalent selections a stable preview identity.
 const traits = {
   groove:{bouncy:'springy syncopation with a buoyant bounce',driving:'insistent forward motion',loose:'laid-back swing behind the beat'},
@@ -8,7 +9,13 @@ const traits = {
   texture:null, style: null, mood: null, instruments: null
 }
 
+// Timed production headings are not lyrics. Keep offsets stable for the
+// same conflict decisions in the form and at API admission.
+function timed(prompt) {
+  return (prompt.match(/\bbars?\s*\d+\s*(?:[-–—]|to|through)\s*\d+|\b\d+\s*[- ]?bars?\b|\d+:\d\d\s*[-–—]\s*\d+:\d\d/gi)?.length || 0)>=2
+}
 export function lyricBlock(prompt) {
+  if (timed(prompt)) return prompt.match(/(?:^|\n)\s*(?:lyrics|letra|paroles)\s*:\s*([\s\S]+)/iu)
   return prompt.match(/(?:\b(?:lyrics|verse|chorus|letra|paroles)\s*:\s*|(?=\[(?:verse|chorus|hook|bridge|lyrics)\b[^\]]*\]))([\s\S]+)/iu)
 }
 
@@ -29,7 +36,7 @@ const negative=/\b(?:not|avoid|exclude|without|no|never use|do not use|don't use
 
 function vocalCues(prompt) {
   const cues=[]
-  const block=lyricBlock(prompt) || prompt.match(/(?:\b(?:hook|bridge)\s*:\s*|\[coro\b[^\]]*\]\s*)\S[\s\S]*/iu)
+  const block=lyricBlock(prompt) || !timed(prompt) && prompt.match(/(?:\b(?:hook|bridge)\s*:\s*|\[coro\b[^\]]*\]\s*)\S[\s\S]*/iu)
   if (block) cues.push({start:block.index,end:prompt.length,value:'vocal',words:true})
   let text=prompt.slice(0,block?.index).replace(quoted,(match,start)=>{
     const delivery=match.match(/^(rap(?:ping)?|sing(?:ing)?)\b/i)?.[0]
@@ -58,6 +65,13 @@ function vocalCues(prompt) {
       cues.push({value,start,end:index+match.length,negated:!!neg})
       return blank(match)
     })
+  }
+  // Silence in an individual section can coexist with another lead.
+  if (timed(prompt) && cues.some(c=>!c.negated && c.value!=='instrumental')) {
+    const first=prompt.search(/\bbars?\s*\d+|\b\d+\s*[- ]?bars?\b|\d+:\d\d\s*[-–—]/i)
+    for (let i=cues.length-1;i>=0;i--) {
+      if (cues[i].value==='instrumental' && cues[i].start>first) cues.splice(i,1)
+    }
   }
   // Carry exclusions only across a joined list of vocal terms.
   cues.sort((a,b)=>a.start-b.start)

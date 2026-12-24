@@ -1,10 +1,15 @@
 import {takeTitle,validTitle} from '../library.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createRecipe,repeatRecipe,validate} from '../recipe.js'
+import {repeatRecipe,validate} from '../recipe.js'
+import {arrange,sourceMap} from '../score.js'
+function score(positive,negative=[],seconds=20,lyrics='',choices) {
+  const prompt=choices?.voice==='instrumental'?'Instrumental':''
+  return arrange({positive,negative,sections:[{name:'',positive:[],negative:[],lyrics,seconds:null,bars:null}]},sourceMap(prompt).map,seconds,choices,seconds,prompt)
+}
 
 test('protect exclusions and instrumental intent during one-style edits',async()=>{
-  const source=createRecipe('Dry drums. No guitar. Instrumental.',20,{voice:'instrumental'},20)
+  const source=score(['Dry drums.','Instrumental.'],['guitar'],20,'',{voice:'instrumental'})
   for (const [index,value] of [[1,'Add guitar.'],[0,'Electric guitars.'],[0,'Sung verses.'],[3,'Anything.'],[0,'No bass.']]) {
     await assert.rejects(repeatRecipe(source,{id:'fixture',tweak:'change'},{
       editStyle(styles,tweak,exclude){
@@ -17,7 +22,7 @@ test('protect exclusions and instrumental intent during one-style edits',async()
 })
 
 test('fresh seeds, long sections, labels, duration and style bounds',()=>{
-  const build=()=>createRecipe('Dry drums.',600,null,600)
+  const build=()=>score(['Dry drums.'],[],600)
   const a=build(),b=build()
   assert.notEqual(a.payload.seed,b.payload.seed)
   assert.equal(a.payload.composition_plan.chunks.length,5)
@@ -39,25 +44,25 @@ test('variation names stay short, unique and independent of private titles',()=>
 })
 
 test('tempo and genre remain style fields, even across long sparse vocal plans',()=>{
-  const recipe=createRecipe('Phonk, 156 BPM, dry percussion. No brass.\n\nLyrics:\n[Verse]\nFixture line',238,null,238,true)
+  const recipe=score(['Phonk','156 BPM','dry percussion'],['brass'],238,'[Verse]\nFixture line')
   const chunks=recipe.payload.composition_plan.chunks
-  assert.deepEqual(chunks.map(c=>c.text),['[Verse]\nFixture line','[Instrumental]'])
+  assert.deepEqual(chunks.map(c=>c.text),['[Verse]\nFixture line',''])
   for (const c of chunks) {
     assert.deepEqual(c.positive_styles.slice(0,2),['Phonk','156 BPM'])
     assert.deepEqual(c.negative_styles,['brass'])
     assert.doesNotMatch(c.text,/phonk|BPM|brass/i)
   }
-  assert(createRecipe('Instrumental',238,null,238).payload.composition_plan.chunks.every(c=>!c.text))
+  assert(score(['Instrumental'],[],238).payload.composition_plan.chunks.every(c=>!c.text))
 })
 
 test('negated lists stay together and never promote a banned instrument',()=>{
-  const [chunk]=createRecipe('Slow soul, no piano, guitar, or drums.\n\nLyrics:\n[Verse]\nFixture',180,null,180,true).payload.composition_plan.chunks
+  const [chunk]=score(['Slow soul'],['piano','guitar','drums'],180,'[Verse]\nFixture').payload.composition_plan.chunks
   assert.deepEqual(chunk.negative_styles,['piano','guitar','drums'])
-  assert.deepEqual(chunk.positive_styles,['Slow soul, no piano, guitar, or drums.'])
+  assert.deepEqual(chunk.positive_styles,['Slow soul'])
 })
 test('tempo and positive imperatives do not become negative styles',()=>{
   for (const suffix of ['bright synths, 140 BPM','use guitar and 128 BPM']) {
-    const [chunk]=createRecipe('No drums, '+suffix,30,null,30,true).payload.composition_plan.chunks
+    const [chunk]=score([suffix],['drums'],30).payload.composition_plan.chunks
     assert.deepEqual(chunk.negative_styles,['drums'])
   }
 })

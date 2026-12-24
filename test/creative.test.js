@@ -1,3 +1,4 @@
+import {fixtureText} from '../scripts/plan-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { creative, refinementReason } from '../creative.js'
@@ -8,7 +9,7 @@ const rewrite = (brief, lyrics='', references=[], hasNamedReferences=references.
 function answer(text, status = 'completed') {
   return Response.json({ status, output: [
     { type: 'reasoning' },
-    { type: 'message', content: [{ type: 'output_text', text }] }
+    { type: 'message', content: [{ type: 'output_text', text:fixtureText(text) }] }
   ] })
 }
 
@@ -31,7 +32,7 @@ test('refinement preserves exact lyrics and duration context in a bounded reques
   const body = JSON.parse(sent.body)
   assert.equal(body.store, false)
   assert.equal(body.model, 'gpt-6.3-astra')
-  assert.equal(body.max_output_tokens, 6144)
+  assert.equal(body.max_output_tokens, 12288)
   assert.deepEqual(body.reasoning, {effort:'low'})
   assert.equal(body.temperature, undefined)
   assert.deepEqual(JSON.parse(body.input), { prompt: original, seconds: 120 })
@@ -97,7 +98,7 @@ test('missing key or overlong input incurs no request', async () => {
   let calls = 0
   const request = () => { calls++ }
   await assert.rejects(creative(undefined,request).suggest([]), failure)
-  await assert.rejects(creative('fixture',request).refine('a'.repeat(501),30), failure)
+  await assert.rejects(creative('fixture',request).refine('a'.repeat(8001),30), failure)
   assert.equal(calls,0)
 })
 
@@ -134,9 +135,10 @@ test('oversized responses cancel the stream, timeouts abort the provider request
   assert.deepEqual(deadline.mock.calls.map(call => call.arguments[0]),[30000,240000])
 })
 
-test('provider brief can preserve long supplied lyrics beyond the owner input bound', async () => {
-  const tools = creative('fixture', async () => rewrite('a'.repeat(100),'b'.repeat(410)))
-  assert.equal((await tools.refine('b'.repeat(410),45)).brief.length,520)
+test('provider brief can preserve long supplied lyrics in multiple lines', async () => {
+  const words=('b'.repeat(136)+'\n').repeat(3).trim()
+  const tools = creative('fixture', async () => rewrite('a'.repeat(100),words))
+  assert.equal((await tools.refine(words,45)).brief.length,520)
 })
 
 test('decoded JPEG bytes must fit the library reservation', async () => {
@@ -244,7 +246,7 @@ test('new vocal lyrics, supplied lines, explicit continuation, reference and ins
     await assert.rejects(vocal.refine(input,20),failure)
   }
   for(const input of ['Distant synths','Wordless choir','Instrumental','Cold and misty']) {
-    assert.doesNotMatch((await makePlan({}).refine(input,30)).brief,/Lyrics:/)
+    assert.doesNotMatch((await makePlan({brief:input==='Instrumental'?'Gentle instrumental with distant strings.':'Distant synths behind a wordless choir.'}).refine(input,30)).brief,/Lyrics:/)
   }
   const extension=makePlan({lyrics,lyricMode:'extend'})
   await assert.rejects(extension.refine('Waltz. Lyrics: En la plaza sin reloj',20),failure)
@@ -252,7 +254,7 @@ test('new vocal lyrics, supplied lines, explicit continuation, reference and ins
   await assert.rejects(makePlan({lyrics:'Hidden Coast in my pocket',lyricMode:'original',hasNamedReferences:true,
     references:['Hidden Coast']}).refine('Sing about time like Hidden Coast',25),failure)
   const full='Rain\n'.repeat(720)
-  assert.ok((await makePlan({lyrics:full,lyricMode:'original'}).refine('Sing about rain',240)).brief.endsWith(full))
+  assert.ok((await makePlan({brief:'Sing a melody over the rain.',lyrics:full,lyricMode:'original'}).refine('Sing about rain',240)).brief.endsWith(full))
   await assert.rejects(makePlan({lyrics:full+'x'.repeat(500),lyricMode:'original'}).refine('Sing about rain',240),failure)
 })
 
@@ -262,7 +264,7 @@ test('only explicit extension requests authorize additions, instrumental section
     await assert.rejects(extension.refine(prompt,20),failure)
   }
   await assert.rejects(makePlan({lyrics:'Instrumental',lyricMode:'supplied'}).refine('Instrumental only',20),failure)
-  const sung=makePlan({lyrics:'One\nTwo',lyricMode:'original'})
+  const sung=makePlan({brief:'Sung ballad with an instrumental bridge.',lyrics:'One\nTwo',lyricMode:'original'})
   assert.ok((await sung.refine('Sing a ballad with an instrumental bridge',45)).brief.endsWith('One\nTwo'))
 })
 
@@ -282,12 +284,12 @@ test('selected dimensions reject direct reversals while allowing contrasting mus
 test('reserve the full builder direction and lyrics without truncation at the provider limit',async()=>{
   const choices={bass:'balanced',energy:'steady',pace:'medium',voice:'sung',mood:'a'.repeat(50),style:'b'.repeat(50)}
   const tune=lyrics=>makePlan({lyrics,lyricMode:'original'}).refine('Sing a lullaby',180,[],choices)
-  const {brief}=await tune('X')
-  const full='x'.repeat(4100-brief.length+1)
+  const full=('x'.repeat(160)+'\n').repeat(28).trim()
   const plan=await tune(full)
-  assert.equal(plan.brief.length,4100)
+  assert.ok(plan.brief.length>4100)
   assert.ok(plan.brief.endsWith(full))
-  await assert.rejects(tune(full+'!'),failure)
+  assert.equal(plan.recipe.payload.composition_plan.chunks[0].text,full)
+  await assert.rejects(tune('x'.repeat(201)),failure)
 })
 
 test('sung and rap directions reject reversed vocal delivery even with valid lyrics',async()=>{
@@ -382,7 +384,6 @@ test('melodic rap requires lyrics and rejects an instrumental reversal even with
 })
 
 test('processed rap and mixed deliveries retain words without excluding the voice from the composition',async()=>{
-  const {createRecipe}=await import('../recipe.js')
   const lyrics='Two feet on the road'
   for (const [prompt,voice,brief] of [
     ['Melodic rap',undefined,'Melodic rap over brass and a dry snare.'],
@@ -392,7 +393,7 @@ test('processed rap and mixed deliveries retain words without excluding the voic
   ]) {
     const choices=voice && {voice}
     const plan=await makePlan({brief,lyrics,lyricMode:'original'}).refine(prompt,30,[],choices)
-    const recipe=createRecipe(plan.brief,30,choices,30,true)
+    const recipe=plan.recipe
     assert.equal(recipe.instrumental,false)
     const [chunk]=recipe.payload.composition_plan.chunks
     assert.equal(chunk.text,lyrics)

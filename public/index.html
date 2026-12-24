@@ -143,7 +143,7 @@
     </div>
     <div id="buildBody" hidden>
       <div class="writing">
-        <textarea id="description" aria-label="Song description" placeholder="Describe your song…" rows="2" maxlength="500"></textarea>
+        <textarea id="description" aria-label="Song description" placeholder="Describe your song…" rows="2" aria-describedby="descriptionError"></textarea>
         <div class="row">
           <button id="suggest" aria-label="Suggest ideas" data-icon="spark" hidden></button>
           <button id="undoIdea" hidden>Undo</button>
@@ -203,6 +203,7 @@
     <div id="songBody"></div>
   </div>
   <div id="buildActions" hidden>
+    <p id="descriptionError" role="alert"></p>
     <p id="buildError" role="alert"></p>
     <p id="noAI" class="warning" hidden>Creating a song requires OpenAI.</p>
     <p id="costCue" role="status">Generation uses credits</p>

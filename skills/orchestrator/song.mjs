@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process'
 import {resolve} from 'node:path'
 import {existsSync,readFileSync} from 'node:fs'
 import {setTimeout as delay} from 'node:timers/promises'
-import {readChoices} from '../../public/choices.js'
+import {readChoices,maxDescription} from '../../public/choices.js'
 import {period} from '../../public/taste.js'
 
 const origin='https://radio.jawand.dev'
@@ -70,7 +70,7 @@ export async function ownerAPI(password,beforeSpend=checkPause) {
       requireValue(Number.isInteger(seconds),'Direct briefs require fixed seconds')
     }
     requireValue(validId(requestId),'Provide a stable request UUID')
-    requireValue(typeof prompt==='string' && prompt.trim().length<=(enhance?500:4100),'Invalid prompt')
+    requireValue(typeof prompt==='string' && prompt.length<=(enhance?maxDescription:4100),'Invalid prompt')
     const sound=readChoices(choices,prompt)
     requireValue(prompt.trim() || sound,'Invalid empty song request')
     requireValue(seconds==='dynamic'||(Number.isInteger(seconds)&&seconds>=3&&seconds<=600),'Invalid duration')

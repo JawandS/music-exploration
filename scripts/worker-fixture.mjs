@@ -1,3 +1,4 @@
+import {structuredFixture} from './plan-fixture.mjs'
 // Child process intentionally killed by the restart tests. No real transport.
 import {station} from '../server.js'
 import {appendFileSync,mkdirSync} from 'node:fs'
@@ -12,7 +13,7 @@ const server=station({RADIO_PASSWORD:'queue-test-fixture',ELEVENLABS_API_KEY:'fa
     if (format==='song_titles') return new Promise(()=>{})
     const result={brief:'A crisp orchestral swell with clean clipped accents.',lyrics:'',lyricMode:'none',
       title:'Recording 1',alternateTitle:'Untitled',hasNamedReferences:false,references:[]}
-    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(result)}]}]})
+    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(structuredFixture(result))}]}]})
   }
   if (!url.includes('/music/')) return new Response(null,{status:403})
   const name=JSON.parse(options.body).prompt

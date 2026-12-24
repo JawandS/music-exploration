@@ -64,7 +64,7 @@ test('an unexpected binary response must also be a complete recording without a 
 
 import {createRecipe} from '../recipe.js'
 test('seeded SDK stream handles terminal metadata and encoder padding but rejects truncation',async()=>{
-  const recipe=createRecipe('Synthetic fixture',132,null,132)
+  const recipe=createRecipe({seconds:132,chunks:Array.from({length:2},()=>({text:'',duration_ms:66000,positive_styles:['Synthetic fixture'],negative_styles:[],context_adherence:'high'}))})
   const full=mp3(132)
   const padded=Buffer.concat([full,mp3(.144)])
   for(const [audio,tail,ok] of [

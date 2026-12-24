@@ -399,6 +399,9 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
 
 /* Composer */
 #description { display:block; width:100%; padding:0; line-height:1.5 }
+#description[data-long] { min-height:clamp(72px,18dvh,168px) }
+.writing:has(#description[aria-invalid=true]) { border-color:var(--rust) }
+#descriptionError:not(:empty) ~ #costCue { display:none }
 .writing { padding:12px 12px 4px }
 .writing:focus-within { border-color:var(--ink) }
 .writing .row { justify-content:end; gap:0 }

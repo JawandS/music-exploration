@@ -1,4 +1,4 @@
-import {fixtureBrief} from '../scripts/plan-fixture.mjs'
+import {fixtureBrief,structuredFixture} from './plan-fixture.mjs'
 import {withDirection} from '../public/choices.js'
 import { recording,mp3 } from './recording.mjs'
 // Run with Node 24, playwright-core and its Chromium installed. PLAYWRIGHT_MODULE
@@ -13,8 +13,8 @@ import { library } from '../library.js'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const tracks = [
-  {prompt:'Brass and brushed drums on a night train', title:'Ticket for Tomorrow', brief:'Muted horns over a rolling snare groove.'},
-  {prompt:'A bright river of plucked strings', title:'Cross the Water', brief:'A light mandolin pulse with arpeggiated harp.'}
+  {prompt:'Brass and brushed drums on a night train', title:'Ticket for Tomorrow', brief:'Muted brass horns over brushed drums and a rolling snare groove.'},
+  {prompt:'A bright river of plucked strings', title:'Cross the Water', brief:'A light mandolin pulse with plucked strings and arpeggiated harp.'}
 ]
 const suggestions = [...tracks.map(t=>t.prompt),'Bells and rain','Low piano','High guitar']
 const gates = tracks.map(()=>Promise.withResolvers())
@@ -34,8 +34,8 @@ async function provider(url,options) {
       const {prompt} = JSON.parse(body.input)
       refined.push(prompt)
       const track = tracks.find(t=>t.prompt===prompt)
-      text = JSON.stringify({brief:track.brief,title:track.title,alternateTitle:'Backup',seconds:180,
-        hasNamedReferences:false,references:[],lyrics:'',lyricMode:'none'})
+      text = JSON.stringify(structuredFixture({brief:track.brief,title:track.title,alternateTitle:'Backup',seconds:180,
+        hasNamedReferences:false,references:[],lyrics:'',lyricMode:'none'}))
     } else {
       const i = suggestion++
       if (i===3) await delayed.promise

@@ -84,7 +84,6 @@ export function dictation({audio,request,trace}) {
       const words=result?.text?.trim()
       if (!words) return finish(run,'No speech detected. Try again.')
       const phrase=insertion(run.value,run.at,words)
-      if (run.value.length+phrase.length>input.maxLength) return finish(run,'Too long to insert. Try a shorter phrase.')
       finish(run)
       input.setRangeText(phrase,run.at,run.at,'end')
       input.dispatchEvent(new Event('input',{bubbles:true}))
