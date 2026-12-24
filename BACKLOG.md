@@ -1,9 +1,3 @@
 # Approved work
 
-## R94 · Repeatable radio generation
-
-Approved after the single local trial. Preserve one-tap creation. For new ordinary owner requests use Music 2.5 seeded composition plans, built from the existing refinement in one pass. Keep a private versioned recipe of the exact final payload, model, format, duration, seed, resolved options, parent and changes. Capture provider song ID when available. No secrets, raw photos or listening history in recipes. Isolate owner data from guests, public metadata and logs.
-
-- Generate a fresh seed for a new idea. Freeze seed and payload per job before submission. Pin tempo, groove, bass, foreground/background instruments, vocal roles, delivery, transitions, space, exclusions, exact lines and section timing where relevant. Preserve explicit preferences, instrumentals, fixed and Dynamic lengths. Use the Music 2.5 chunks schema from https://api.elevenlabs.io/openapi.json with context adherence. Validate locally before spending. Preserve existing direct brief contracts and historical playback.
-- In existing owner song details offer a compact reuse action for supported songs. Default to same seed and plan. Allow one plain-language tweak with unaffected fields retained, or a fresh seed. Make the change clear before explicit Generate. Exact reuse bypasses refinement. Playing a saved recording stays free. No automatic retries, bulk generations, silent fallback to different paid payloads, extra analysis calls or reference uploads. Keep controls secondary. Do not promise identical voices or audio.
-- Verify the serialized payload, unchanged repeat, single-field edits, seed-only variation, malformed plan, persistence across restart, duplicate taps, interrupted jobs, guest privacy, playback startup, streaming, synced lyrics and cost tracking using fixtures. Follow phone review and normal release gates. No further paid tests. Verify existing playback and access live without creating songs.
+No approved work remains.
