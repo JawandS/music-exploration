@@ -1,3 +1,4 @@
+import {isReview,reviewAnswer} from './plan-fixture.mjs'
 import {fixtureBrief,structuredFixture} from './plan-fixture.mjs'
 import {withDirection} from '../public/choices.js'
 import { recording,mp3 } from './recording.mjs'
@@ -25,6 +26,7 @@ let suggestion = 0
 
 
 async function provider(url,options) {
+    if (isReview(url,options)) return reviewAnswer()
   if (url.endsWith('/subscription')) return Response.json({character_count:0,character_limit:100000})
   if (url.endsWith('/generations')) return new Response(null,{status:503})
   const body = fixtureBrief(JSON.parse(options.body))

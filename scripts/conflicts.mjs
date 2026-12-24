@@ -1,3 +1,4 @@
+import {isReview,reviewAnswer} from './plan-fixture.mjs'
 import {structuredFixture} from './plan-fixture.mjs'
 // Create song conflict recovery on phones. Synthetic replies only.
 import {mp3} from './recording.mjs'
@@ -19,6 +20,7 @@ async function run(width,colorScheme) {
   const music=[],suggestions=[],refinements=[],ideas=[]
   const gate=Promise.withResolvers()
   const server=station({RADIO_DATA_DIR:dir,RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'mock',OPENAI_API_KEY:'mock'},async (url,opts)=>{
+    if (isReview(url,opts)) return reviewAnswer()
     if (url.endsWith('/subscription')) return Response.json({character_limit:5000,character_count:0})
     if (url.endsWith('/generations')) return new Response(null,{status:503})
     const body=JSON.parse(opts.body)

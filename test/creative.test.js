@@ -222,6 +222,20 @@ test('inferred lyrics cannot smuggle a named title, explicit originals remain ve
   assert.ok((await own.refine('Swing. Lyrics: '+lyrics,15)).brief.endsWith(lyrics))
 })
 
+// The producer only proposes. Assert the independent judge receives the
+// exact candidate and listener constraints, without encoding its judgment.
+async function inspectReview(producer,request,controls) {
+  const plan=await producer.refine(request,30,[],controls)
+  let seen
+  const reviewer=creative('fixture',async(_,opts)=>{
+    seen=JSON.parse(JSON.parse(opts.body).input)
+    return answer(JSON.stringify({decision:'revise',issues:[{section:1,target:'styles',reason:'contradiction',detail:'Respect the request'}]}))
+  })
+  const result=await reviewer.review(plan,request,controls)
+  assert.equal(result.issues[0].reason,'contradiction')
+  assert.deepEqual(seen,{request,controls:controls ?? {},seconds:30,chunks:plan.recipe.payload.composition_plan.chunks})
+}
+
 const makePlan=changes=>creative('fixture',async()=>answer(JSON.stringify({
   brief:'Syncopated nylon guitar builds into a handclap break.',hasNamedReferences:false,
   references:[],lyricMode:'none',lyrics:'',...changes
@@ -243,7 +257,7 @@ test('new vocal lyrics, supplied lines, explicit continuation, reference and ins
   const result=await vocal.refine('Canta un coro sobre el tiempo en español','dynamic')
   assert.ok(result.brief.endsWith(lyrics))
   for(const input of ['Instrumental only','Wordless humming','No vocals','Without lyrics']) {
-    await assert.rejects(vocal.refine(input,20),failure)
+    await inspectReview(vocal,input)
   }
   for(const input of ['Distant synths','Wordless choir','Instrumental','Cold and misty']) {
     assert.doesNotMatch((await makePlan({brief:input==='Instrumental'?'Gentle instrumental with distant strings.':'Distant synths behind a wordless choir.'}).refine(input,30)).brief,/Lyrics:/)
@@ -263,19 +277,19 @@ test('only explicit extension requests authorize additions, instrumental section
   for(const prompt of ['Write a song using exactly these lines. Lyrics: One','Add reverb. Lyrics: One']){
     await assert.rejects(extension.refine(prompt,20),failure)
   }
-  await assert.rejects(makePlan({lyrics:'Instrumental',lyricMode:'supplied'}).refine('Instrumental only',20),failure)
+  await assert.rejects(makePlan({lyrics:'Instrumental',lyricMode:'supplied'}).refine('Instrumental only',20,[],{voice:'instrumental'}),failure)
   const sung=makePlan({brief:'Sung ballad with an instrumental bridge.',lyrics:'One\nTwo',lyricMode:'original'})
   assert.ok((await sung.refine('Sing a ballad with an instrumental bridge',45)).brief.endsWith('One\nTwo'))
 })
 
-test('selected dimensions reject direct reversals while allowing contrasting musical details',async()=>{
+test('reviewer receives selected dimensions and potential reversals',async()=>{
   for (const [choices,brief] of [
     [{bass:'light'},'A heavy bass powers each verse.'],
     [{pace:'medium'},'Use a very fast tempo and snappy drums.'],
     [{energy:'intense'},'Low-energy strings and delicate piano.'],
     [{voice:'instrumental'},'Female vocals float above hand percussion.'],
     [{voice:'instrumental'},'A large choir echoes the bridge.']
-  ]) await assert.rejects(makePlan({brief}).refine('',90,[],choices),failure)
+  ]) await inspectReview(makePlan({brief}),'',choices)
   const brief='A slow pulse with fast snare patterns and booming bass, no vocals.'
   const plan=await makePlan({brief}).refine('',90,[],{bass:'heavy',pace:'slow',energy:'intense',voice:'instrumental'})
   assert.ok(plan.brief.endsWith(brief))
@@ -292,9 +306,9 @@ test('reserve the full builder direction and lyrics without truncation at the pr
   await assert.rejects(tune('x'.repeat(201)),failure)
 })
 
-test('sung and rap directions reject reversed vocal delivery even with valid lyrics',async()=>{
+test('reviewer sees reversed delivery alongside valid words',async()=>{
   for(const [voice,brief] of [['sung','Rapped verses with a fast hip hop beat.'],['rap','Sung verses over a mellow beat.']]) {
-    await assert.rejects(makePlan({brief,lyricMode:'original',lyrics:'Every penny in the sink'}).refine('',30,[],{voice}),failure)
+    await inspectReview(makePlan({brief,lyricMode:'original',lyrics:'Every penny in the sink'}),'',{voice})
   }
 })
 
@@ -313,8 +327,8 @@ test('private defaults guide only creative requests and fail closed on copied ph
   assert.equal(kept.brief,brief)
   await assert.rejects(make({idea:'Cinnamon Factory Trailhead for piano'}).suggest([]),failure)
   await assert.rejects(make({lyricMode:'original',lyrics:defaults}).refine('Sing',30),failure)
-  await assert.rejects(make({brief:'Lead guitar and a choir sing over a dance beat.'}).refine('Slow intense cello instrumental. No guitar.',30),failure)
-  await assert.rejects(make({brief:'Lead guitar over a dance beat.'}).refine('No guitar',30),failure)
+  await inspectReview(make({brief:'Lead guitar and a choir sing over a dance beat.'}),'Slow intense cello instrumental. No guitar.')
+  await inspectReview(make({brief:'Lead guitar over a dance beat.'}),'No guitar')
 })
 
 test('refinement errors classify only known causes and discard provider content',async()=>{
@@ -341,7 +355,7 @@ test('negative lists keep their scope and cannot reverse the selected tempo',asy
     await check(words+'. Strings over a soft pulse.')
   }
   for (const words of ['No singing or choir, add vocal layers','Avoid a slow tempo','Avoid a fast tempo. Add singing']) {
-    await assert.rejects(check(words+'. Strings over a soft pulse.'),error=>error.reason==='choices')
+    await inspectReview(makePlan({brief:words+'. Strings over a soft pulse.'}),'Road trip',{voice:'instrumental',pace:'slow'})
   }
 })
 
@@ -372,15 +386,14 @@ test('wordless layers and local silence can accompany a lyrical lead',async()=>{
     'No vocals in the intro, then sung verses','Wordless choir behind the lead vocals']) {
     assert.match((await plan.refine(text,120,[],{voice:'sung'})).brief,/Lyrics:/)
   }
-  await assert.rejects(plan.refine('Wordless only',120,[],{voice:'chopped'}),failure)
+  await inspectReview(plan,'Wordless only',{voice:'chopped'})
 })
 
-test('melodic rap requires lyrics and rejects an instrumental reversal even without an existing control',async()=>{
-  await assert.rejects(makePlan({}).refine('Melodic rap',30),error=>error.reason==='lyrics')
-  await assert.rejects(makePlan({brief:'No vocals, only bright piano and bass.',lyricMode:'original',
-    lyrics:'Two feet on the road'}).refine('Melodic rap',30),error=>error.reason==='voice')
-  await assert.rejects(makePlan({brief:'A purely instrumental dance groove.'}).refine('Wordless vocals',30),
-    error=>error.reason==='voice')
+test('missing or conflicting words go to independent review',async()=>{
+  await inspectReview(makePlan({}),'Melodic rap')
+  await inspectReview(makePlan({brief:'No vocals, only bright piano and bass.',lyricMode:'original',
+    lyrics:'Two feet on the road'}),'Melodic rap')
+  await inspectReview(makePlan({brief:'A purely instrumental dance groove.'}),'Wordless vocals')
 })
 
 test('processed rap and mixed deliveries retain words without excluding the voice from the composition',async()=>{
@@ -405,7 +418,7 @@ test('processed rap and mixed deliveries retain words without excluding the voic
 test('explicit vocal bans survive clearing the voice control, independent of list order',async()=>{
   const rap=makePlan({brief:'Energetic melodic rap verses over a piano groove.',lyrics:'Two feet on the road',lyricMode:'original'})
   for (const prompt of ['No rap, only piano','No rap lyrics','No singing or rap','No vocals or singing','No singing or vocals']) {
-    await assert.rejects(rap.refine(prompt,30),error=>['exclusion','voice'].includes(error.reason))
+    await inspectReview(rap,prompt)
   }
   for (const prompt of ['No rap lyrics','No rap, only piano']) {
     assert.ok(await makePlan({brief:'No rap, just dry piano with a soft pedal.'}).refine(prompt,30))
@@ -416,6 +429,6 @@ test('explicit vocal bans survive clearing the voice control, independent of lis
 test('a generated ban cannot erase an explicit lead under an open or processed setting',async()=>{
   const plan=makePlan({brief:'Solo sung verses, no rap, over a piano groove.',lyrics:'Two feet on the road',lyricMode:'original'})
   for (const choices of [undefined,{voice:'chopped'}]) {
-    await assert.rejects(plan.refine('Melodic rap',30,[],choices),error=>error.reason==='exclusion')
+    await inspectReview(plan,'Melodic rap',choices)
   }
 })

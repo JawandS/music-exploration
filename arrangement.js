@@ -7,7 +7,23 @@ const clock=/\b(?:(\d+):)?(\d+(?:\.\d+)?)\s*(?:s\b)?\s*[-–—]\s*(?:(\d+):)?(\
 const role=/^(?:intro|verse|pre[- ]?chorus|chorus|hook|build(?:[- ]?up)?|lift|drop|bridge|refrain|break(?:down)?|interlude|outro|ending|finale|section)(?:\s+(?:\d+|[A-Z]))?\b/i
 const trim=s=>s.replace(/^[\s:.,|()\[\]–—-]+|[\s:.,|()\[\]–—-]+$/g,'').trim()
 const key=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
-const check=ok=>{if (!ok) throw Error('Invalid arrangement')}
+// Only fixed rule IDs and numeric positions can cross the error boundary.
+export class PlanError extends Error {
+  constructor(rule,section) {
+    super('Invalid arrangement')
+    this.rule=rule
+    this.section=section
+  }
+}
+function check(ok,rule='structure',section) {
+  if (!ok) throw new PlanError(rule,section)
+}
+export function atSection(index,fn) {
+  try {return fn()} catch (error) {
+    if (error instanceof PlanError) error.section=index+1
+    throw error
+  }
+}
 const tempo=/\b(\d+(?:\.\d+)?)\s*bpm\b/i
 export const meter=/\b(?!1\s*\/\s*(?:8|16)\b)(\d{1,2}\s*\/\s*(?:2|4|8|16))\b/
 const tail=/\b(?:tail|ring out|decay|fade[- ]?out)\b/i
@@ -104,8 +120,7 @@ export function inspect(prompt) {
     sections.push(section)
   }
   if (!layout && sections.every(s=>!s.bars && !s.seconds) &&
-      (sections.length<2 || sections.every(s=>/^(?:verse|chorus|hook|bridge|refrain)\b/i.test(s.name) &&
-        !cues.some(c=>c.test(s.cues)) && !silence.test(s.cues)))) {
+      (sections.length<2 || sections.every(s=>/^(?:verse|chorus|hook|bridge|refrain)\b/i.test(s.name)))) {
     global.splice(0,global.length,prose)
     sections.length=0
   }
@@ -131,17 +146,22 @@ function timing(source,sections,seconds) {
   const [beats,unit]=(source.meter || '4/4').split('/').map(Number)
   const bar=source.bpm ? 60/source.bpm*beats*4/unit : null
   const weights=[]
-  const fixed=sections.map((part,i)=>{
+  const fixed=sections.map((part,i)=>atSection(i,()=>{
     const original=source.sections[i]
     if (part.bars!=null) check(Number.isInteger(part.bars) && part.bars>0)
     if (part.seconds!=null) check(Number.isFinite(part.seconds) && part.seconds>0)
-    if (original?.bars) check(original.bars===part.bars)
-    if (original?.seconds) check(original.seconds===part.seconds)
-    const value=bar && part.bars ? bar*part.bars : part.seconds
-    if (bar && part.bars && part.seconds!=null) check(Math.abs(value-part.seconds)<0.5)
-    weights.push(value==null ? part.bars || 1 : 0)
+    const count=original?.bars ?? part.bars
+    if (original?.bars && part.bars!=null) check(original.bars===part.bars,'bar-count')
+    if (original?.seconds && part.seconds!=null) check(Math.abs(original.seconds-part.seconds)<0.01,'section-time')
+    const value=original?.seconds ?? (bar && count ? bar*count : part.seconds)
+    if (bar && count && part.seconds!=null) {
+      const end=source.tail && i===sections.length-1 && source.sections.every(s=>s.bars)
+      const withTail=end && seconds-source.sections.slice(0,-1).reduce((n,s)=>n+s.bars*bar,0)
+      check(Math.abs(bar*count-part.seconds)<0.5 || (end && Math.abs(withTail-part.seconds)<0.01),'section-time')
+    }
+    weights.push(value==null ? count || 1 : 0)
     return value || 0
-  })
+  }))
   const open=weights.reduce((sum,x)=>sum+x,0)
   const remaining=seconds-fixed.reduce((sum,x)=>sum+x,0)
   if (open) check(remaining>0)
@@ -154,105 +174,59 @@ function timing(source,sections,seconds) {
     check(ms>=3000 && ms<=120000)
     return ms
   })
-  const ending=!open && source.tail && remaining>0.5 ? [seconds-remaining,seconds,remaining] : null
-  return {durations,ending}
+  return durations
 }
 
-// Check concrete local cues, not literal sentence identity. A named
-// exclusion must survive on the negative side of the same section.
-const cues=[
-  /\b(?:rap|rapping|rapped|rapper)\b/i,/\b(?:sing|singing|sung|singer)\b/i,
-  /\bwhisper(?:ed|ing)?\b/i,/\b(?:spoken|speaking|spoken-word)\b/i,
-  /\b(?:male|man|men)\b/i,/\b(?:female|woman|women)\b/i,
-  /\b(?:switch|change|flip|transition|swap|alternate)(?:es|ed|s|ing)?\b/i,/\bhalf[- ]?time\b/i,/\bdouble[- ]?time\b/i,
-  /\b(?:cut[- ]?off|hard cut|abrupt stop|hard stop)\b/i,tail,
-  ...'english spanish french italian german hindi arabic russian portuguese korean japanese mandarin greek turkish ukrainian hebrew polish romanian dutch danish norwegian swedish bengali tamil swahili persian punjabi serbian croatian tagalog indonesian thai vietnamese cantonese urdu hungarian bulgarian albanian czech piano guitar drum bass brass string violin cello flute saxophone trumpet kick snare choir synth bell horn percussion keyboard harmonica banjo harp organ trombone clarinet marimba accordion mandolin acoustic distorted reverb echo delay sidechain'.split(' ').map(word=>new RegExp('\\b'+word+'s?\\b','i'))
-]
-const exclusion=/\b(?:no|avoid|without|exclude)\s+([^.,;:\n]+)/gi
-const silence=/\binstrumental\b(?! (?:backing|bed|mix))|\b(?:no|without) (?:any )?(?:vocals|voices)\b/i
-const performance=/\b(?:rap|rapped|rapping|rapper|sing|singing|sung|singer|whisper|spoken|male|female|vocalist|lyrics|chant)(?! beat)\b/i
-const production=/\b(?:\d+\s*bpm|bars?\s*\d+|\d+[ -]bars?|time signature|positive_styles|negative_styles|context_adherence|duration_ms|instrumentation:|production notes?:|mix direction:)\b/i
-
-// Normalize equivalent clock and duration spellings, keeping positions
-// (bar 8) distinct from lengths (8 bars). Reject extra conflicting numbers
-// as well as missing cues, even when a correct value is also present.
-function anchors(text) {
-  const values=new Set()
-  for (const m of text.matchAll(/\b(bar|measure|beat)s?\s+(\d+)\b/gi)) {
-    values.add((/^beat/i.test(m[1])?'beat':'bar')+Number(m[2]))
-  }
-  for (const m of text.matchAll(/\b(\d+(?:\.\d+)?)\s*[- ]?(bars?|beats?|measures?|s(?:ec(?:ond)?s?)?)\b/gi)) {
-    const unit=/^s/i.test(m[2])?'seconds':/^beat/i.test(m[2])?'beats':'bars'
-    values.add(unit+Number(m[1]))
-  }
-  for (const m of text.matchAll(/\b(\d+):([0-5]\d(?:\.\d+)?)\b/g)) values.add('seconds'+(Number(m[1])*60+Number(m[2])))
-  return values
+// Source labels and calculated boundaries are authoritative. Musical
+// interpretation belongs to the separate reviewer of the compiled request.
+const clockRange=/\b(?:(\d+):)?(\d+(?:\.\d+)?)\s*s?\s*(?:[-–—]|to)\s*(?:(\d+):)?(\d+(?:\.\d+)?)\s*(?:s(?:ec(?:ond)?s?)?\b|(?<=\d)(?![\d.]))/i
+function checkWindow(label,start,end) {
+  const span=label.match(clockRange)
+  if (!span || (!span[1] && !span[3] && !/s/i.test(span[0]))) return label
+  const from=Number(span[1]||0)*60+Number(span[2])
+  const to=Number(span[3]||0)*60+Number(span[4])
+  check(Math.abs(start-from)<0.05 && Math.abs(end-to)<0.05,'time-range')
+  return label.replace(span[0],'')
 }
-
-// Restore only known production vocabulary. Never copy arbitrary prose,
-// supplied lyrics, artist references or the full section into style fields.
-const recoverable=/^(?:switch|change|transition|flip|swap|alternate|cut[- ]?off|hard cut|abrupt stop|hard stop|bass|percussion|reverb)$/i
-function local(original,part,styles,ending) {
-  if (original.name) check(key(original.name)===key(part.name))
-  check(part.positive.length)
-  const text=original.name+'. '+original.cues
-  const wanted=text.replace(exclusion,'')
-  const banned=[...text.matchAll(exclusion)].map(m=>m[1]).join(' ')
-  const yes=part.positive.join(' ').replace(exclusion,'')
-  const no=part.negative.join(' ')
-  for (const cue of cues) {
-    const match=wanted.match(cue)
-    if (match) {
-      // A ban on drum tails does not prohibit a reverb tail.
-      check(!cue.test(no) || (cue===tail && part.negative.every(s=>!tail.test(s) ||
-        /\b(?:drum|beat|vocal|bass|percussion|rhythm(?:ic)?|downbeat|drumbeat|backbeat|subbass|note)s?\b/i.test(s) && !/\breverb\b/i.test(s))))
-      if (!cue.test(yes)) {
-        check(recoverable.test(match[0]))
-        const context=wanted.slice(0,match.index).match(/\b(?:(?:filter|low[- ]?pass|high[- ]?pass|hard|sharp|sub|deep|sliding|syncopated|dry|wide|gated|short|long|beat|rhythm|groove|drum|pattern)\s+){1,3}$/i)
-        const suffix=wanted.slice(match.index+match[0].length).match(/^ to (?:double[- ]?time|half[- ]?time|syncopated|straight)\b/i)
-        styles.push((context?.[0] || '')+match[0]+(suffix?.[0] || ''))
-      }
-    }
-    if (cue.test(banned)) check(cue.test(no) && !cue.test(yes))
+function sectionName(original,part,source,start,end) {
+  const name=original.name
+  if (!name) return part.name
+  const span=part.name.match(range)
+  if (span) {
+    const index=source.sections.indexOf(original)
+    const first=1+source.sections.slice(0,index).reduce((sum,s)=>sum+s.bars,0)
+    check(original.bars && Number(span[1])===first && Number(span[2])===first+original.bars-1,'bar-range')
   }
-  if (silence.test(text)) {
-    check(!part.lyrics && !performance.test(yes) && (silence.test(yes) || /\bvocals?\b/i.test(no)))
-  } else if (performance.test(wanted) && !/\b(?:wordless|nonverbal)\b/i.test(text)) {
-    check(part.lyrics.trim() && !silence.test(yes) && !part.negative.some(s=>/^vocals?$/i.test(s)))
-  }
-  const required=anchors(wanted)
-  if (required.size || ending) {
-    const actual=anchors(yes)
-    check([...required].every(anchor=>actual.has(anchor)))
-    for (const anchor of actual) if (!required.has(anchor)) {
-      if (!required.size && !anchor.startsWith('seconds')) continue
-      check(ending && anchor.startsWith('seconds') &&
-        ending.some(value=>Math.abs(Number(anchor.slice(7))-value)<0.01))
-    }
-  }
-  return cues.filter(c=>c.test(wanted)).map(c=>c.source).join('|')+'!'+banned
+  if (part.name.match(bars)) check(Number(part.name.match(bars)[1])===original.bars,'bar-count')
+  const label=checkWindow(part.name.replace(range,'').replace(bars,''),start,end)
+  const length=label.match(duration)
+  if (length) check(Math.abs(Number(length[1])-(end-start))<0.05,'section-time')
+  const short=key(label.replace(duration,''))
+  check(key(name)===short || (short.length>=3 && key(name).startsWith(short) &&
+    source.sections.filter(s=>key(s.name).startsWith(short)).length===1),'section-name')
+  return name
 }
-
 export function compile(source,sections,seconds) {
   check(Array.isArray(sections) && sections.length>=1 && sections.length<=30)
   const explicit=source.sections.length>0
-  if (explicit) check(sections.length===source.sections.length)
-  const {durations,ending}=timing(source,sections,seconds)
-  const seen=new Map()
-  return sections.map((part,i)=>{
+  if (explicit) check(sections.length===source.sections.length,'section-count')
+  const durations=timing(source,sections,seconds)
+  return sections.map((part,i)=>atSection(i,()=>{
     const {name,positive,negative,lyrics}=part
     check(typeof name==='string' && name.length<=100 && !/[\r\n]/.test(name))
-    check(typeof lyrics==='string' && !production.test(lyrics) && lyrics.length<=6132)
+    check(typeof lyrics==='string' && lyrics.length<=6132)
     const lines=lyrics.split('\n')
     check(lines.length<=30 && lines.every(line=>line.length<=200))
     for (const list of [positive,negative]) check(Array.isArray(list) && list.length<=50 &&
       list.every(s=>typeof s==='string' && s.trim() && s.length<=4100))
-    const styles=name ? [name] : []
+    const start=durations.slice(0,i).reduce((a,b)=>a+b,0)/1000
+    const end=start+durations[i]/1000
+    const label=explicit ? sectionName(source.sections[i],part,source,start,end) : name
+    if (explicit) for (const style of positive) {
+      if (/^(?:from |section |plays? )?\d+:\d+.*\bonly\b/i.test(style)) checkWindow(style,start,end)
+    }
+    const styles=label ? [label] : []
     if (explicit) {
-      const signature=local(source.sections[i],part,styles,i===sections.length-1 ? ending : null)
-      const id=JSON.stringify([positive,negative])
-      check(!seen.has(id) || seen.get(id)===signature)
-      seen.set(id,signature)
       if (source.bpm) styles.push(source.bpm+' BPM')
       if (source.meter) styles.push(source.meter)
     }
@@ -262,5 +236,5 @@ export function compile(source,sections,seconds) {
     }
     check(styles.length+positive.length<=50)
     return {duration_ms:durations[i],text:lyrics,positive_styles:[...styles,...positive],negative_styles:[...negative],context_adherence:'high'}
-  })
+  }))
 }

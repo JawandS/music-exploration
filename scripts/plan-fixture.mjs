@@ -24,3 +24,12 @@ export function structuredFixture(value) {
 export function fixtureText(text) {
   try {return JSON.stringify(structuredFixture(JSON.parse(text)))} catch {return text}
 }
+
+// Explicit simulated reviewer for unrelated offline journeys.
+export function isReview(url,options) {
+  return url.endsWith('/responses') && JSON.parse(options.body).text?.format?.name==='music_review'
+}
+export function reviewAnswer(issues=[]) {
+  const text=JSON.stringify({decision:issues.length?'revise':'approve',issues})
+  return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
+}

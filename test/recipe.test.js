@@ -5,7 +5,7 @@ import {repeatRecipe,validate} from '../recipe.js'
 import {arrange,sourceMap} from '../score.js'
 function score(positive,negative=[],seconds=20,lyrics='',choices) {
   const prompt=choices?.voice==='instrumental'?'Instrumental':''
-  return arrange({positive,negative,sections:[{name:'',positive:[],negative:[],lyrics,seconds:null,bars:null}]},sourceMap(prompt).map,seconds,choices,seconds,prompt)
+  return arrange({positive,negative,sections:[{name:'',positive:[],negative:[],lyrics,seconds:null,bars:null}]},sourceMap(prompt).map,seconds,choices,seconds,prompt).recipe
 }
 
 test('protect exclusions and instrumental intent during one-style edits',async()=>{

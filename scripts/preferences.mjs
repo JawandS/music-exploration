@@ -1,3 +1,4 @@
+import {isReview,reviewAnswer} from './plan-fixture.mjs'
 import {fixtureBrief,structuredFixture} from './plan-fixture.mjs'
 // Loopback only. Keep native playback, overriding played ranges to advance the
 // listening threshold without relying on a seek or waiting through three songs.
@@ -28,6 +29,7 @@ async function run(width,colorScheme) {
   const music=[]
   const server=station({RADIO_DATA_DIR:dir,RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'fixture',OPENAI_API_KEY:'fixture'},
     async (url,opts)=>{
+    if (isReview(url,opts)) return reviewAnswer()
       if (url.endsWith('subscription')) return Response.json({character_limit:1000,character_count:50})
       if (url.endsWith('generations')) return new Response(null,{status:503})
       if (url.endsWith('/responses')) {

@@ -15,7 +15,7 @@ import { direction, lyricBlock, maxDescription } from './public/choices.js'
 import { accounting } from './billing.js'
 import { library, sharedPage, takeTitle, titleFor, titleTaken, validTitle, validId } from './library.js'
 import { audioLimit, compose, ProviderError, balance } from './music.js'
-import { appliedHints, textSettings, creative, refinementReason, repairDelay, rejectedTitle } from './creative.js'
+import { appliedHints, textSettings, creative, reviewRejected, diagnostic, refinementReason, repairDelay, rejectedTitle } from './creative.js'
 import { createServer } from 'node:http'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync, unlinkSync } from 'node:fs'
@@ -23,7 +23,11 @@ import { join } from 'node:path'
 
 const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
 function rejection(reason) {
-  const error=reason==='arrangement' ? 'Check the arrangement, section lengths and words. No music submitted.'
+  const error=reason==='review-unavailable' ? 'Song review unavailable. Try again later. No music submitted.'
+    : reason==='review-refused' ? 'Song review declined this request. Edit the draft and try again. No music submitted.'
+    : reason==='review-rejected' ? 'The arrangement still missed part of your request. No music submitted.'
+    : reason==='input' ? 'Check the order of sections and the total duration. No music submitted.'
+    : reason==='arrangement' ? 'Could not build a consistent arrangement. No music submitted.'
     : reason==='title' ? 'Could not name this song. No music submitted.'
     : reason==='unconfigured' ? 'Enhancement unavailable. No music submitted.'
     : 'Could not enhance this song. No music submitted.'
@@ -104,7 +108,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     const guidance=musicalDefaults(songs,slot,++drafts,prompt,choices)
     const attempts=[]
     const input=[originalPrompt,direction(choices)].filter(Boolean).join(' ')
-    let plan,correction
+    let plan,correction,firstDurations
     // One shared repair, never a full retry followed by a naming retry.
     for (let attempt=0;attempt<2;attempt++) {
       if (!live()) throw Error('Cancelled')
@@ -118,14 +122,31 @@ export function station(env = process.env, request = fetch, shutdown) {
         stage='title'
         const title=requestedTitle || titleFor(input,plan,claimedTitles())
         if (!title) throw rejectedTitle()
-        attempts.push({stage:stageName,parameters,outcome:'accepted'})
+        attempts.push({stage:stageName,parameters,outcome:'accepted',elapsedMs:Date.now()-start})
+        if (!live()) throw Error('Cancelled')
+        const durations=plan.recipe.payload.composition_plan.chunks.map(c=>c.duration_ms)
+        if (firstDurations && !isDeepStrictEqual(firstDurations,durations)) throw reviewRejected()
+        const began=Date.now()
+        stage='review'
+        const revision=await ai.review(plan,prompt,choices)
+        attempts.push({stage,parameters:textSettings('music_review'),elapsedMs:Date.now()-began,
+          outcome:revision?'revise':'approved',...(revision && {issues:revision.issues.map(({section,target,reason})=>({section,target,reason}))})})
+        if (revision) {
+          if (attempt || !revision.previous) throw reviewRejected()
+          firstDurations=durations
+          plan=undefined
+          correction=revision
+          continue
+        }
         return {brief:plan.brief,recipe:plan.recipe,title,seconds:plan.seconds,durationFallback:plan.durationFallback,
           audit:{attempts,slot,hints:appliedHints(guidance,choices,prompt),legacyDefaults:!guidance.structured && Boolean(env.MUSIC_PREFERENCES)}}
       } catch (error) {
-        correction=refinementReason(error)
-        attempts.push({stage:stageName,parameters,outcome:correction})
+        const reason=refinementReason(error)
+        const detail=diagnostic(error)
+        correction=detail ? reason+' ('+detail.rule+(detail.section?' in section '+detail.section:'')+'). Follow the supplied roadmap exactly, retaining each required role, exclusion and timing. Check shared directions against local exceptions before' : reason
         const elapsedMs=Math.max(0,Math.min(120000,Date.now()-start))
-        console.warn('Refinement failed',{stage,reason:correction,elapsedMs})
+        attempts.push({stage:stageName,parameters,outcome:reason,elapsedMs,...(detail && {diagnostic:detail})})
+        console.warn('Refinement failed',{stage,reason,...detail,elapsedMs})
         const delay=repairDelay(error)
         if (attempt || delay===null || !live()) throw error
         if (delay) await new Promise(resolve=>setTimeout(resolve,delay))
@@ -167,7 +188,8 @@ export function station(env = process.env, request = fetch, shutdown) {
       // Old journals may contain an unenhanced prepared payload or a
       // numbered placeholder. Never dispatch it or silently change an approval.
       if (enhance && !reuse && (typeof refinedPrompt!=='string' || !refinedPrompt.trim() ||
-          !Number.isInteger(seconds) || plan.title!==title)) return failures.set(requestId,rejection('invalid'))
+          !Number.isInteger(seconds) || plan.title!==title || plan.audit?.attempts?.at(-1)?.outcome!=='approved' ||
+          (prepared && !isDeepStrictEqual(plan.recipe,prepared.recipe)))) return failures.set(requestId,rejection('invalid'))
       if (!validTitle(title) || titleTaken(title,store.list())) return failures.set(requestId,rejection('title'))
       const refineFailed=false
       progress={requestId,title,seconds,refineFailed,durationFallback:Boolean(plan?.durationFallback)}
