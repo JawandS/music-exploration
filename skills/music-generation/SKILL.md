@@ -24,7 +24,9 @@ For local experiments follow the private lab README. Never route a local compari
 
 Use the [provider check](../provider-check/SKILL.md) before advising on capabilities or changing generation. Match the question to the [prompt guide](https://elevenlabs.io/docs/overview/capabilities/music/best-practices), [composition plans](https://elevenlabs.io/docs/eleven-api/guides/how-to/music/composition-plans), [audio stream](https://elevenlabs.io/docs/api-reference/music/stream) or [detailed stream](https://elevenlabs.io/docs/api-reference/music/compose-detailed-stream). For lyrics distinguish requested words from performance timestamps. Verify the timestamp option and actual event framing before promising synchronization. Never infer historical availability from a creation endpoint.
 
-Use text for fast iteration. For timing or repeated arrangement misses, evaluate a composition plan with distinct section durations, words and local style changes. Verify model compatibility, total duration, limits, exclusions and transitions offline. Send only one representation. Never silently switch modes or retry a paid call. A timed section can land on cue yet repeat the same backing. Compare returns by ear. Measure latency to audible playback and preserve quality, recovery and billing.
+For arrangement changes, compare the complete source, refined plan and intercepted SDK bytes. Verify the last instruction survived, then compare section boundaries, local directions, exclusions and performed words. Separate timing from feel. A valid total can hide misplaced drops, and different labels can hide identical backing.
+
+Replay a realistic saved refinement offline before signoff. Use the project’s private inspection command with ignored files. A fixture written to fit the validator can hide rejection of equivalent language, note subdivisions or a correctly timed tail. Pair valid paraphrases with deliberate omissions. Keep private examples out of Git and paid calls out of tests. Report what reached the provider separately from what was heard.
 
 ## Verify one handoff
 
