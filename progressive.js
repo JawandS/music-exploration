@@ -51,5 +51,8 @@ export function completeMp3(bytes,seconds) {
     offset+=576+((header>>>9)&1)
     frames++
   }
-  return offset===bytes.length && Math.abs(frames*1152/48000-seconds)<.12
+  // Allow up to ten surplus complete frames of encoder padding. Never
+  // extend the early-EOF tolerance to accommodate extra trailing bytes.
+  const delta=frames-seconds*48000/1152
+  return offset===bytes.length && delta > -5 && delta <= 10
 }

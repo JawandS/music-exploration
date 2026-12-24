@@ -555,7 +555,7 @@ async function jobResponse(track, session, checkOnly, epoch) {
       if (progressive && status.playable && !active && !track.streaming && queue[0]===track) {
         trace.note('stream-ready')
         Object.assign(track,{ready:true,received:true,streaming:true,id:requestId,photoCover:Boolean(track.photo)})
-        advance(queue.shift(),false,!document.hidden,'stream')
+        advance(queue.shift(),false,true,'stream')
       }
       $('#fallback').textContent=fallbackMessage(status)
       render()
@@ -642,6 +642,7 @@ async function generate(checkOnly = false) {
       generating = false
       track.pending = pausedJob === track
       if (track.restored && !active && queue[0]===track && track.ready) advance(queue.shift(),false,false,'restored')
+      else if (!active && queue[0]===track && track.ready) advance(queue.shift(),false,true,'generated')
       else playFrontOrRender()
       refreshLibrary()
       refreshCredits()

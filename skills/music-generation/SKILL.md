@@ -6,15 +6,19 @@ description: Translate listener feedback into a brief, review an ElevenLabs inte
 
 Check the shared checkout for `private/generation-paused` first. While paused record feedback only. Remove the marker only when the listener explicitly resumes or requests a new take. A discussion, compliment or critique alone does not lift a pause.
 
-For each new round of song feedback in chat, record the reaction and generate one follow-up without asking for confirmation. Act on the most useful change while retaining what worked. Combine comments about multiple songs into one take. Respect pauses, spending limits, requests for discussion only and explicit timing. A product bug, app rating or unrelated comment alone never initiates a take.
+Record feedback before acting. Honor the current experiment scope. For an approved iteration, make one follow-up. A request to adjust an existing mix calls for an edit of the authorized recording. Regenerate only when a fresh performance is wanted. Act on the most useful change while retaining what worked. Combine comments about multiple songs into one take. Respect pauses, spending limits, requests for discussion only and explicit timing. A product bug, app rating or unrelated comment alone never initiates a take.
 
 Use one stable take name per feedback round. On a repeated message, handoff or resumed session, recover the existing request by name before considering a new submission. Lead with the verified listening link and one change to listen for. Let ordinary reactions drive the next iteration without requiring a questionnaire.
 
 ## Choose the next experiment
 
 - Before a take, read the latest private listener notes and active profile in the shared checkout under `private/earlab/` when available. Update the notes after feedback with the track, accepted traits, fatigue point and one open question. Distinguish repeat favorites from occasional variety. A saved brief describes intent. Only listening establishes what came through. Never infer a vote, genre ban or permanent preference from one reaction.
-- Pick one question. Hold the strongest accepted traits steady and vary one factor where practical. A favorite voice can inform delivery without importing its beat. Keep personal examples out of Git and public metadata.
+- Keep a selected take as an untouched master. For mix changes, save derivatives and compare at matched levels and positions. For a repeat, reuse the saved brief, lyrics and duration verbatim, log unknown settings and include the unedited source as a control. A single pair cannot measure model variability. A favorite voice can inform delivery without importing its beat. Keep personal examples out of Git and public metadata.
 - Honor explicit controls and exclusions first. Fill gaps with a coherent pulse, sound palette and hook. Set beat impact independently of vocal force. Specify register, cadence, processing and placement separately. A liked effect can be an accent. Avoid applying it at maximum strength to every lead. Distinguish wordless texture from full verses. For fatigue, name what stays recognizable and which backing part changes by the next return. Preserve intentional loops. Avoid generic adjective stacks, artist names and borrowed lyrics.
+
+For a seeded comparison, check the model-specific schema in the [API specification](https://api.elevenlabs.io/openapi.json) before spending. Music 2.5 uses composition_plan.chunks. The sections format belongs to v1. Store the exact payload and compare an identical repeat before interpreting a one-variable change. Record perceived similarity separately from preference. Check whether the requested change came through and whether the rest stayed recognizable. Timing alone cannot establish vocal identity.
+
+For local experiments follow the private lab README. Never route a local comparison through the public client.
 
 ## Check the provider boundary
 
@@ -42,4 +46,4 @@ After any interruption or failure run `node --env-file=.env skills/music-generat
 
 Run `node skills/music-generation/review.mjs PUBLIC_UUID EXPECTED_SECONDS` from the shared checkout, or substitute a local MP3 path for a private experiment. The [review script](review.mjs) needs ffmpeg and ffprobe. It checks guest page and byte ranges for public IDs, decodes the recording, checks duration and returns format plus sample offsets in an ignored private folder. It never submits or publishes music. Keep the request UUID for separate status and cost reconciliation. A failed review only warrants a read retry.
 
-Listen to the WAV excerpts at the returned offsets, then check any missed transitions in the full recording. Separate sampled impressions from decode success. Compare vocal force, groove and fatigue. Report one recommendation, verified link, available costs and one useful listening question. Run `node --test skills/music-generation/*.test.mjs skills/orchestrator/song.test.mjs` after tooling changes.
+Before opening a player, listen to the start, middle, intended payoff and ending. Check for unexpected silence and missing midrange across the file. Investigate outliers against a known good take. A working player proves transport only. Label planned cues as intent until verified by ear. Hold failed takes and avoid automatic paid retries. Compare vocal force, groove and fatigue. Report one recommendation, verified link, available costs and one useful listening question. Run `node --test skills/music-generation/*.test.mjs skills/orchestrator/song.test.mjs` after tooling changes.

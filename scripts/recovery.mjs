@@ -11,6 +11,8 @@ import { library } from '../library.js'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const dir=await mkdtemp(join(tmpdir(),'recovery-'))
+const frames=await mkdtemp(join(tmpdir(),'retry-frames-'))
+console.log('Private frames in',frames)
 const password=randomUUID()
 const server=station({RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'mock',OPENAI_API_KEY:'mock',RADIO_DATA_DIR:dir},
   async()=>Response.json({character_count:0,character_limit:100000}))
@@ -19,18 +21,23 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const origin='http://127.0.0.1:'+server.address().port
   const store=library(dir)
-  const run=async mode=>{
-    const page=await browser.newPage({viewport:{width:360,height:740},hasTouch:true,isMobile:true})
+  const run=async (mode,width=390)=>{
+    const retry=mode.startsWith('retry')
+    const prior=mode==='retry-paused'
+    const failed=prior ? 2 : 1
+    const release=Promise.withResolvers()
+    const page=await browser.newPage({viewport:{width,height:width===320?640:844},deviceScaleFactor:1,hasTouch:true,isMobile:true})
     page.setDefaultTimeout(8500)
     const errors=[],posts=[],reads=[]
     const sent=Promise.withResolvers(),removed=Promise.withResolvers()
-    const blocked=mode==='blocked'
+    const blocked=mode==='blocked' || mode==='retry-blocked'
     page.on('pageerror',error=>errors.push(error.message))
     await page.addInitScript(block=>{
       const A=window.Audio
       window.Audio=class extends A {
         constructor(){ super(); window.player=this }
         play(){
+          window.attempts=(window.attempts || 0)+1
           if (!block) return super.play()
           block=false
           return Promise.reject(new DOMException('Gesture required','NotAllowedError'))
@@ -46,11 +53,14 @@ try {
       if (path==='/song') {
         const {requestId,radioId}=request.postDataJSON()
         posts.push({requestId,radioId})
+        if (retry && posts.length===failed) return route.fulfill({status:502,json:{failed:true,error:'Recording incomplete. Check credits before retrying.'}})
+        if (retry && posts.length>failed) await release.promise
         store.reserve(requestId,200000)
         await store.record({id:requestId,title:'Song '+posts.length,seconds:20,createdAt:new Date().toISOString(),prompt:'New music'},recording())
         sent.resolve()
         if (mode==='unknown') return route.abort('connectionreset')
-        return route.fulfill({status:202,json:{requestId}})
+        if (retry && posts.length>failed && mode!=='retry-hidden') return route.fulfill({json:store.get(requestId)})
+        return route.fulfill({status:202,json:{requestId,title:'Song '+posts.length,seconds:20,playable:mode==='retry-hidden'}})
       }
       if (path.startsWith('/jobs/')) {
         reads.push(path.slice(6))
@@ -74,6 +84,51 @@ try {
     await tap('#createToggle')
     await page.fill('#description','New music')
     await tap('#add')
+    if (retry) {
+      const shot=label=>page.screenshot({path:join(frames,width+'-'+mode+'-'+label+'.png')})
+      if (prior) {
+        await playing(0)
+        await tap('#play')
+        await tap('#createToggle')
+        await page.waitForTimeout(850)
+        await page.fill('#description','New music')
+        await tap('#add')
+      }
+      await page.waitForSelector('#restoreRequest')
+      await shot('failed')
+      await tap('#restoreRequest')
+      assert.equal(await page.inputValue('#description'),'New music')
+      await page.waitForTimeout(850)
+      await tap('#add')
+      await page.waitForSelector('ol li')
+      if (mode==='retry-hidden') await hide(true)
+      release.resolve()
+      if (prior) {
+        await page.waitForSelector('ol .playReady')
+        assert(await page.evaluate(()=>player.paused))
+        await shot('ready')
+        await tap('ol .playReady')
+      }
+      if (blocked) {
+        await page.waitForFunction(()=>document.querySelector('#playerAlert').textContent.includes('Tap Play'))
+        await shot('blocked')
+        await tap('#play')
+      }
+      if (mode==='retry-hidden') {
+        await page.waitForSelector('#transport')
+        await shot('hidden')
+        await hide(false)
+      }
+      await playing(failed)
+      await page.waitForTimeout(300)
+      await shot('playing')
+      assert.equal(await page.evaluate(()=>window.attempts),failed+Number(blocked))
+      assert.equal(posts.length,failed+1)
+      assert.equal(new Set(posts.map(p=>p.requestId)).size,posts.length)
+      assert.deepEqual(errors,[])
+      await page.close()
+      return
+    }
     await sent.promise
     if (mode==='reload') {
       await page.reload()
@@ -92,13 +147,14 @@ try {
       await page.waitForTimeout(2400)
       assert.equal(await page.locator('ol li,#transport:visible').count(),0)
     } else {
-      if (mode==='hidden' || blocked) {
+      if (blocked) {
         await page.waitForSelector('#play[aria-label="Play"]:enabled')
         assert(await page.evaluate(()=>player.paused))
         await hide(false)
         await tap('#play')
       }
       await playing(0)
+      if (mode==='hidden') await hide(false)
       if (mode==='paused' || mode==='active') {
         if (mode==='paused') await tap('#play')
         await tap('#createToggle')
@@ -122,8 +178,11 @@ try {
     console.log(mode,'passed',posts.length,'POST',reads.length,'GET')
     await page.close()
   }
+  for (const width of [390,320]) {
+    await Promise.all(['retry-hidden','retry-blocked','retry-paused','retry-visible'].map(mode=>run(mode,width)))
+  }
   for (const group of [['hidden','paused','active','manual','blocked'],['removed','offline','unknown','reload']]) {
-    await Promise.all(group.map(run))
+    await Promise.all(group.map(mode=>run(mode)))
   }
 } finally {
   await browser.close()
