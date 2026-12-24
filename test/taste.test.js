@@ -1,3 +1,4 @@
+import {fixtureText} from '../scripts/plan-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {preferences,hints,decay,palette} from '../taste.js'
@@ -183,7 +184,7 @@ test('local answers change saved picks, guided starts and private suggestion and
     const text=calls.length===1 ? ideaText('Muted bells over a slow groove') : JSON.stringify({
       brief:'Subtle low end, muted bells and a sparse groove with no vocals.',title:'Harbor',seconds:120,
       hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''})
-    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
+    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:fixtureText(text)}]}]})
   })
   await ai.suggest([],hints([],state,opposite))
   await ai.refine('Muted bells',120,[],undefined,undefined,hints([],state,slot))

@@ -1,3 +1,4 @@
+import {fixtureText} from '../scripts/plan-fixture.mjs'
 import {fixtureBrief} from '../scripts/plan-fixture.mjs'
 import {mp3} from '../scripts/recording.mjs'
 import {withDirection} from '../public/choices.js'
@@ -22,7 +23,7 @@ function titles(index=0) {
 }
 const audio = cost=>seconds=>new Response(mp3(seconds),{headers:{'content-type':'audio/mpeg',
   ...(cost == null ? {} : {'character-cost':String(cost)})}})
-const answer = text=>Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
+const answer = text=>Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:fixtureText(text)}]}]})
 const cover = ()=>Response.json({data:[{b64_json:Buffer.from([255,216,255,1,1,1,255,217]).toString('base64')}]})
 
 async function terminal(response,reason,status=422) {
@@ -349,7 +350,7 @@ http('Dynamic preview binds title, duration and lyrics to a single composition a
       calls++
       assert.equal(JSON.parse(body.input).seconds,'dynamic')
       assert(body.text.format.schema.required.includes('seconds'))
-      return answer(JSON.stringify({brief:'Handclaps and electric bass in a loping shuffle.',lyrics,
+      return answer(JSON.stringify({brief:'Sung lead, handclaps and electric bass in a loping shuffle.',lyrics,
         hasNamedReferences:false,references:[],seconds:197,lyricMode:'original',title:'Nickel & Dime',alternateTitle:'Save the Change'}))
     }
     if(url.endsWith('/generations')) {assert(!body.prompt.includes(lyrics));return cover()}
@@ -465,7 +466,7 @@ http('Dynamic choices survive preview binding, provider serialization and privat
   assert.equal(saved.refineFailed,false)
   assert.equal(saved.submittedPrompt,review.brief)
   assert.equal(music[0].music_length_ms,90000)
-  assert.equal(music[0].prompt,saved.submittedPrompt.replace('Musical direction (takes priority): ','').replace('\n\n',' '))
+  assert.equal(music[0].prompt,saved.submittedPrompt)
   assert.equal((await post('/song',job)).status,409)
   assert.equal(requests.length,1)
   assert.equal(music.length,1)
@@ -750,7 +751,7 @@ http('invalid attachments and unavailable vision never spend music credits',asyn
   for(const photo of [null,'data:image/png;base64,AAAA','data:image/jpeg;base64,/9j/2Q==',makePhoto(1025)]) {
     assert.equal((await post('/song',song({photo}))).status,400)
   }
-  assert.equal((await post('/song',song({photo:'x'.repeat(1060001)}))).status,413)
+  assert.equal((await post('/song',song({photo:'x'.repeat(1120001)}))).status,413)
   assert.equal(calls.length,0)
   const job=song({photo:makePhoto(10)})
   const response=await post('/song',job)
@@ -871,7 +872,7 @@ http('current constraints survive creative defaults and exact music serializatio
     ['brshd snare, odd pulse','Brushed snare leads a lopsided five-beat groove.'],
     ['Snow behind glass','A frosted piano figure blurs into the sound of falling snow.'],
     ['Like the album "Amber Lagoon" with lead cello','Cello leads a hazy psychedelic instrumental with a distant echo.'],
-    ['Sing about a harbor in Spanish','A lilting Spanish harbor song over mandolin.'],
+    ['Sing about a harbor in Spanish','A lilting Spanish harbor song sung over mandolin.'],
     ['Slow and fierce','Slow cello melody over intense drum hits. No guitar. No vocals.'],
     ['Mist '.repeat(97)+'No guitar','A quiet, misty piano and bass duet. No guitar.'],
     ['','A plucked fiddle circles a brushed snare.']
@@ -1048,7 +1049,7 @@ http('serialize lyrical chops, backing cuts and explicit exceptions without extr
 
 http('vocal placement preserves full lyrics while true instrumental requests exclude voices',async t=>{
   const lyrics='[Verse]\nDown by the lake\n[Chorus]\nWait for the wake'
-  const brief='Chop the syllables of the singing softly inside the instrumental mix.'
+  const brief='Chop the syllables of the singing softly inside the instrumental mix with a wordless choir.'
   const tracks=[]
   let images=0
   const {post}=await fixture(t,(url,opts)=>{
@@ -1357,7 +1358,7 @@ http('seeded plans survive restart, exact and edited reuses spend once and stay 
     if(url.endsWith('/responses')) {
       ai.push(input.text.format.name)
       return answer(JSON.stringify(ai.length===1 ?
-        {...titles(),brief:'Dry drums. Airy strings. No brass.',seconds:137,lyricMode:'original',
+        {...titles(),brief:'Dry drums. Airy strings. No brass.',positive:['Dry drums.','Airy strings.','Sung lead'],negative:['brass'],seconds:137,lyricMode:'original',
           lyrics:'[A]\nFixture one\n[B]\nFixture two',hasNamedReferences:false,references:[]} :
         {index:1,value:'Muted strings.'}))
     }
@@ -1374,7 +1375,7 @@ http('seeded plans survive restart, exact and edited reuses spend once and stay 
   const first=await (await post('/song',job)).json()
   assert.equal(first.cost,42)
   const frozen=read(first.id)
-  assert.equal(frozen.version,1)
+  assert.equal(frozen.version,2)
   assert.equal(frozen.format,'mp3_48000_192')
   assert.deepEqual(frozen.choices,job.choices)
   assert.deepEqual(frozen.payload,sent[0])

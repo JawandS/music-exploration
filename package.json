@@ -1,6 +1,6 @@
 {
   "name": "music-exploration",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,6 +10,7 @@
     "start": "node --env-file-if-exists=.env server.js",
     "release:prepare": "python3 scripts/release.py prepare",
     "release:check": "python3 scripts/release.py check && python3 scripts/review_ui.py check origin/main HEAD",
+    "test:plans": "CI=1 node --test test/pipeline.test.js test/structure.test.js test/server.test.js test/performance.test.js",
     "test": "node --check public/app.js && node --test"
   },
   "dependencies": {

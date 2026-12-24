@@ -1,7 +1,7 @@
 import {settings,snapshot,selection} from './generation.js'
 import {journal} from './jobs.js'
 import { isDeepStrictEqual } from 'node:util'
-import { createRecipe,repeatRecipe,validate } from './recipe.js'
+import { repeatRecipe,validate } from './recipe.js'
 import { performanceWords } from './performance.js'
 import { soundMatch } from './match.js'
 import {explain} from './profile.js'
@@ -11,7 +11,7 @@ import pkg from './package.json' with {type:'json'}
 import { progressive } from './progressive.js'
 import { dictation } from './dictation.js'
 import { cleanPhoto } from './photo.js'
-import { direction, lyricBlock } from './public/choices.js'
+import { direction, lyricBlock, maxDescription } from './public/choices.js'
 import { accounting } from './billing.js'
 import { library, sharedPage, takeTitle, titleFor, titleTaken, validTitle, validId } from './library.js'
 import { audioLimit, compose, ProviderError, balance } from './music.js'
@@ -23,7 +23,8 @@ import { join } from 'node:path'
 
 const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
 function rejection(reason) {
-  const error=reason==='title' ? 'Could not name this song. No music submitted.'
+  const error=reason==='arrangement' ? 'Check the arrangement, section lengths and words. No music submitted.'
+    : reason==='title' ? 'Could not name this song. No music submitted.'
     : reason==='unconfigured' ? 'Enhancement unavailable. No music submitted.'
     : 'Could not enhance this song. No music submitted.'
   return [reason==='unconfigured'?503:422,{failed:true,refineFailed:true,reason,error}]
@@ -118,7 +119,7 @@ export function station(env = process.env, request = fetch, shutdown) {
         const title=requestedTitle || titleFor(input,plan,claimedTitles())
         if (!title) throw rejectedTitle()
         attempts.push({stage:stageName,parameters,outcome:'accepted'})
-        return {brief:plan.brief,title,seconds:plan.seconds,durationFallback:plan.durationFallback,
+        return {brief:plan.brief,recipe:plan.recipe,title,seconds:plan.seconds,durationFallback:plan.durationFallback,
           audit:{attempts,slot,hints:appliedHints(guidance,choices,prompt),legacyDefaults:!guidance.structured && Boolean(env.MUSIC_PREFERENCES)}}
       } catch (error) {
         correction=refinementReason(error)
@@ -175,7 +176,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       if (enhance) {
         try {
           if (!prepared && reuse?.tweak) ledgerJobs.replace(requestId,{stage:'refining'})
-          recipe=prepared ? prepared.recipe : reuse ? await repeatRecipe(original,reuse,ai) : createRecipe(description,seconds,choices,mode,Boolean(plan))
+          recipe=prepared ? prepared.recipe : reuse ? await repeatRecipe(original,reuse,ai) : validate(plan.recipe)
           if (!live()) return interrupted()
           if (!prepared) ledgerJobs.replace(requestId,{stage:'prepared',prepared:{recipe,title,plan}})
           const file=join(root,requestId,'recipe.json')
@@ -467,7 +468,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     if (req.headers['content-type'] !== 'application/json') return fail(415, 'Expected JSON')
     const authorizedUpload = session() && req.headers['x-radio-session']===session()
     const maxBody = !authorizedUpload ? 8192 : req.url==='/transcribe' ? 2670000 :
-      ['/refine','/song'].includes(req.url) ? 1060000 : 8192
+      ['/refine','/song'].includes(req.url) ? 1120000 : req.url==='/suggest' ? 64000 : 8192
     let body
     try {
       let length = 0
@@ -559,7 +560,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     if (req.url === '/suggest') {
       if (!ai) return fail(503,'OpenAI is not configured.')
       const {prompt='',seconds}=body || {}
-      if (typeof prompt!=='string' || prompt.length>500 || body?.photo!==undefined ||
+      if (typeof prompt!=='string' || prompt.length>maxDescription || body?.photo!==undefined ||
           (seconds!==undefined && seconds!=='dynamic' && (!Number.isInteger(seconds) || seconds<3 || seconds>600))) return fail(400,'Check your draft.')
       let choices,decision
       try { ({choices,decision}=selection(body || {},prompt)) }
@@ -598,6 +599,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     if (typeof enhance!=='boolean') return fail(400,'Check the enhancement setting.')
     if (typeof visibility !== 'boolean') return fail(400,'Check song visibility.')
     if (body?.prompt !== undefined && typeof body.prompt !== 'string') return fail(400,'Check your song description.')
+    if (enhance && body?.prompt?.length>maxDescription) return fail(400,'Keep your description to 8,000 characters.')
     const prompt = reuse ? reuse.tweak || 'Same arrangement' : body?.prompt?.trim() || ''
     let choices,decision
     if (slot!==undefined && !['morning','afternoon','evening','night'].includes(slot)) return fail(400,'Check the listening period.')
@@ -612,7 +614,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     } else {
       try { if (!reuse) ({choices,decision}=selection(body,prompt)) }
       catch (error) { return fail(400,error.message) }
-      if ((!prompt && !choices && body?.photo===undefined) || prompt.length > 500) return fail(400,'Enter 1–500 characters or choose a song trait.')
+      if ((!prompt && !choices && body?.photo===undefined)) return fail(400,'Enter a description or choose a song trait.')
     }
     if (req.url !== '/refine' && !validId(requestId)) return fail(400,'Invalid request ID.')
     if (seconds!=='dynamic' && (!Number.isInteger(seconds) || seconds < 3 || seconds > 600)) return fail(400,'Choose 3–600 seconds.')
@@ -660,9 +662,9 @@ export function station(env = process.env, request = fetch, shutdown) {
         const plan = await prepare(decision.effective,seconds,choices,photo,slot,requestedTitle,live,prompt)
         if (!live()) return fail(401,'Station locked.')
         const token = randomBytes(16).toString('hex')
-        const {audit,...display}=plan
+        const {audit,recipe,...display}=plan
         preview = {token,plan,decision,requestedTitle,prompt,seconds,choices,photoId,public:visibility,session:id,expires:Date.now()+300000}
-        return send(200,{...display,token})
+        return send(200,{...display,token,music:{query:{output_format:recipe.format},body:recipe.payload}})
       } catch (error) {
         if (!session()) return fail(401,'Station locked.')
         return send(...rejection(refinementReason(error)))

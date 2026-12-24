@@ -1,3 +1,4 @@
+import {structuredFixture} from './plan-fixture.mjs'
 // Create song conflict recovery on phones. Synthetic replies only.
 import {mp3} from './recording.mjs'
 import assert from 'node:assert/strict'
@@ -42,7 +43,7 @@ async function run(width,colorScheme) {
         title:'City Windows',alternateTitle:'Morning Fog',lyrics:'Fixture line one\nFixture line two',lyricMode:'original',
         seconds:180,hasNamedReferences:false,references:[]}
     }
-    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(reply)}]}]})
+    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(structuredFixture(reply))}]}]})
   })
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   const page=await browser.newPage({viewport:{width,height:width===320?640:844},isMobile:true,hasTouch:true,colorScheme})

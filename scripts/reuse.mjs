@@ -22,7 +22,7 @@ const server=station({RADIO_DATA_DIR:dir,RADIO_PASSWORD:password,ELEVENLABS_API_
   return new Response(mp3(20),{headers:{'content-type':'audio/mpeg','character-cost':'42'}})
 })
 store.reserve(id,200000)
-if (!before) store.freeze(id,createRecipe('Dry drums. Airy strings.',20,null,20))
+if (!before) store.freeze(id,createRecipe({seconds:20,chunks:Array.from({length:1},()=>({text:'',duration_ms:20000,positive_styles:['Dry drums. Airy strings.'],negative_styles:[],context_adherence:'high'}))}))
 await store.record({id,title:'Last Ferry to the West Pier',public:true,reusable:!before,
   prompt:'Dry drums. Airy strings.',seconds:20,createdAt:new Date().toISOString(),cost:40},recording())
 await new Promise(r=>server.listen(0,'127.0.0.1',r))

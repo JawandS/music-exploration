@@ -5,7 +5,7 @@ import {learning} from './learning.js'
 import {period,guided} from './taste.js'
 import { sleeve, loadCover } from './sleeve.js'
 import { dictation } from './dictate.js'
-import { checkedIdea, readChoices, resolveText } from './choices.js'
+import { checkedIdea, maxDescription, readChoices, resolveText } from './choices.js'
 import { builder, describe } from './build.js'
 import { repeatOne, playbackLog, icon, setupViews, shortTitle } from './ui.js'
 import { fields, indexSong, matches, words } from './catalog.js'
@@ -223,7 +223,7 @@ function render() {
   updateMedia()
   $('#count').textContent = queue.length || ''
   const blocked=submissionBlocked()
-  $('#add').disabled=blocked || !$('#noAI').hidden
+  syncCreate()
   if ($('#repeat')) $('#repeat').disabled=blocked
   $('#createToggle').disabled=!sessionId || checking
   const focus = document.activeElement
@@ -551,8 +551,20 @@ $('#photoInput').addEventListener('change',invalidateIdea)
 $('#removePhoto').addEventListener('click',invalidateIdea)
 $('#duration').addEventListener('change',invalidateIdea)
 $('#seconds').addEventListener('input',invalidateIdea)
-const build = builder()
 const description=$('#description')
+function syncCreate() {
+  const length=description.value.length
+  const extra=length-maxDescription
+  const error=$('#descriptionError')
+  const message=extra>0 ? 'Remove '+extra.toLocaleString('en-US')+' character'+(extra===1?'':'s')+' ('+maxDescription.toLocaleString('en-US')+' max).' : ''
+  if (error.textContent!==message) error.textContent=message
+  description.setAttribute('aria-invalid',String(extra>0))
+  description.toggleAttribute('data-long',length>500)
+  $('#add').disabled=extra>0 || submissionBlocked() || !$('#noAI').hidden
+  $('#suggest').disabled=extra>0 || $('#suggest').hasAttribute('aria-busy')
+  if (!speech.busy()) $('#dictateDescription').disabled=extra>=0
+}
+const build = builder(syncCreate)
 description.oninput=()=>{
   edits++
   build.reconcile()
@@ -1145,6 +1157,7 @@ $('#suggest').onclick = async () => {
   const edit=edits
   const before = description.value
   const original=build.original()
+  if (original.length>=maxDescription-1) return createError('Shorten the description to make room for an idea.')
   button.disabled = true
   button.setAttribute('aria-busy','true')
   render()
@@ -1158,7 +1171,7 @@ $('#suggest').onclick = async () => {
     if (description.value !== before || $('#buildBody').hidden) return
     // Keep supplied words, including a trailing Lyrics block, intact.
     const result=original.trim() ? idea.prompt+'\n'+original : idea.prompt
-    if (result.length>500) return createError('Not enough space for this idea. Your words are unchanged.')
+    if (result.length>maxDescription) return createError('Not enough space for this idea. Your words are unchanged.')
     const restore=build.suggest(idea,result)
     edits++
     $('#undoIdea').hidden=false

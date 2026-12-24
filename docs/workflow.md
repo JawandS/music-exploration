@@ -87,7 +87,7 @@ If the report is missing, inaccessible or ambiguous, the cost stays pending for 
 
 ## Refinement and rejection
 
-Send a whole number of seconds (3–600) or the literal string `dynamic`. The composer starts in Dynamic. A single OpenAI response chooses 90–240 seconds for Dynamic and writes the arrangement, any original lyrics and two candidate public titles. The server uses 180 seconds with a warning for missing or invalid Dynamic timing. Manual timing always takes priority. Require a distinct, public-safe title before dispatch. When both generated names fail, use the remaining attempt to name the validated brief without revising its words, duration or sound choices. Legacy songs keep their stored title. The ordinary 500-character request limit is separate from the 4,100-character [ElevenLabs prompt limit](https://elevenlabs.io/docs/api-reference/music/compose). The station sends the musical direction and lyrics together with music_length_ms.
+Send a whole number of seconds (3–600) or the literal string `dynamic`. The composer starts in Dynamic. A single OpenAI response chooses 90–240 seconds for Dynamic unless the request already specifies an in-range duration and writes the arrangement, any original lyrics and two candidate public titles. The server uses 180 seconds with a warning for missing or invalid Dynamic timing. Manual timing always takes priority. Require a distinct, public-safe title before dispatch. When both generated names fail, use the remaining attempt to name the validated brief without revising its words, duration or sound choices. Legacy songs keep their stored title. Create and enhanced requests accept 8,000 UTF-16 code units. Longer drafts remain editable and cannot be submitted. The [4,100-character prompt limit](https://elevenlabs.io/docs/api-reference/music/stream) applies to direct briefs. Only direct briefs use prompt and music_length_ms for full songs.
 
 The station requires successful enhancement for ordinary requests. The original stays in the private library on success. Mark original lyrics with a trailing Lyrics: block to preserve line breaks. On failure keep the editable draft in the original tab and stop before music and artwork. OpenAI work may have incurred charges. Only known provider codes select specific guidance. An unknown 400 does not establish why a request was declined.
 
@@ -196,7 +196,7 @@ Run `node --test test/performance.test.js` to compare the same 48 KB playback th
 
 Open Add to queue, tap a supported song’s title and expand Reuse arrangement. Playing or queuing a saved song remains free. Generate requests one new recording, public by link by default. The same seed can still produce a different performance.
 
-For ordinary songs, compile the existing refinement into Music 2.5 chunks. The [provider schema](https://api.elevenlabs.io/openapi.json) pairs a numeric seed with composition_plan and excludes prompt. Keep direct briefs and Sound match on their existing paths. Validate and persist the exact payload in private recipe.json before dispatch. Verify SDK serialization against it. An interrupted reservation never authorizes another submission. Never print recipe files. The separate provider-id file holds the optional song-id header.
+For ordinary songs, compile the structured refinement into Music 2.5 chunks. The [provider schema](https://api.elevenlabs.io/openapi.json) pairs a numeric seed with composition_plan and excludes prompt. Keep direct briefs and Sound match on their existing paths. Validate and persist the exact payload in private recipe.json before dispatch. Verify SDK serialization against it. An interrupted reservation never authorizes another submission. Never print recipe files. The separate provider-id file holds the optional song-id header.
 
 A reuse request supplies a new requestId and reuse with id, fresh and tweak. Only a nonempty sound change invokes a single style edit. Exact and seed-only variations skip creative requests and use local sleeves. Check with `python3 scripts/dev.py verify reuse lyrics`. Fixtures prove serialization, persistence and browser behavior. Provider reproducibility requires separately authorized evidence.
 
@@ -246,3 +246,19 @@ On restart queued inputs and prepared plans resume subject to lock, credential a
 Run `python3 scripts/dev.py verify conflicts generation enhance ideas preferences sparkle lyrics browse` with synthetic fixtures. Compare both orders of selection, explicit exclusions, mixed performances and local instrumental breaks. Keep the original wording private. Use the same conflict parser at edit and admission. An unresolved conflict must stop before any provider call. Check the resolved direction, words and exclusions in the serialized SDK body.
 
 Open Generation settings from Song info or a saved song. On the owner-only generation route, compare the copied query and body with the intercepted music call. Check the private generation.json written before dispatch survives interrupted publication. Never attach it to library metadata or a public link. For older songs show only saved fields and frozen arrangements. Missing origins stay unknown. Do not copy live settings into test output.
+
+### Arrangement checks
+
+The version 2 recipe uses the [ordered Music 2.5 chunks](https://elevenlabs.io/docs/eleven-api/guides/how-to/music/composition-plans). One response includes a display summary, shared styles and exclusions, and sections with local instructions, timing and performance words. Compute cumulative boundaries from explicit bars, BPM and meter. The final span includes an explicit tail. Check merged styles for contradictions. The owner preview returns the frozen music query and body. Title repair and preview acceptance keep the seed and chunks. Existing version 1 recipes remain usable without converting their prose.
+
+Run `npm run test:plans` for the offline corpus, intercepted SDK bytes, rejection and recovery cases and simulated startup. Run `python3 scripts/dev.py verify long-brief conflicts enhance reuse recovery lyrics late-art` for browser and persistence checks. The long brief journey uses a real clipboard on loopback. Keep all examples synthetic. Compare the request against independent expectations including the last section, both switches, exclusions and section-specific words. A valid request cannot establish the sound of the recording.
+
+For offline inspection use three private paths outside the repository. Supply a plain UTF-8 description, a saved structured model answer matching the schema in creative.js and score.js, and an unused output filename. An optional fourth argument supplies manual seconds. This command uses no credentials or network. It writes only the intercepted request with owner-only file permissions. It does not estimate model adherence.
+
+```sh
+node scripts/inspect-plan.mjs "$DESCRIPTION" "$ANSWER_JSON" "$NEW_PRIVATE_OUTPUT"
+```
+
+An authenticated POST to /refine is a separate, potentially billable text preview. It never submits music. Inspect music.body and music.query privately and discard the token if no recording is authorized. Never use real requests as test cases.
+
+The source checks recognize common English music terms, named sections, bar spans, duration and clock ranges. They cannot judge arbitrary prose, poetic meaning, language pronunciation or audible performance. Ambiguous scope can require clearer labels. For unusual arrangements specify each section on its own line and give the total duration, meter and tempo. Overlapping or infeasible explicit timing must stop before music.

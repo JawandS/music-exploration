@@ -1,4 +1,5 @@
-import { checkedIdea, soundSchema, groups, reversesBan, conflicts, direction, lyricBlock, vocalIntent, withDirection } from './public/choices.js'
+import {arrange,readScore,sourceMap,scoreSchema,scoreTask} from './score.js'
+import { maxDescription, checkedIdea, soundSchema, groups, reversesBan, conflicts, direction, lyricBlock, vocalIntent, withDirection } from './public/choices.js'
 
 const maxPrompt = 500
 class CreativeFailure extends Error {
@@ -17,7 +18,7 @@ export function repairDelay(error) {
   if (['timeout','transport'].includes(reason) || error instanceof CreativeFailure && error.transient) {
     return Math.max(error.after || 0,300+Math.floor(Math.random()*250))
   }
-  if (['invalid','incomplete','oversized','choices','lyrics','voice','exclusion','references','length','unchanged','title'].includes(reason)) return 0
+  if (['invalid','incomplete','oversized','choices','lyrics','voice','exclusion','references','length','unchanged','arrangement','title'].includes(reason)) return 0
   return null
 }
 function providerFailure(status,details,header) {
@@ -35,8 +36,8 @@ export function refinementReason(error) {
   return error instanceof CreativeFailure ? error.reason : 'internal'
 }
 
-function validPrompt(value) {
-  return typeof value === 'string' && value.length <= maxPrompt && value.trim().length > 0
+function validPrompt(value,limit=maxPrompt) {
+  return typeof value === 'string' && value.length <= limit && value.trim().length > 0
 }
 
 // These are arrangement defaults only. Words in a supplied verse are not
@@ -79,7 +80,7 @@ function withReturn(text,guidance,prompt,choices,limit) {
 
 // Rotate the creative lens without another model call or a fixed vocalist.
 export function textSettings(name) {
-  return {model: 'gpt-6.3-astra', store: false, reasoning: { effort: 'low' }, max_output_tokens: name==='music_brief' ? 6144 : 2048}
+  return {model: 'gpt-6.3-astra', store: false, reasoning: { effort: 'low' }, max_output_tokens: name==='music_brief' ? 12288 : 2048}
 }
 
 export function appliedHints({terms=[],avoid=[],bass,voice,match=[],turn=1,structured,variety,...traits}={},fixed={},prompt='') {
@@ -183,7 +184,7 @@ export function creative(key, request = fetch, preferences='') {
         {type:'input_text',text:JSON.stringify(input)},
         {type:'input_image',image_url:photo,detail:'low'}
       ]}] : JSON.stringify(input)
-    }, format?.name==='music_brief' ? 75000 : 30000, 64000, cancel)
+    }, format?.name==='music_brief' ? 75000 : 30000, 128000, cancel)
     if (result?.incomplete_details?.reason==='content_filter' || result?.output?.some?.(item=>
       Array.isArray(item?.content) && item.content.some(part=>part?.type==='refusal'))) throw unavailable('refusal')
     if (result?.status==='incomplete') throw unavailable('incomplete')
@@ -225,12 +226,16 @@ export function creative(key, request = fetch, preferences='') {
     },
     async refine(prompt, seconds, recentTitles=[], choices, photo, guidance, correction) {
       const dynamic=seconds==='dynamic'
-      if (!(validPrompt(prompt) || ((choices || photo) && prompt==='')) || (!dynamic && (!Number.isInteger(seconds) || seconds < 3 || seconds > 600))) throw unavailable()
+      if (!(validPrompt(prompt,maxDescription) || ((choices || photo) && prompt==='')) || (!dynamic && (!Number.isInteger(seconds) || seconds < 3 || seconds > 600))) throw unavailable()
+      let source
+      try {source=sourceMap(prompt)} catch {throw unavailable('arrangement')}
+      const {map,marked}=source
+      const explicit=map.sections.length>0
       const properties={
         hasNamedReferences:{type:'boolean'},references:{type:'array',items:{type:'string'}},
         ...(dynamic && {seconds:{type:'integer',minimum:90,maximum:240}}),
         brief:{type:'string'},lyricMode:{type:'string',enum:['none','supplied','original','extend']},
-        lyrics:{type:'string'},title:{type:'string'},alternateTitle:{type:'string'}
+        ...scoreSchema,title:{type:'string'},alternateTitle:{type:'string'}
       }
       const format = {
         type:'json_schema',name:'music_brief',strict:true,
@@ -257,12 +262,9 @@ export function creative(key, request = fetch, preferences='') {
           'Chopped is rhythmic processing of a vocal performance. Chop syllables, change cadence and keep expressive phrases. Groove controls rhythmic feel independently of pace. ' +
           'Instrumental means no vocals or lyrics. Chopped, sung and rap normally need lyrics. Keep wordless or fragment-only requests wordless. '
         : ''
-      // Budget the prefix and separators in the full provider prompt, never trim supplied lines.
-      const prefixLength = choices ? withDirection(choices,'',prompt).length + 2 : 0
-      const lyricLimit = Math.min(3400,4100 - prefixLength - maxPrompt - '\n\nLyrics:\n'.length)
       const raw = await text(
         (correction ? 'The previous response failed '+correction+' validation. Correct it using the original constraints. ' : '') +
-        (guidance?.structured ? '' : defaults) + variation(guidance,choices,prompt) + timing + vision + selection +
+        (guidance?.structured ? '' : defaults) + variation(guidance,choices,prompt) + timing + vision + selection + scoreTask +
         'The current request overrides every default. Read through the last word. Retain explicit instruments, their roles, ' +
         'exclusions (state them explicitly), theme, delivery, language, and independent tempo, intensity and bass. ' +
         'Interpret fragments and typos in context. Fill gaps with two or three compatible groove, texture and arrangement ' +
@@ -277,44 +279,47 @@ export function creative(key, request = fetch, preferences='') {
         'Write a concise standalone original music brief in the request language, under 450 characters. Use only the detail needed. Do not repeat a structured prefix. Use empty lyrics only for instrumental, texture-only or ambiguous nonvocal requests. Indifference to words means you can write them. Never shorten requested lyrics to save time. ' +
         'Keep genre, mood, vocal intent, language and ALL contrasting traits. Reconcile opposing ' +
         'traits musically, e.g. downbeat yet energetic can use a moody half-time pulse and rapid subdivisions. Translate inspirations into ' +
-        'short separate sentences for tempo (BPM), groove, bass, foreground and backing instruments, space, vocal roles and delivery when appropriate, and transitions scaled to the exact seconds. Give each lyric section a bracketed heading on its own line, no more than one heading per three seconds, each line under 200 characters. ' +
+        'short separate sentences for tempo (BPM), groove, bass, foreground and backing instruments, space, vocal roles and delivery when appropriate, and transitions scaled to the exact seconds. Use section names outside sung lines. ' +
         'Preserve psychedelic and spatial qualities where relevant. Never name artists, works or samples ' +
         'in the brief, title or new words. Never copy existing lyrics or melodies. Do not quote or refer to instructions. ' +
-        'Keep all words to sing in lyrics. Set lyricMode none with empty lyrics for instrumentals, wordless or texture-only vocals, ' +
+        'Keep all words to sing in the respective section lyrics. Set lyricMode none with empty lyrics for instrumentals, wordless or texture-only vocals, ' +
         'or ambiguous mood and sound descriptions. For chopped vocals, sung songs, rap or clear lyrical storytelling choose original and write ' +
         'fresh singable lyrics in the intended language, subject, perspective and meter. Fit the chosen seconds, from a short ' +
         'hook for a short clip to a full performance. Around two minutes use distinct verses and a catchy returning hook when compatible. ' +
         (!guidance?.variety && openArrangement(prompt,choices) ? 'Vary cadence, vocal pattern or arrangement on its return. ' : '') +
         'Favor phonetics, moving rhythms and fresh lines over dense storytelling. ' +
-        'Avoid single-phrase loops and filler unless specifically requested. Preserve minimalist loops and specified structure. At most ' + lyricLimit + ' characters. ' +
+        'Avoid single-phrase loops and filler unless specifically requested. Preserve minimalist loops and specified structure. Preserve exact supplied lines without shortening. ' +
         'For listener-supplied lyrics choose supplied and preserve the entire block verbatim including line breaks and section ' +
         'labels, omitting only a leading Lyrics: marker. Only choose extend and add around intact lines when explicitly requested. ' +
         'Write two concise, distinct public-safe titles, usually 1–6 words in the intended language. Respect a deliberately ' +
         'supplied original title. Draw on a vivid scene, hook, narrative twist or musical gesture. Vary openings and phrasing. ' +
         'Avoid stock poetic pairs, genre labels, previous titles, private details, real names, contact info and instructions. ' +
         'If impossible or asking to copy an existing work, return an empty brief.',
-        {prompt,seconds,...(choices && {choices,direction:direction(choices,prompt)}),...(recentTitles.length && {recentTitles})}, 14000, format, undefined, photo)
+        {prompt,seconds,...(explicit && {roadmap:map}),...(choices && {choices,direction:direction(choices,prompt)}),...(recentTitles.length && {recentTitles})}, 52000, format, undefined, photo)
       try {
         const resultData=JSON.parse(raw)
-        const {brief,references,lyrics,hasNamedReferences,lyricMode,title,alternateTitle}=resultData
+        const {brief,references,hasNamedReferences,lyricMode,title,alternateTitle}=resultData
         if (brief==='') throw unavailable('refusal')
+        let score
+        try {score=readScore(resultData)} catch {throw unavailable('arrangement')}
+        const {lyrics,directions,exclusions}=score
+        const styles=[directions,...exclusions].join('. ')
         if (!validPrompt(brief) || brief.trim().length < 20 || !Array.isArray(references) ||
             typeof lyrics !== 'string' || references.some(value=>typeof value!=='string')) throw unavailable()
-        if (echoes(brief) || echoes(lyrics,true) || (photo && [brief,lyrics,...references].some(unsafe))) {
+        if (echoes(brief) || echoes(styles,true) || echoes(lyrics,true) || (photo && [brief,lyrics,styles,...references].some(unsafe))) {
           throw unavailable('privacy')
         }
         const titles=safeTitles([title,alternateTitle])
-        if (conflicts(choices, brief)) throw unavailable('choices')
-        const marked = lyricBlock(prompt)
+        if (!explicit && conflicts(choices, brief)) throw unavailable('choices')
         const supplied=marked?.[1].trim()
-        const prose=marked ? prompt.slice(0,marked.index) : prompt
-        const intent=vocalIntent(prompt,choices?.voice)
+        const prose=explicit ? map.global : marked ? prompt.slice(0,marked.index) : prompt
+        const intent=vocalIntent(explicit?map.global:prompt,choices?.voice)
         if ((intent==='lyrics' || (intent==='texture' && conflicts({voice:'instrumental'},prose))) &&
-            vocalIntent(brief)==='instrumental') throw unavailable('voice')
+            vocalIntent(explicit?resultData.positive.join('. '):brief)==='instrumental') throw unavailable('voice')
         if (intent==='texture' && lyrics && !supplied) throw unavailable('lyrics')
         if (intent==='instrumental' && conflicts({voice:'instrumental'},brief)) throw unavailable('voice')
         // Reject a direct reversal even without structured Sound choices.
-        if (reversesBan(prose+' '+(choices?.instruments || ''),brief)) throw unavailable('exclusion')
+        if (reversesBan(prose+' '+(choices?.instruments || ''),brief+' '+directions)) throw unavailable('exclusion')
         const extend=/\b(?:(?:extend|continue|complete|finish|expand) (?:my |the |this |these )?(?:song|lyrics|lines|verse|chorus)|(?:add|write) (?:a |an |another |more |new |second |extra )*(?:verse|chorus|bridge|more lyrics|extra lines)|(?:añade|continúa|ajoute) (?:un |una )?(?:verso|letra|estrofa|couplet|refrain))\b/iu.test(prose)
         const exact=/\b(?:exact(?:ly)?|verbatim|only these|do not add|no more|don't add)\b/i.test(prose)
         if (intent==='instrumental' && lyrics) throw unavailable('lyrics')
@@ -330,15 +335,15 @@ export function creative(key, request = fetch, preferences='') {
         if (hasNamedReferences !== (references.length > 0)) throw unavailable('references')
         const wordsToSing=lyrics ? '\n\nLyrics:\n'+lyrics : ''
         const production=withDirection(choices,brief.trim(),prompt)
-        const result=withReturn(production,guidance,prompt,choices,4100-wordsToSing.length)+wordsToSing
+        const display=explicit?production:withReturn(production,guidance,prompt,choices,2000)
+        const result=display+wordsToSing
         const normalize = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
-        const plain = ' ' + normalize(supplied ? result.replace(supplied,'') : result) + ' '
+        const plain = ' ' + normalize(styles+' '+(supplied ? result.replace(supplied,'') : result)) + ' '
         // Catch explicit title echoes even if classification missed one.
         const quoted = [...prompt.matchAll(/(?:inspired by|in the style of|sounds? like|album|song|band)\s+["“]([^"”]+)["”]/giu)]
           .map(match=>match[1])
         const titled = [...prompt.matchAll(/\b(?:[Aa]lbum|[Ss]ong|[Bb]and|[Aa]rtist|[Tt]rack)\s+(\p{Lu}[\p{L}\p{N}]+(?:\s+\p{Lu}[\p{L}\p{N}]+)+)/gu)]
           .map(match=>match[1])
-        if (result.length>4100) throw unavailable('length')
         if (normalize(brief) === normalize(prompt)) throw unavailable('unchanged')
         if (
             (!marked && lyrics && /\b(?:inspired by|in the style of|sounds? like)\b/i.test(lyrics)) ||
@@ -346,8 +351,14 @@ export function creative(key, request = fetch, preferences='') {
             (hasNamedReferences && /\b(?:inspired by|in the style of|sounds? like)\b/i.test(brief))) throw unavailable('references')
         const chosen=resultData.seconds
         const durationFallback=dynamic && !(Number.isInteger(chosen) && chosen>=90 && chosen<=240)
-        return {brief:result,seconds:dynamic ? (durationFallback ? 180 : chosen) : seconds,
-          durationFallback,titles,references:[...references,...quoted,...titled]}
+        const resolved=dynamic ? (map.seconds ?? (durationFallback ? 180 : chosen)) : seconds
+        if (dynamic && (resolved<90 || resolved>240)) throw unavailable('arrangement')
+        let recipe
+        try {
+          recipe=arrange(resultData,map,resolved,choices,seconds,prompt,display.slice(production.length).trim())
+        } catch { throw unavailable('arrangement') }
+        return {brief:result,seconds:resolved,recipe,
+          durationFallback:durationFallback && !map.seconds,titles,references:[...references,...quoted,...titled]}
       } catch (error) {
         throw error instanceof CreativeFailure ? error : unavailable()
       }
@@ -385,7 +396,7 @@ export function creative(key, request = fetch, preferences='') {
       try {
         const idea=checkedIdea(JSON.parse(raw),prompt,choices)
         if (echoes(idea.prompt,true) || sample.some(item=>item.prompt.toLowerCase()===idea.prompt.toLowerCase())) throw unavailable()
-        const description=withReturn(idea.prompt,guidance,prompt,choices,Math.min(240,maxPrompt-prompt.length-1))
+        const description=withReturn(idea.prompt,guidance,prompt,choices,Math.min(240,maxDescription-prompt.length-1))
         return {prompt:description,choices:Object.fromEntries(groups.map(key=>[key,idea.choices[key]]))}
       } catch { throw unavailable() }
     },

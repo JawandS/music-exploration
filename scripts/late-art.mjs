@@ -1,3 +1,4 @@
+import {structuredFixture} from './plan-fixture.mjs'
 // A real loopback station with a slow MP3, successful refinement and late JPEG.
 import assert from 'node:assert/strict'
 import {mkdtemp,rm} from 'node:fs/promises'
@@ -26,8 +27,8 @@ async function run(width,colorScheme,mode) {
     if (url.endsWith('/responses')) {
       if (mode==='playing') await new Promise(r=>setTimeout(r,5500))
       const brief='Slow, intense pulse with heavy bass, low strings and sung lead vocals.'
-      const text=JSON.stringify({brief,title:'Midnight Signal',alternateTitle:'Silver Horizon',
-        references:[],hasNamedReferences:false,lyricMode:'original',lyrics:'Signal\nSignal',seconds:180})
+      const text=JSON.stringify(structuredFixture({brief,title:'Midnight Signal',alternateTitle:'Silver Horizon',
+        references:[],hasNamedReferences:false,lyricMode:'original',lyrics:'Signal\nSignal',seconds:180}))
       return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
     }
     if (url.endsWith('/generations')) {

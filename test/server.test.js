@@ -1,3 +1,4 @@
+import {structuredFixture} from '../scripts/plan-fixture.mjs'
 import {mp3} from '../scripts/recording.mjs'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -67,7 +68,7 @@ test('access checks and rotation happen before generation', async t => {
   for (const auth of [{},{cookie:current.cookie},{session:current.session},{...current,session:'old'}]) {
     assert.equal((await post('/song',{prompt:'sun'},auth)).status,401)
   }
-  for (const prompt of [' ','a'.repeat(501)]) assert.equal((await post('/song',{prompt,enhance:true},current)).status,400)
+  for (const prompt of [' ','a'.repeat(8001)]) assert.equal((await post('/song',{prompt,enhance:true},current)).status,400)
   assert.equal(called,0)
 })
 
@@ -319,7 +320,7 @@ test('Settings shows the loaded numeric version while health retains the full re
 const plan={brief:'Dry snare with a steady brushed rhythm and soft reed melody.',title:'Stairs to the Dock',alternateTitle:'Further Inland',
   lyrics:'',lyricMode:'none',hasNamedReferences:false,references:[]}
 const structured=value=>Response.json({status:'completed',output:[{type:'reasoning',summary:[]},
-  {type:'message',status:'completed',content:[{type:'output_text',text:JSON.stringify(value)}]}]})
+  {type:'message',status:'completed',content:[{type:'output_text',text:JSON.stringify(structuredFixture(value))}]}]})
 async function studio(t,responses) {
   const calls=[],music=[]
   let covers=0
@@ -331,7 +332,7 @@ async function studio(t,responses) {
     }
     if(url.endsWith('/generations')) {covers++;return new Response(null,{status:403})}
     music.push(body)
-    return audio()
+    return body.composition_plan ? new Response(mp3(body.composition_plan.chunks.reduce((n,c)=>n+c.duration_ms,0)/1000),{headers:{'content-type':'audio/mpeg'}}) : audio()
   },{...config,OPENAI_API_KEY:'fixture'})
   const auth=await login()
   const submit=(fields={},path='/song')=>post(path,{prompt:'Fixture request',seconds:30,...fields},auth)
@@ -466,4 +467,42 @@ test('direct brief keeps only actual SDK parameters and no fabricated taste or p
   assert.equal(audit.hints,undefined)
   assert.equal(audit.decision,undefined)
   assert.deepEqual(audit.music,{query:{output_format:'mp3_48000_192'},body:s.music[0]})
+})
+
+test('source losses fail closed, one repair is frozen through preview and duplicate delivery',async t=>{
+  const {prompt,sections}=await import('../scripts/producer-fixture.mjs')
+  const good={...plan,sections,positive:['Warm stereo production'],negative:[],lyricMode:'original',seconds:108}
+  const song={prompt,seconds:'dynamic'}
+  for (const change of [
+    a=>delete a.sections,a=>a.sections.pop(),a=>a.sections[6].positive.pop(),
+    a=>a.sections.forEach(p=>p.positive=['Uniform backing']),
+    a=>a.sections[2].lyrics='130 BPM',a=>a.sections[3].bars=12,a=>a.sections[2].lyrics='Production: add brass',
+    a=>a.sections[1].positive=['Dry bass'],a=>a.sections[5].negative=[],
+    a=>a.sections[4].lyrics='Bars 33–40',a=>a.sections[6].lyrics='Final cutoff'
+  ]) {
+    const bad=structuredClone(good)
+    change(bad)
+    const s=await studio(t,[()=>structured(bad),()=>structured(bad)])
+    assert.equal((await s.submit(song)).status,422,String(change))
+    assert.equal(s.calls.length,2)
+    assert.equal(s.music.length+s.covers,0)
+  }
+  const s=await studio(t,[()=>structured({...good,sections:[]}),()=>structured(good)])
+  const review=await (await s.submit(song,'/refine')).json()
+  assert(review.token)
+  assert.equal(s.music.length,0)
+  const request={...song,requestId:randomUUID(),preview:review.token}
+  assert.equal((await s.submit(request)).status,200)
+  assert.equal((await s.submit(request)).status,409)
+  assert.equal(s.music.length,1)
+  assert.deepEqual(s.music[0],review.music.body)
+  assert.deepEqual((await s.settings(request.requestId)).music,review.music)
+})
+
+test('an empty refusal with malformed sections is terminal even with a repair budget',async t=>{
+  const s=await studio(t,[()=>structured({...plan,brief:'',sections:[],positive:[],negative:[]})])
+  const response=await s.submit()
+  assert.equal((await response.json()).reason,'refusal')
+  assert.equal(s.calls.length,1)
+  assert.equal(s.music.length+s.covers,0)
 })
