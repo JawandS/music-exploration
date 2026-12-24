@@ -443,7 +443,7 @@ http('Dynamic choices survive preview binding, provider serialization and privat
   assert.equal(saved.refineFailed,false)
   assert.equal(saved.submittedPrompt,review.brief)
   assert.equal(music[0].music_length_ms,90000)
-  assert.equal(music[0].prompt,saved.submittedPrompt)
+  assert.equal(music[0].prompt,saved.submittedPrompt.replace('Musical direction (takes priority): ','').replace('\n\n',' '))
   assert.equal((await post('/song',job)).status,409)
   assert.equal(requests.length,1)
   assert.equal(music.length,1)
@@ -1394,4 +1394,19 @@ http('interrupted seeded audio keeps a private provider reference without publis
   assert.equal((await list()).length,0)
   assert.equal((await post('/song',input)).status,409)
   assert.equal(calls,1)
+})
+
+http('legacy generated drafts are derived on read, without changing storage or revealing directions',async t=>{
+  const {dir,post,get}=await fixture(t,async()=>audio(30))
+  const input=song({seconds:30,prompt:'Test mood'})
+  const saved=await (await post('/song',input)).json()
+  const file=join(dir,saved.id,'song.json')
+  const old=JSON.stringify({...saved,public:true,refineFailed:false,refinedPrompt:'Private sentinel\n\nLyrics:\n[Verse]\nOne line\nAnother line'})
+  writeFileSync(file,old)
+  const link='/s/'+saved.id+'/lyrics'
+  assert.deepEqual(await (await get(link,false)).json(),{draft:'One line\nAnother line'})
+  assert.equal(readFileSync(file,'utf8'),old)
+  await post('/share',{id:saved.id,public:false})
+  assert.equal((await get(link,false)).status,404)
+  assert(!readFileSync(file,'utf8').includes('lyricDraft'))
 })

@@ -1,3 +1,4 @@
+import {lyricBlock} from './public/choices.js'
 // Only performance events may contribute words. Never inspect a plan or prompt.
 // Project a fresh list at the guest boundary, including for restored metadata.
 export function performanceWords(words,seconds) {
@@ -72,5 +73,57 @@ export async function readPerformance(stream,limit,seconds,push) {
       else words.push(...slice)
     }
   }
-  return performanceWords(words,seconds)
+  // Retain chronological words, clipping small overlaps at the next
+  // onset. A clock reset or sparse scraps cannot support reliable sync.
+  const kept=[]
+  let reset=false
+  for (const item of words || []) {
+    const word=performanceWords([item],seconds)?.[0]
+    if (!word) continue
+    const last=kept.at(-1)
+    if (last && word.start_ms<last.start_ms) { reset=true; break }
+    if (last && word.start_ms===last.start_ms) continue
+    if (last && word.start_ms<last.end_ms) {
+      if (last.end_ms-word.start_ms>120 || word.start_ms-last.start_ms<40) { reset=true; break }
+      last.end_ms=word.start_ms
+    }
+    kept.push(word)
+  }
+  const usable=!reset && words && kept.length && kept.length>=words.length*.8
+  if (!usable || kept.length!==words.length) console.info('Performance timing',{received:words?.length ?? -1,kept:usable ? kept.length : 0,reset})
+  return usable ? kept : null
+}
+
+// Read only the dedicated generated block. Supplied words and direct requests
+// have no trustworthy public draft provenance, including on older recordings.
+export function draftLyrics(song) {
+  if (typeof song.refinedPrompt!=='string' || typeof song.prompt!=='string' || !song.refinedPrompt || song.refineFailed || song.enhance===false ||
+      song.choices?.voice==='instrumental' || !song.prompt || lyricBlock(song.prompt)) return
+  const parts=song.refinedPrompt.split('\n\nLyrics:\n')
+  if (parts.length!==2 || !parts[0].trim()) return
+  const text=parts[1].trim().replace(/^ *\[[^\]\n]{1,100}\] *$/gm,'')
+  if (text.length>3400 || /[<>@{}:/\\]|[\u0000-\u0009\u000b-\u001f]|\w\.\w{2,}|(?:\d\D*){6}|\b(?:bpm|password|(?:secret|private) (?:key|code|details?|notes?|data|sentinel)|instructions?|prompt|https?|genre|tempo|api key)\b/iu.test(text)) return
+  const lines=text.split('\n')
+  const plain=s=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+  const original=plain(song.prompt)
+  const candidate=lines.join('\n').trim()
+  const source=song.prompt
+  if (/\b(?:private|personal|secret|password|daughter|son|wife|husband|friend|name|address|phone|email|verbatim|exact|supplied)\b|[“"@]|(?:\d\D*){6}/iu.test(source)) return
+  const clean=' '+plain(candidate)+' '
+  if (original.includes(plain(candidate)) || clean.includes(' '+original+' ')) return
+  for (const input of [source,parts[0]]) {
+    const tokens=plain(input).split(' ')
+    for (let i=1;i<tokens.length;i++) {
+      const phrase=tokens[i-1]+' '+tokens[i]
+      if (phrase.length>=7 && clean.includes(' '+phrase+' ')) return
+    }
+    for (const word of input.match(/\b\p{Lu}\p{Ll}{2,}\b/gu) || []) {
+      if (clean.includes(' '+plain(word)+' ')) return
+    }
+  }
+  if (lines.some(line=>plain(line).length>=6 && plain(parts[0]).includes(plain(line)))) return
+  if (!original || /[\[\]]/.test(candidate) || lines.filter(line=>plain(line)).length<2 ||
+      (original.length>=6 && plain(candidate).includes(original)) ||
+      lines.some(line=>line.length>200 || (plain(line).length>=6 && original.includes(plain(line))))) return
+  return {draft:candidate}
 }

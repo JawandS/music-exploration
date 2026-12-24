@@ -37,3 +37,27 @@ test('variation names stay short, unique and independent of private titles',()=>
     assert.equal(takeTitle(parent,[]),'Another Turn · Take 2')
   }
 })
+
+test('tempo and genre remain style fields, even across long sparse vocal plans',()=>{
+  const recipe=createRecipe('Phonk, 156 BPM, dry percussion. No brass.\n\nLyrics:\n[Verse]\nFixture line',238,null,238,true)
+  const chunks=recipe.payload.composition_plan.chunks
+  assert.deepEqual(chunks.map(c=>c.text),['[Verse]\nFixture line','[Instrumental]'])
+  for (const c of chunks) {
+    assert.deepEqual(c.positive_styles.slice(0,2),['Phonk','156 BPM'])
+    assert.deepEqual(c.negative_styles,['brass'])
+    assert.doesNotMatch(c.text,/phonk|BPM|brass/i)
+  }
+  assert(createRecipe('Instrumental',238,null,238).payload.composition_plan.chunks.every(c=>!c.text))
+})
+
+test('negated lists stay together and never promote a banned instrument',()=>{
+  const [chunk]=createRecipe('Slow soul, no piano, guitar, or drums.\n\nLyrics:\n[Verse]\nFixture',180,null,180,true).payload.composition_plan.chunks
+  assert.deepEqual(chunk.negative_styles,['piano','guitar','drums'])
+  assert.deepEqual(chunk.positive_styles,['Slow soul, no piano, guitar, or drums.'])
+})
+test('tempo and positive imperatives do not become negative styles',()=>{
+  for (const suffix of ['bright synths, 140 BPM','use guitar and 128 BPM']) {
+    const [chunk]=createRecipe('No drums, '+suffix,30,null,30,true).payload.composition_plan.chunks
+    assert.deepEqual(chunk.negative_styles,['drums'])
+  }
+})

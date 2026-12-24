@@ -91,3 +91,30 @@ test('seeded SDK stream handles terminal metadata and encoder padding but reject
     assert.equal(calls,1)
   }
 })
+
+import {draftLyrics} from '../performance.js'
+test('overlaps and isolated invalid tokens preserve safe sync without inventing a timeline',async()=>{
+  const sequence=['A','B','<private>','D','E'].map((word,i)=>({word,start_ms:i*200,end_ms:i*200+220}))
+  for(const [slice,ok] of [[sequence,true],[sequence.concat(valid),false],[sequence.map((v,i)=>({...v,start_ms:i,end_ms:2500+i})),false]]) {
+    const body=event(bytes,slice)
+    const result=await compose('',3,'fake',async()=>new Response(body,{headers:{'content-type':'text/event-stream'}}),null,true)
+    if(ok) {
+      assert.deepEqual(result.lyrics.map(x=>x.word),['A','B','D','E'])
+      assert.equal(result.lyrics[0].end_ms,200)
+    } else assert.equal(result.lyrics,null)
+  }
+})
+test('static lyrics require a dedicated clean generated block',()=>{
+  const clean={prompt:'Fixture request',refinedPrompt:'Private direction\n\nLyrics:\n[Verse]\nOne line\nAnother line'}
+  assert.deepEqual(draftLyrics(clean),{draft:'One line\nAnother line'})
+  for (const patch of [{enhance:false},{prompt:'Lyrics: One line'},{prompt:'One line'},
+    {choices:{voice:'instrumental'}},{refineFailed:true},...['\nhttps://example.org','\n[Style] private notes','\n123 BPM','\nFixture request'].map(x=>({refinedPrompt:clean.refinedPrompt+x}))]) {
+    assert.equal(draftLyrics({...clean,...patch}),undefined)
+  }
+})
+test('draft screening rejects embedded names and short supplied text',()=>{
+  for(const [prompt,text] of [['Do not use Amelia Finch','Oh Amelia Finch come home\nWe are waiting still'],
+    ['Sing exactly these lines only: Aha\nOkay','Aha\nOkay'],['Sing these lines: 马丽\n你好','马丽\n你好']]){
+    assert.equal(draftLyrics({prompt,refinedPrompt:'Quiet keys\n\nLyrics:\n'+text}),undefined)
+  }
+})

@@ -44,9 +44,13 @@ function sections(lyrics,seconds) {
     if (groups.at(-1).length===30 || (groups.at(-1).length && line.startsWith('['))) groups.push([])
     groups.at(-1).push(line)
   }
+  // Do not create an empty vocal chunk when splitting a sparse section.
   while (groups.length*120<seconds) {
     const i=groups.findIndex(g=>g.length===Math.max(...groups.map(x=>x.length)))
-    groups.splice(i+1,0,groups[i].splice(Math.ceil(groups[i].length/2)))
+    const cut=Math.ceil(groups[i].length/2)
+    const extra=cut===1 && groups[i][0]?.startsWith('[') ? [] : groups[i].splice(cut)
+    if (!extra.length && lyrics) extra.push('[Instrumental]')
+    groups.splice(i+1,0,extra)
   }
   return groups.map((lines,i)=>({
     text:lines.join('\n'),
@@ -59,8 +63,15 @@ export function createRecipe(description,seconds,choices,mode,refined=false) {
   const marked=description.includes('\n\nLyrics:\n') ? description.match(/\n\nLyrics:\n([\s\S]*)/) : refined ? null : lyricBlock(description)
   const lyrics=marked?.[1] || ''
   const direction=description.slice(0,marked?.index).trim()
-  const positive=direction.split(/(?<=[.;]) +/).filter(Boolean)
-  const negative=Array.from(direction.matchAll(/\b(?:no|without|avoid|exclude) ([^.,;()\n]+)/gi),m=>m[1].trim()).filter(Boolean)
+  const styles=lyrics ? direction.replace(/^Musical direction \(takes priority\): /,'') : direction
+  const positive=styles.split(lyrics ? /(?<=[.;]) +|\n+/ : /(?<=[.;]) +/).flatMap(s=>
+    lyrics && !excluded(s) ? s.split(/, +/) : [s]).map(s=>s.trim()).filter(Boolean)
+  if (positive.length>50) positive.splice(49,Infinity,positive.slice(49).join(' '))
+  const negative=Array.from(direction.matchAll(/\b(?:no|without|avoid|exclude) ([^.;()\n]+)/gi),m=>m[1])
+        .flatMap(s=>{
+      const clause=s.split(/,\s*(?=(?:use|add|keep|with|bring|include|play|introduce|\d+\s*bpm)\b)/i)[0]
+      return /\b(?:and|or)\b/i.test(clause) ? clause.split(/,\s*(?:(?:or|and) )?| (?:or|and) /i) : [clause.split(',')[0]]
+    }).map(s=>s.trim()).filter(Boolean)
   const instrumental=vocalIntent(direction,choices?.voice)==='instrumental'
   if (instrumental) negative.push('vocals')
   const chunks=sections(lyrics,seconds).map(section=>({...section,positive_styles:positive.length ? positive : ['vocal performance'],

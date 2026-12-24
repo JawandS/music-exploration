@@ -28,7 +28,7 @@ export function lyricsReader(audio,guestUrl) {
     button.focus({preventScroll:true})
   }
   function update(next) {
-    const supported=guestUrl ? next?.supported : next?.lyrics?.length
+    const supported=guestUrl ? next?.supported : next?.lyrics?.length || next?.lyricDraft?.draft
     if(!supported || next?.id!==song?.id) dismiss()
     song=next
     button.disabled=!supported
@@ -69,6 +69,15 @@ export function lyricsReader(audio,guestUrl) {
     manualUntil=performance.now()+5500
   },{passive:true})
   function display(list) {
+    if (list.draft) {
+      const note=document.createElement('small'),text=document.createElement('p')
+      note.textContent='Lyric draft · May differ from the recording'
+      text.style.whiteSpace='pre-line'
+      text.textContent=list.draft
+      body.replaceChildren(note,text)
+      body.scrollTop=0
+      return
+    }
     words=list
     manualUntil=0
     body.replaceChildren()
@@ -99,7 +108,7 @@ export function lyricsReader(audio,guestUrl) {
       if(response.status===404) return update(null)
       if(!response.ok) throw Error()
       const list=await response.json()
-      if(!request.signal.aborted && !words) display(list)
+      if(!request.signal.aborted && !words && !body.querySelector("p")) display(list)
     } catch {
       if(!request.signal.aborted) dismiss()
     }
@@ -112,7 +121,7 @@ export function lyricsReader(audio,guestUrl) {
     if(guestUrl) {
       body.textContent='Loading lyrics…'
       load()
-    } else display(song.lyrics)
+    } else display(song.lyrics || song.lyricDraft)
   }
   close.onclick=()=>dismiss()
   sheet.oncancel=e=>{e.preventDefault();dismiss()}
