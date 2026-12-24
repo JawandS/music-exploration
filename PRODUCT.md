@@ -1,4 +1,4 @@
-# Unheard
+# Jinx
 
 A personal music player for one listener on a phone. For now calibrate taste one song at a time. Success means even a short request produces a song worth playing again.
 

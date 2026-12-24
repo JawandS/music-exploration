@@ -274,13 +274,20 @@ test('locked visitors get an unlock form without access to private features', as
   assert.equal((await (await send('/session',null,auth)).json()).session,null)
 })
 
-test('Unheard installs from the station root with correctly typed local assets',async t=>{
+test('Jinx installs from the station root with correctly typed local assets',async t=>{
   const {send}=await setup(t,assert.fail)
   const response=await send('/manifest.webmanifest')
   assert.match(response.headers.get('content-type'),/^application\/manifest\+json/)
   const manifest=await response.json()
   assert.deepEqual([manifest.id,manifest.scope,manifest.start_url],['/','/','/'])
-  assert.equal(manifest.name,'Unheard')
+  assert.deepEqual([manifest.name,manifest.short_name],['Jinx','Jinx'])
+  const home=await (await send('/')).text()
+  assert.match(home,/<title>Jinx · Personal radio<\/title>/)
+  assert.match(home,/<\/svg>Jinx<\/strong>/)
+  assert.match(home,/Install Jinx<\/button>/)
+  const worker=await (await send('/sw.js')).text()
+  assert.match(worker,/<title>Jinx · Offline<\/title>/)
+  assert.match(worker,/<h1>Jinx<\/h1>/)
   assert.equal(manifest.display,'standalone')
   assert.deepEqual(manifest.icons.map(icon=>icon.purpose),['any','any','maskable'])
   for (const {src,sizes} of [...manifest.icons,{src:'/apple-touch-icon.png',sizes:'180x180'}]){

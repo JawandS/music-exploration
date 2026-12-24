@@ -716,7 +716,7 @@ function updateMedia() {
   if (key === metadataKey) return
   metadataKey = key
   if (window.MediaMetadata) media.metadata = song ? new MediaMetadata({
-    title:shortTitle(song),artist:'Unheard',
+    title:shortTitle(song),artist:'Jinx',
     artwork:song.photoCover ? [{src:location.origin+'/icon-512.png',type:'image/png'}] : artwork ? [{src:artwork,type:'image/jpeg'}] : [{src:sleeve(song.id),type:'image/svg+xml'}]
   }) : null
   const seek = seconds => {

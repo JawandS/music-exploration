@@ -1,4 +1,4 @@
-# Unheard
+# Jinx
 
 A personal AI radio experiment. Describe a mood, hear a saved match or an original song, and steer the station as it plays.
 
