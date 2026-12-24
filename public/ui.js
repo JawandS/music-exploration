@@ -14,6 +14,7 @@ const paths = {
   lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 15v2',
   globe:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2q-9 10 0 20 9-10 0-20',
   play:'M6 4l13 8-13 8z', pause:'M6 4h4v16H6zM14 4h4v16h-4z',
+  repeatOne:'M3 11V9a4 4 0 0 1 4-4h13l-3-3m3 3-3 3M21 13v2a4 4 0 0 1-4 4H4l3 3m-3-3 3-3M10.5 10.5 12.5 9v6',
   skip:'M5 5l11 7-11 7zM19 5v14',
   spark:'M10 4q1 9 8 9-7 1-8 9-1-8-8-9 7 0 8-9',
   more:'M12 5v.1M12 12v.1M12 19v.1',
@@ -244,4 +245,22 @@ export function playbackLog(audio,front) {
     }
   }
   return {note,start,reset,begin,timing,get measuring(){return Boolean(controller)}}
+}
+
+
+// Native looping keeps the same media element and listening session. A live
+// stream only becomes eligible for a rewind after the saved file is verified.
+export function repeatOne(audio,streaming=()=>false) {
+  const button=document.querySelector('#repeatOne')
+  let enabled=false
+  function sync() {
+    audio.loop=enabled && !streaming()
+    button.setAttribute('aria-pressed',String(enabled))
+  }
+  function reset() {enabled=false;sync()}
+  icon(button,'repeatOne')
+  button.hidden=false
+  button.onclick=()=>{enabled=!enabled;sync()}
+  audio.addEventListener('error',reset)
+  return {reset,sync,get enabled(){return enabled}}
 }

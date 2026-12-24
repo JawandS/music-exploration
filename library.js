@@ -243,7 +243,7 @@ export function sharedPage(song) {
 ${sleeve ? '<img src="'+sleeve+'" alt="">' : ''}
 <h1>${title}</h1>
 <audio controls controlslist="nodownload" preload="metadata" src="${base}/audio"></audio>
-<div class="guestActions"><a href="/">Jinx</a><button id="lyrics" disabled hidden
+<div class="guestActions"><a href="/">Jinx</a><button id="repeatOne" aria-label="Repeat one" title="Repeat one" aria-pressed="false" hidden></button><button id="lyrics" disabled hidden
   data-supported="${Boolean(song.lyrics || song.lyricDraft)}" aria-label="Lyrics" title="Lyrics"></button></div>
 </main><script type="module" src="/shared.js"></script></body></html>`)
 }

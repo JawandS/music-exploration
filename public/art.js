@@ -39,6 +39,64 @@ export function envelope(buffer) {
   return {levels,bass,edge}
 }
 
+// Look for a consistent pulse in the existing 40 ms analysis. Strong rises in
+// bass or full-band energy vote for a beat phase. Random accents cancel out.
+export function estimateTempo({levels,bass}) {
+  const peaks=[]
+  let last=0,total=0
+  for (let i=1;i<levels.length;i++) {
+    const rise=Math.max(levels[i]-levels[i-1],bass[i]-bass[i-1])
+    if (rise>.008 && rise>last) {
+      // Collapse consecutive rises to one attack, independent of mastering.
+      const weight=Math.min(.15,rise)
+      const prior=peaks.at(-1)
+      if (prior && i-prior.at<3) {
+        if (weight<=prior.weight) continue
+        total-=peaks.pop().weight
+      }
+      peaks.push({at:i,weight})
+      total+=weight
+    }
+    last=rise
+    if (peaks.length && i-peaks[0].at>=steps*45) break
+  }
+  if (peaks.length<8) return
+  const span=(peaks.at(-1).at-peaks[0].at)/steps
+  if (span<6) return
+  let best=0,tempo
+  for (let bpm=60;bpm<=180;bpm+=.5) {
+    if (span*bpm/60>peaks.length*1.5) break
+    const step=bpm*2*Math.PI/(60*steps)
+    let x=0,y=0
+    for (const {at,weight} of peaks) {
+      x+=Math.cos(at*step)*weight
+      y+=Math.sin(at*step)*weight
+    }
+    const strength=Math.hypot(x,y)/total
+    if (strength>best) { best=strength; tempo=bpm }
+  }
+  // Demand stronger agreement from short or sparse recordings.
+  if (best>Math.max(.46,2.4/Math.sqrt(peaks.length))) return tempo
+}
+
+// One turn every four beats. Integrate a one-second linear change in speed
+// when analysis arrives, then use the media clock directly, never frame deltas.
+export function vinylClock(bpm=72,detected=0) {
+  const change=bpm-72
+  let settling=true,previous=0,completed=0
+  return (time,loopDuration)=>{
+    // Carry the exact duration across a native loop, including the fractional
+    // last turn. Ordinary seeks still follow the selected media position.
+    if (loopDuration && previous>loopDuration-.5 && time<.5 && previous>time+1) completed+=loopDuration
+    previous=time
+    time+=completed
+    const elapsed=time-detected
+    if (elapsed<0 || elapsed>=1) settling=false
+    const ramp=settling ? elapsed*elapsed/2 : elapsed-.5
+    return (72*time+change*ramp)/240
+  }
+}
+
 // Store smoothed responses and accumulated travel at each time index. Seeking
 // and returning from Settings then land on the same frame as continuous playback.
 export function motionMap({levels,bass,edge}) {
@@ -158,6 +216,8 @@ function texture(image) {
 
 export function playerArt(audio,decoded,sharedImage) {
   const frame=document.querySelector('#art')
+  const record=!sharedImage && document.querySelector('#player .record')
+  let turns=vinylClock()
   const canvas=document.querySelector('#wave')
   const ctx=canvas.getContext('2d')
   const listen=document.querySelector(sharedImage ? '.shared main' : '#listen')
@@ -185,6 +245,10 @@ export function playerArt(audio,decoded,sharedImage) {
     }
     last=now
     const time=audio.currentTime
+    if (record && moving()) {
+      const angle=turns(time,audio.loop && audio.duration)
+      if (!record.inert) record.style.setProperty('--vinyl-turn',angle+'turn')
+    }
     const position=time*steps
     const i=Math.floor(position)
     const sample=values=>{
@@ -247,7 +311,9 @@ export function playerArt(audio,decoded,sharedImage) {
       pending=null
       const buffer=await decodingAudio
       if (request===controller) {
-        levels=motionMap(envelope(buffer))
+        const input=envelope(buffer)
+        levels=motionMap(input)
+        if (record) turns=vinylClock(estimateTempo(input),audio.currentTime)
         start()
       }
     } catch {
@@ -269,6 +335,10 @@ export function playerArt(audio,decoded,sharedImage) {
     stalled=true
     frame.replaceChildren()
     frame.hidden=true
+    if (record) {
+      record.style.removeProperty('--vinyl-turn')
+      turns=vinylClock()
+    }
   }
 
   function update(song) {

@@ -93,6 +93,9 @@ async function run(width,colorScheme,mode) {
     }
     assert.equal(await page.textContent('#fallback'),(colorScheme==='light'?'Refinement unavailable.':'AI draft skipped.')+' Using your request for 3:00.')
     await shot('stream')
+    await tap('#repeatOne')
+    assert.equal(await page.getAttribute('#repeatOne','aria-pressed'),'true')
+    assert(!await page.evaluate(()=>player.loop))
     if (mode==='playing') {
       assert(await page.isDisabled('#visibility .copy'))
       assert.equal(await page.getAttribute('#visibility .share','title'),'Sharing available after saving')
@@ -113,6 +116,7 @@ async function run(width,colorScheme,mode) {
       i===220000 ? [{word:'Signal',start_ms:10000,end_ms:11000}] : []))
     controller.close()
     await page.waitForSelector('#lyrics:enabled')
+    assert(await page.evaluate(()=>player.loop))
     assert(await page.isEnabled('#lyrics'))
     await page.waitForFunction(()=>document.querySelector('#songBody').textContent.includes('18 credits'))
     await tap('#close')
