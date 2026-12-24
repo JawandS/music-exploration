@@ -288,11 +288,11 @@ body:has(#wave[data-active]) {
 :is(#options,#extras) fieldset { display:flex; min-width:0; margin:0; padding:0; border:0 }
 :is(#options,#extras) legend, #flavor label { font-size:.88rem; font-weight:600 }
 :is(#options,#extras) legend { padding:0 0 4px }
-:is(#options,#extras) button { flex:1; background:var(--sage); border-radius:0; font-size:.85rem; font-weight:500 }
-:is(#options,#extras) button:first-of-type { border-radius:12px 0 0 12px }
-:is(#options,#extras) button:last-child { border-radius:0 12px 12px 0 }
-:is(#options,#extras) button[aria-pressed=true] { background:var(--action); color:var(--on-action) }
-:is(#options,#extras) button[aria-pressed=true]:focus-visible { outline-color:var(--on-action) }
+:is(#options,#extras) fieldset button { flex:1; background:var(--sage); border-radius:0; font-size:.85rem; font-weight:500 }
+:is(#options,#extras) fieldset button:first-of-type { border-radius:12px 0 0 12px }
+:is(#options,#extras) fieldset button:last-child { border-radius:0 12px 12px 0 }
+:is(#options,#extras) fieldset button[aria-pressed=true] { background:var(--action); color:var(--on-action) }
+:is(#options,#extras) fieldset button[aria-pressed=true]:focus-visible { outline-color:var(--on-action) }
 
 #flavor { grid-template-columns:repeat(2,minmax(0,1fr)) }
 #flavor input { margin-top:4px; font-size:1rem; font-weight:400 }
@@ -452,6 +452,12 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
 #adjust button { width:50px; font-size:.86rem; margin:0 }
 #options { margin:0; gap:8px }
 #options button { min-width:0; padding:0 3px }
+.decision { display:flex; gap:8px }
+.decision button { flex:1; border:1px solid var(--rust); color:var(--rust); border-radius:12px; font-size:.84rem }
+@media(max-height:680px) {
+  #sheet:has(.decision) #grip { padding-block:6px }
+  #buildBody:has(.decision), #options:has(.decision) { gap:4px }
+}
 #options button[value=chopped] { flex:1.35 }
 #suggest { margin-right:auto; gap:6px; color:var(--rust); font-size:.88rem }
 #suggest::after { content:'New idea' }

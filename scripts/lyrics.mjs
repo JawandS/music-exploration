@@ -75,7 +75,7 @@ async function run(width,colorScheme,guest) {
       const notes=page.locator('#songBody p')
       assert.match(await notes.first().textContent(),/^Original promptPrivate sentinel/)
       assert.match(await notes.nth(1).textContent(),/^Expanded promptStudio sentinel/)
-      assert.equal(await page.locator('#songBody button,#songBody details').count(),0)
+      assert.equal(await page.locator('#songBody button,#songBody details:not(.generation)').count(),0)
       assert(await page.locator('#sheetBody').evaluate(el=>el.scrollWidth<=el.clientWidth))
       const pos=await page.evaluate(()=>player.currentTime)
       await shot('info')

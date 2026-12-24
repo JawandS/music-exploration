@@ -1,10 +1,11 @@
+import {generation} from './generation.js'
 import {lyricsReader} from './lyrics.js'
 import {soundMatch} from './sound-match.js'
 import {learning} from './learning.js'
 import {period,guided} from './taste.js'
 import { sleeve, loadCover } from './sleeve.js'
 import { dictation } from './dictate.js'
-import { checkedIdea, readChoices } from './choices.js'
+import { checkedIdea, readChoices, resolveText } from './choices.js'
 import { builder, describe } from './build.js'
 import { repeatOne, playbackLog, icon, setupViews, shortTitle } from './ui.js'
 import { fields, indexSong, matches, words } from './catalog.js'
@@ -540,7 +541,7 @@ function showJob(text, failed = false) {
   if (failed) requestAnimationFrame(()=>{ if (job.hasAttribute('data-failed')) revealFeedback() })
   syncProgress()
 }
-let edits=0,generatedIdea
+let edits=0
 function invalidateIdea() {
   edits++
   $('#undoIdea').hidden=true
@@ -554,8 +555,7 @@ const build = builder()
 const description=$('#description')
 description.oninput=()=>{
   edits++
-  if (generatedIdea && !description.value.startsWith(generatedIdea)) generatedIdea=null
-  build.reconcile(description.value)
+  build.reconcile()
   $('#undoIdea').hidden=true
   $('#buildError').textContent=''
 }
@@ -573,17 +573,17 @@ function createError(text) {
   $('#buildError').textContent=text
 }
 function draft() {
-  return {prompt:description.value.trim(), seconds:duration(),choices:build.get(),photo:build.photo(),
+  return {prompt:description.value.trim(), seconds:duration(),...build.request(),...build.draft(),photo:build.photo(),
     durationChoice:$('#duration').value}
 }
 
 function fillDraft(track) {
-  build.set(track.choices,track.photo)
-  description.value = track.prompt
+  build.set(track)
   $('#duration').value = track.durationChoice
   if (track.durationChoice==='custom') $('#seconds').value = track.seconds
   $('#duration').onchange()
-  description.oninput()
+  invalidateIdea()
+  createError('')
 }
 
 function showDrafts() {
@@ -615,9 +615,9 @@ async function jobResponse(track, session, checkOnly, epoch) {
   track.sending=submit
   const progressive=!active && queue[0]===track && !checkOnly
   while (sessionId === session && epoch === revision) {
-    const {prompt,seconds,requestId} = track
+    const {prompt,seconds,requestId,choices,sources,changes,overrides,photo} = track
     try {
-      const response = submit ? await api('/song',track.reuse ? {requestId,reuse:track.reuse,progressive,queue:true} : {prompt,seconds,requestId,queue:true,slot:period(),choices:track.choices,photo:track.photo,progressive},undefined,trace.measuring)
+      const response = submit ? await api('/song',track.reuse ? {requestId,reuse:track.reuse,progressive,queue:true} : {prompt,seconds,requestId,queue:true,slot:period(),choices,sources,changes,overrides,photo,progressive},undefined,trace.measuring)
         : await api('/jobs/' + requestId + (progressive && !track.streaming ? '?wait' : ''),undefined,AbortSignal.timeout(6500))
       const status = await response.json()
       if (sessionId!==session || epoch!==revision) return
@@ -764,7 +764,6 @@ const match=soundMatch(audio,ownerRequest,()=>{
 },favorite=>{
   const current=draft()
   if (current.prompt || current.choices || current.photo) savedDrafts.push(current)
-  generatedIdea=null
   fillDraft({...favorite,durationChoice:'dynamic'})
   showDrafts()
   // Return first so submitting exposes the job and its recovery controls.
@@ -779,11 +778,12 @@ let lastSubmission
 $('#add').onclick = () => {
   if (speech.busy()) return createError('Finish dictating first.')
   if ($('#add').disabled || $('#buildBody').hidden || !sessionId || checking) return
+  if (build.review()) return
   if ($('#add').dataset.preparing) return createError('Wait for the photo to finish.')
   if (!$('#seconds').reportValidity()) return
   const request = draft()
   if (!request.prompt && !request.choices && !request.photo) return createError('Add a description, photo or sound choice.')
-  try { request.choices=readChoices(request.choices,request.prompt) }
+  try { request.choices=readChoices(request.choices,request.prompt,request.overrides) }
   catch (error) { return createError(error.message) }
   const signature = JSON.stringify(request)
   if (lastSubmission?.signature === signature && performance.now() < lastSubmission.until) return
@@ -957,7 +957,6 @@ function resetStation(keepJob=false) {
   views.reset()
   build.reset()
   build.clearPalette()
-  generatedIdea=null
   clearCatalog()
   $('#duration').value='dynamic'
   $('#duration').onchange()
@@ -1141,34 +1140,31 @@ $('#suggest').onclick = async () => {
   const epoch = revision
   const button = $('#suggest')
   if (speech.busy()) return createError('Finish dictating first.')
+  if (build.review()) return
   if ($('#add').dataset.preparing) return createError('Wait for the photo to finish.')
   const edit=edits
   const before = description.value
-  const original=generatedIdea ? before.slice(generatedIdea.length).replace(/^\n/,'') : before
+  const original=build.original()
   button.disabled = true
   button.setAttribute('aria-busy','true')
   render()
   createError('')
   try {
-    const fixed=readChoices(build.fixed(),original)
-    const reply=await ownerRequest('/suggest',{slot:period(),prompt:original,choices:fixed,seconds:duration()})
+    const {choices,sources,overrides}=build.request(true)
+    const fixed=readChoices(choices,original,overrides)
+    const reply=await ownerRequest('/suggest',{slot:period(),prompt:original,choices:fixed,sources,overrides,seconds:duration()})
     if (!reply || edit!==edits || speech.busy()) return
-    const idea=checkedIdea(reply,original,fixed)
+    const idea=checkedIdea(reply,resolveText(original,fixed,overrides),fixed)
     if (description.value !== before || $('#buildBody').hidden) return
     // Keep supplied words, including a trailing Lyrics block, intact.
     const result=original.trim() ? idea.prompt+'\n'+original : idea.prompt
     if (result.length>500) return createError('Not enough space for this idea. Your words are unchanged.')
-    const prior=generatedIdea
-    const restore=build.suggest(idea.choices)
-    description.value=result
+    const restore=build.suggest(idea,result)
     edits++
-    generatedIdea=idea.prompt
     $('#undoIdea').hidden=false
     $('#undoIdea').onclick=()=>{
       restore()
-      description.value=before
       invalidateIdea()
-      generatedIdea=prior
     }
   } catch (error) { if (edit===edits) createError(error.message) }
   finally {
@@ -1690,6 +1686,7 @@ function playerDetails(song) {
   body.dataset.playing=song.id
   body.replaceChildren()
   created(body,song)
+  generation(body,song.id,ownerRequest)
   prompts(body,song)
   const metadata=[indexSong(song).tags.genre[0],Number.isFinite(song.seconds) && timeText(song.seconds),
     Number.isFinite(song.cost) && (song.estimated ? 'Estimated ' : '')+number.format(song.cost)+' credits']
@@ -1713,7 +1710,8 @@ function details(song,tags) {
     $('#sound').textContent=[tags.genre[0],...tags.mood.slice(0,2)].filter(Boolean).join(' · ')
     const info=element('details')
     info.innerHTML='<summary>Details</summary>'
-    created(info,song)
+    created(body,song)
+    generation(body,song.id,ownerRequest)
     info.append(element('p'))
     info.lastElementChild.id='cost'
     if (song.refineFailed) info.append(element('p','Saved without enhancement.','warning'))
@@ -1767,7 +1765,7 @@ function applySong(update,batch=false) {
   for (const track of [active,...queue,...played]) {
     if (track?.id===update.id) Object.assign(track,update)
   }
-  if ($('#songBody').dataset.playing===update.id && active?.id===update.id) playerDetails(active)
+  if ($('#songBody').dataset.playing===update.id && active?.id===update.id && !$('#songBody .generation[open]')) playerDetails(active)
   const old=catalog.get(update.id)
   const song=Object.assign(old?.song || {},update)
   const version=JSON.stringify([song.cover,song.coverPending,song.public,song.rating,song.cost,song.estimated,song.costPending,song.available])

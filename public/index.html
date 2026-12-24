@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/dictate.css">
 <title>Jinx · Personal radio</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/generation.css">
 <body>
 <canvas id="wave" width="1" height="1" aria-hidden="true"></canvas>
 <header>
@@ -204,7 +205,7 @@
   <div id="buildActions" hidden>
     <p id="buildError" role="alert"></p>
     <p id="noAI" class="warning" hidden>Creating a song requires OpenAI.</p>
-    <p id="costCue">Generation uses credits</p>
+    <p id="costCue" role="status">Generation uses credits</p>
           <div class="row" id="custom" hidden>
             <label for="seconds">Seconds (3–600)</label>
             <input id="seconds" type="number" inputmode="numeric" disabled min="3" max="600" value="30" required>

@@ -372,3 +372,49 @@ test('wordless layers and local silence can accompany a lyrical lead',async()=>{
   }
   await assert.rejects(plan.refine('Wordless only',120,[],{voice:'chopped'}),failure)
 })
+
+test('melodic rap requires lyrics and rejects an instrumental reversal even without an existing control',async()=>{
+  await assert.rejects(makePlan({}).refine('Melodic rap',30),error=>error.reason==='lyrics')
+  await assert.rejects(makePlan({brief:'No vocals, only bright piano and bass.',lyricMode:'original',
+    lyrics:'Two feet on the road'}).refine('Melodic rap',30),error=>error.reason==='voice')
+  await assert.rejects(makePlan({brief:'A purely instrumental dance groove.'}).refine('Wordless vocals',30),
+    error=>error.reason==='voice')
+})
+
+test('processed rap and mixed deliveries retain words without excluding the voice from the composition',async()=>{
+  const {createRecipe}=await import('../recipe.js')
+  const lyrics='Two feet on the road'
+  for (const [prompt,voice,brief] of [
+    ['Melodic rap',undefined,'Melodic rap over brass and a dry snare.'],
+    ['Processed rap without exposed clean vocals','rap','Deep processed rap over piano. No exposed clean vocals.'],
+    ['Rap verses with a sung hook','rap','Rap verses with a sung chorus over soft keys.'],
+    ['Rapped verses and a sung chorus','sung','Rapped verses with a sung melody over hand percussion.']
+  ]) {
+    const choices=voice && {voice}
+    const plan=await makePlan({brief,lyrics,lyricMode:'original'}).refine(prompt,30,[],choices)
+    const recipe=createRecipe(plan.brief,30,choices,30,true)
+    assert.equal(recipe.instrumental,false)
+    const [chunk]=recipe.payload.composition_plan.chunks
+    assert.equal(chunk.text,lyrics)
+    assert.deepEqual(chunk.negative_styles,brief.includes('clean')?['exposed clean vocals']:[])
+    if (voice) assert.match(chunk.positive_styles[0],new RegExp('voice: '+voice))
+  }
+})
+
+test('explicit vocal bans survive clearing the voice control, independent of list order',async()=>{
+  const rap=makePlan({brief:'Energetic melodic rap verses over a piano groove.',lyrics:'Two feet on the road',lyricMode:'original'})
+  for (const prompt of ['No rap, only piano','No rap lyrics','No singing or rap','No vocals or singing','No singing or vocals']) {
+    await assert.rejects(rap.refine(prompt,30),error=>['exclusion','voice'].includes(error.reason))
+  }
+  for (const prompt of ['No rap lyrics','No rap, only piano']) {
+    assert.ok(await makePlan({brief:'No rap, just dry piano with a soft pedal.'}).refine(prompt,30))
+  }
+  assert.ok(await rap.refine('No singing, rap over piano',30))
+})
+
+test('a generated ban cannot erase an explicit lead under an open or processed setting',async()=>{
+  const plan=makePlan({brief:'Solo sung verses, no rap, over a piano groove.',lyrics:'Two feet on the road',lyricMode:'original'})
+  for (const choices of [undefined,{voice:'chopped'}]) {
+    await assert.rejects(plan.refine('Melodic rap',30,[],choices),error=>error.reason==='exclusion')
+  }
+})
