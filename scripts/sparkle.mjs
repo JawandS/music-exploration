@@ -63,13 +63,13 @@ try {
   page.setDefaultTimeout(12000)
   const errors = []
   page.on('pageerror',e=>errors.push(e.message))
-  let dropped = false
+  let dropped = false, interrupt = false
   await page.route('**/*',route=>{
     const request = route.request()
     const url = new URL(request.url())
     if (url.origin!==origin) return route.abort()
     if (url.pathname==='/song') submitted.push(request.postDataJSON())
-    if (!dropped && submitted[1] && url.pathname==='/jobs/'+submitted[1].requestId) {
+    if (interrupt && !dropped && submitted[1] && url.pathname==='/jobs/'+submitted[1].requestId) {
       dropped = true
       return route.abort('connectionreset')
     }
@@ -102,7 +102,8 @@ try {
   await tap('#createToggle')
   await tap('#suggest')
   await waitDraft(tracks[1].prompt)
-  assert.ok(await page.isDisabled('#add'))
+  assert.ok(await page.isEnabled('#add'))
+  assert.equal(submitted.length,1)
   gates[0].resolve()
   await page.waitForFunction(()=>!document.querySelector('#add').disabled)
   await playing(0)
@@ -127,7 +128,8 @@ try {
   await row(tracks[1].prompt).locator('.handle').press('ArrowDown')
   await row(tracks[1].title).waitFor()
   await playing(0)
-  // An online event uses the normal session check and Library refresh path.
+  // An online event uses the normal session check and saved-song refresh path.
+  interrupt=true
   const refresh = page.waitForResponse(origin+'/library')
   await page.evaluate(()=>window.dispatchEvent(new Event('online')))
   await refresh
@@ -173,9 +175,9 @@ try {
   await page.waitForSelector('#suggest:enabled')
   assert.equal(await page.inputValue('#description'),'','A late suggestion restored a cleared draft')
   await tap('#close')
-  await tap('#gear')
-  await tap('#libraryTab')
-  await page.waitForSelector('#library')
+  await tap('#addQueue')
+  await page.waitForSelector('#pickList li')
+  assert.equal(await page.locator('#pickList li').count(),2)
   assert.deepEqual(errors,[])
   console.log('Pending Sparkle cannot submit the earlier idea or refill a cleared draft.')
 } finally {

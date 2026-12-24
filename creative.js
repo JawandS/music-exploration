@@ -18,8 +18,46 @@ function validPrompt(value) {
   return typeof value === 'string' && value.length <= maxPrompt && value.trim().length > 0
 }
 
+// These are arrangement defaults only. Words in a supplied verse are not
+// instructions, and a steady tempo does not imply an unchanged arrangement.
+function fixedArrangement(text='') {
+  text=text.replace(/\b(?:no|avoid|without) (?:an? |any )?(?:unchanged |static |repeating )?loops?\b/gi,'')
+  return /\b(?:loops?|looping|ostinato|through[- ]composed|unchanged|unvarying|identical|static|verbatim repeats?)\b/i.test(text) ||
+    /\b(?:steady|fixed|constant|same|minimal) (?:arrangement|pattern|backing|texture)\b/i.test(text) ||
+    /\b(?:no|without|avoid) (?:any )?(?:changes?|variations?|shifts?|repeats?|repetition|returns?|hooks?)\b/i.test(text) ||
+    /\b(?:repeat(?:s|ed)? (?:it )?exactly|same throughout|stay the same|as is)\b/i.test(text) ||
+    /\b(?:do not|don.t|never) (?:vary|change|repeat|alter)\b/i.test(text)
+}
+
+function openArrangement(prompt,choices) {
+  const prose=prompt.slice(0,lyricBlock(prompt)?.index)
+  return ![prose,choices?.style,choices?.mood,choices?.texture,choices?.instruments].some(fixedArrangement)
+}
+
+function arrangementHint(value,prompt,choices) {
+  if (value==='evolving') return 'Within the chosen genre, keep a recognizable hook or pulse. '+
+    'Describe a specific change on its return in the musical prose only: shift rhythmic accents, thin the backing or change its texture. '+
+    (vocalIntent(prompt,choices?.voice)==='lyrics' ? 'Alternatively vary the phrasing of an existing vocal line. ' : '')+
+    'Avoid a long unchanged loop. '+
+    'This does not require a build, new lyrics or a genre change. Respect explicit structure and repetition. '
+  if (value==='steady') return 'Keep a consistent arrangement and let the main pattern return intact. '
+  if (value==='surprise') return 'Consider a surprising break or contrasting texture before the main pattern returns. '
+  if (value?.startsWith('avoid ')) return 'Deprioritize '+value.slice(6)+' arrangements. '
+  return ''
+}
+
+// A short response can omit the requested musical detail. Fill that gap in
+// prose only, without shortening a draft or any of its singable lines.
+function withReturn(text,guidance,prompt,choices,limit) {
+  if (guidance?.variety!=='evolving' || !openArrangement(prompt,choices) || fixedArrangement(text) ||
+      /\b(?:returns?|reprise|revisits?|repeats?)\b/i.test(text)) return text
+  const cue='The hook or pulse stays recognizable as accents or textures shift on returns.'
+  const extended=text+(/[.!?]$/.test(text)?' ':'. ')+cue
+  return extended.length<=limit ? extended : text
+}
+
 // Rotate the creative lens without another model call or a fixed vocalist.
-export function variation({terms=[],avoid=[],bass,voice,match=[],turn=1,structured,...traits}={},fixed={}) {
+export function variation({terms=[],avoid=[],bass,voice,match=[],turn=1,structured,variety,...traits}={},fixed={},prompt='') {
   if (fixed?.bass) bass=undefined
   if (fixed?.voice) voice=undefined
   if (fixed?.voice==='instrumental' || fixed?.texture || fixed?.instruments) match=[]
@@ -34,6 +72,7 @@ export function variation({terms=[],avoid=[],bass,voice,match=[],turn=1,structur
     'Never infer a voice is wanted from history alone. ' +
     (turn%4===0 ? 'Explore beyond familiar sounds, keeping one compatible anchor. ' : '')+
     'Consider '+lenses[(turn-1)%lenses.length]+'. '+
+    (openArrangement(prompt,fixed) ? arrangementHint(variety,prompt,fixed) : '')+
     (terms.length ? 'Optional colors: '+terms.join(', ')+'. ' : '')+
     (avoid.length ? 'Deprioritize '+avoid.join(', ')+'. ' : '')+
     (match.length ? 'Optional details where compatible: '+match.join(', ')+'. ' : '')+
@@ -169,7 +208,7 @@ export function creative(key, request = fetch, preferences='') {
       const prefixLength = choices ? withDirection(choices,'',prompt).length + 2 : 0
       const lyricLimit = Math.min(3400,4100 - prefixLength - maxPrompt - '\n\nLyrics:\n'.length)
       const raw = await text(
-        (guidance?.structured ? '' : defaults) + variation(guidance,choices) + timing + vision + selection +
+        (guidance?.structured ? '' : defaults) + variation(guidance,choices,prompt) + timing + vision + selection +
         'The current request overrides every default. Read through the last word. Retain explicit instruments, their roles, ' +
         'exclusions (state them explicitly), theme, delivery, language, and independent tempo, intensity and bass. ' +
         'Interpret fragments and typos in context. Fill gaps with two or three compatible groove, texture and arrangement ' +
@@ -190,8 +229,9 @@ export function creative(key, request = fetch, preferences='') {
         'Keep all words to sing in lyrics. Set lyricMode none with empty lyrics for instrumentals, wordless or texture-only vocals, ' +
         'or ambiguous mood and sound descriptions. For chopped vocals, sung songs, rap or clear lyrical storytelling choose original and write ' +
         'fresh singable lyrics in the intended language, subject, perspective and meter. Fit the chosen seconds, from a short ' +
-        'hook for a short clip to a full performance. Around two minutes use distinct verses, a catchy returning hook and a changed ' +
-        'cadence, vocal pattern or arrangement on its return. Favor phonetics, moving rhythms and fresh lines over dense storytelling. ' +
+        'hook for a short clip to a full performance. Around two minutes use distinct verses and a catchy returning hook when compatible. ' +
+        (!guidance?.variety && openArrangement(prompt,choices) ? 'Vary cadence, vocal pattern or arrangement on its return. ' : '') +
+        'Favor phonetics, moving rhythms and fresh lines over dense storytelling. ' +
         'Avoid single-phrase loops and filler unless specifically requested. Preserve minimalist loops and specified structure. At most ' + lyricLimit + ' characters. ' +
         'For listener-supplied lyrics choose supplied and preserve the entire block verbatim including line breaks and section ' +
         'labels, omitting only a leading Lyrics: marker. Only choose extend and add around intact lines when explicitly requested. ' +
@@ -233,7 +273,9 @@ export function creative(key, request = fetch, preferences='') {
           if (supplied || !lyrics.trim() || intent==='instrumental' || prompt.includes(lyrics)) throw unavailable('lyrics')
         } else throw unavailable('lyrics')
         if (hasNamedReferences !== (references.length > 0)) throw unavailable('references')
-        const result = withDirection(choices,brief.trim(),prompt) + (lyrics ? '\n\nLyrics:\n' + lyrics : '')
+        const wordsToSing=lyrics ? '\n\nLyrics:\n'+lyrics : ''
+        const production=withDirection(choices,brief.trim(),prompt)
+        const result=withReturn(production,guidance,prompt,choices,4100-wordsToSing.length)+wordsToSing
         const normalize = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
         const plain = ' ' + normalize(supplied ? result.replace(supplied,'') : result) + ' '
         // Catch explicit title echoes even if classification missed one.
@@ -277,7 +319,7 @@ export function creative(key, request = fetch, preferences='') {
           prompt:{type:'string'},choices:{type:'object',additionalProperties:false,properties:soundSchema,required:groups}
         }
       }}
-      const raw=await text((guidance?.structured ? '' : defaults)+variation(guidance,choices)+
+      const raw=await text((guidance?.structured ? '' : defaults)+variation(guidance,choices,prompt)+
         'Create one coherent, editable original musical idea. Preserve every supplied selection exactly. '+
         'Fill ALL five sound groups consistently with the selections, draft, duration, instruments, language and exclusions. '+
         'Groove, pace, bass and intensity are independent. Chopped means rhythmic vocal processing and can include full lyrics. '+
@@ -288,7 +330,8 @@ export function creative(key, request = fetch, preferences='') {
       try {
         const idea=checkedIdea(JSON.parse(raw),prompt,choices)
         if (echoes(idea.prompt,true) || sample.some(item=>item.prompt.toLowerCase()===idea.prompt.toLowerCase())) throw unavailable()
-        return {prompt:idea.prompt,choices:Object.fromEntries(groups.map(key=>[key,idea.choices[key]]))}
+        const description=withReturn(idea.prompt,guidance,prompt,choices,Math.min(240,maxPrompt-prompt.length-1))
+        return {prompt:description,choices:Object.fromEntries(groups.map(key=>[key,idea.choices[key]]))}
       } catch { throw unavailable() }
     },
     async cover(prompt) {

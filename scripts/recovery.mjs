@@ -132,7 +132,6 @@ try {
     await sent.promise
     if (mode==='reload') {
       await page.reload()
-      await tap('#checkJob')
       await page.waitForSelector('#play[aria-label="Play"]:enabled')
       assert(await page.evaluate(()=>player.paused))
       await tap('#play')

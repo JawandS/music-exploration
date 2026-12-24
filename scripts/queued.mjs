@@ -54,14 +54,13 @@ async function run(width,colorScheme) {
     await tap('#login button')
     await page.waitForSelector('#playSleeve')
     if (manual) await tap('#autoQueue')
-    await tap('#gear')
-    await tap('#libraryTab')
+    await tap('#addQueue')
     await tap('#saved-'+ids[0]+' .playSong')
     if (manual) {
-      await tap('#saved-'+ids[1]+' .more')
-      await tap('.enqueue')
+      await tap('#addQueue')
+      await tap('#saved-'+ids[1]+' .pick')
+      await tap('#close')
     }
-    await tap('#return')
     await page.waitForSelector('ol li')
     await shot('queue')
     await page.waitForSelector('#question button')

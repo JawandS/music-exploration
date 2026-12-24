@@ -29,7 +29,7 @@ For small changes run the affected path and its neighbor. For shared changes als
 
 ## Before merge
 
-1. Developer runs the browser journey and fixes findings. Commit the reviewed candidate. Send its SHA, private before/after viewport PNG paths at 320 and 390 CSS pixels (device scale 1), test evidence and independent verdict. Name any missing device evidence. Share fixtures only. Continue unrelated verification while awaiting a message.
+1. Developer runs the browser journey and fixes findings. Commit the reviewed candidate. Use one [REVIEW handoff](workflow.md#handoff) pointing to private fixture evidence. Include before/after PNGs at 320 and 390 CSS pixels (device scale 1), test results, independent verdict and device gaps. Continue unrelated verification while awaiting a message.
 2. The orchestrator inspects the candidate phone screens together, checks the next tap and recovery against the actual brief, and sends corrections or records acceptance. For isolated cosmetic changes the independent reviewer can record acceptance. Authors cannot sign off their own changes. Never use the owner as the first reviewer.
 3. From a linked checkout the reviewer runs the following with real values. The finding describes what the listener could accomplish and which competing action disappeared. Include the frames actually inspected.
 
@@ -38,6 +38,6 @@ python3 scripts/review_ui.py approve CANDIDATE_SHA --finding "Observed outcome a
 ```
 
 4. Developer verifies the actual candidate after the final fetch under the release hold. From a clean candidate checkout run `python3 scripts/review_ui.py check origin/main HEAD`. Stop before merging on failure. Confirm the PR head is still the checked revision. Recheck changed code and affected journeys after fixes. No approval is needed for planning-only edits.
-5. On the deployed revision repeat the affected task and check the neighboring screen. Report the observed outcome, remaining limitations, private evidence paths and spend. Only then close the IDs. A report of passing tests or a screenshot count alone is incomplete.
+5. On the deployed revision repeat the affected task and check the neighboring screen. Include the result in the single DONE handoff. The orchestrator closes verified IDs. A report of passing tests or a screenshot count alone is incomplete.
 
 The check compares public assets and the shared-page module. A review is bound to the runtime tree, so a new planning commit preserves it. The record in the common Git directory contains content fingerprints and a short finding. No images enter Git. It is a local workflow check, not a hosted branch rule. It cannot judge visual quality, authenticate a reviewer or verify that a frame came from a running build. For a different clone, inspect the candidate and record the review there. For server-only changes that affect the interface, still exercise the affected journey.

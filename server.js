@@ -1,3 +1,4 @@
+import {journal} from './jobs.js'
 import { isDeepStrictEqual } from 'node:util'
 import { createRecipe,repeatRecipe,validate } from './recipe.js'
 import { performanceWords } from './performance.js'
@@ -16,7 +17,7 @@ import { audioLimit, compose, ProviderError, balance } from './music.js'
 import { creative, refinementReason } from './creative.js'
 import { createServer } from 'node:http'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, renameSync, existsSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
 const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
@@ -48,6 +49,7 @@ export function station(env = process.env, request = fetch, shutdown) {
   const configured = Boolean(password.length >= 16 && key?.trim())
   const root = env.RAILWAY_ENVIRONMENT_ID ? '/data' : (env.RADIO_DATA_DIR || 'private/radio')
   const store = library(root)
+  const ledgerJobs=journal(root,store)
   const taste=preferences(root)
   let ideas=0, drafts=0
   function musicalDefaults(songs,slot,turn,prompt,choices) {
@@ -64,9 +66,11 @@ export function station(env = process.env, request = fetch, shutdown) {
   function jobResult(requestId) {
     if (!validId(requestId)) return [400,{error:'Invalid request ID.'}]
     if (activeJob === requestId) return [202,{...progress,...(feed?.available && {playable:true})}]
+    const entry=ledgerJobs.find(requestId)
+    if (entry && !entry.finished && !failures.has(requestId)) return [202,{requestId,queued:true,title:entry.input.requestedTitle,seconds:entry.input.seconds}]
     const song = store.get(requestId)
     if (song) return [200,song]
-    return failures.get(requestId) || [409,{reason:'status_unknown',error:'Status unknown. Check the library and credits before retrying.'}]
+    return failures.get(requestId) || entry?.failure || [409,{reason:'status_unknown',error:'Status unknown. Check Recent in Add to queue and credits before retrying.'}]
   }
 
   function failureFlags() {
@@ -77,6 +81,10 @@ export function station(env = process.env, request = fetch, shutdown) {
     // Recheck after refinement. A pending review and an in-flight recording
     // may have claimed a title while the provider was deciding.
     const taken=store.list()
+    for (const row of ledgerJobs.pending()) {
+      const title=row.prepared?.title || row.input.plan?.title || row.input.requestedTitle
+      if (title && row.id!==activeJob) taken.push({title})
+    }
     if (reviewingTitle) taken.unshift({title:reviewingTitle})
     if (!excludePreview && preview?.expires>Date.now()) taken.unshift(preview.plan)
     if (activeJob && progress.title) taken.unshift(progress)
@@ -102,8 +110,8 @@ export function station(env = process.env, request = fetch, shutdown) {
     }
   }
 
-  async function generate({requestId,seconds:mode,slot,public:visibility,enhance,requestedTitle},prompt,choices,sessionId,plan,photo,reuse,original) {
-    const live = () => !shutdown?.aborted && !revoked.has(sessionId)
+  async function generate({requestId,seconds:mode,slot,public:visibility,enhance,requestedTitle,prompt,choices,sessionId,plan,photo,reuse,original,expiry},prepared) {
+    const live = () => !shutdown?.aborted && !draining && !revoked.has(sessionId) && expiry>Date.now() && !ledgerJobs.find(requestId)?.cancelled
     // Only the provider boundary can establish that music was never sent.
     let stage='permission', submittedAt, refinement
     const clock=measured?.clock
@@ -115,7 +123,11 @@ export function station(env = process.env, request = fetch, shutdown) {
       // scheduled until the request has passed the checks below.
       if (enhance && ai && !plan) import('@elevenlabs/elevenlabs-js').catch(()=>{})
       stage='refinement'
-      if (enhance && !reuse && !plan && ai) {
+      if (prepared) {
+        plan=prepared.plan
+        refinement=prepared.refinement
+      } else if (enhance && !reuse && !plan && ai) {
+        ledgerJobs.replace(requestId,{stage:'refining'})
         try { plan = await prepare(prompt,mode,choices,photo,slot,requestedTitle) }
         catch (error) {
           const reason=refinementReason(error)
@@ -130,7 +142,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       if (!live()) return interrupted()
       if (clock) clock.refined=Date.now()
       const seconds=plan?.seconds ?? (mode==='dynamic' ? 180 : mode)
-      const title=reuse ? takeTitle(store.get(reuse.id),claimedTitles()) : requestedTitle || plan?.title || titleFor(prompt,null,claimedTitles())
+      const title=prepared ? prepared.title : reuse ? takeTitle(store.get(reuse.id),claimedTitles()) : requestedTitle || plan?.title || titleFor(prompt,null,claimedTitles())
       const refinedPrompt=plan?.brief ?? null
       const refineFailed=enhance && !plan && !reuse
       progress={requestId,title,seconds,refineFailed,...(refinement && {refinement}),durationFallback:plan ? plan.durationFallback : mode==='dynamic'}
@@ -138,9 +150,13 @@ export function station(env = process.env, request = fetch, shutdown) {
       let recipe
       if (enhance) {
         try {
-          recipe=reuse ? await repeatRecipe(original,reuse,ai) : createRecipe(description,seconds,choices,mode,Boolean(plan))
+          if (!prepared && reuse?.tweak) ledgerJobs.replace(requestId,{stage:'refining'})
+          recipe=prepared ? prepared.recipe : reuse ? await repeatRecipe(original,reuse,ai) : createRecipe(description,seconds,choices,mode,Boolean(plan))
           if (!live()) return interrupted()
-          store.freeze(requestId,recipe)
+          if (!prepared) ledgerJobs.replace(requestId,{stage:'prepared',prepared:{recipe,title,plan,refinement}})
+          const file=join(root,requestId,'recipe.json')
+          if (!existsSync(file)) store.freeze(requestId,recipe)
+          else if (!isDeepStrictEqual(JSON.parse(readFileSync(file)),JSON.parse(JSON.stringify(recipe)))) throw Error()
         } catch {
           failures.set(requestId,[422,{failed:true,error:'Could not prepare this arrangement. No music submitted.'}])
           return
@@ -150,6 +166,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       const result = await compose(description,seconds,key,(url, options) => {
         if (!live()) throw new Error()
         if (recipe && !isDeepStrictEqual(JSON.parse(options.body),recipe.payload)) throw new Error()
+        ledgerJobs.replace(requestId,{stage:'music'})
         stage='music'
         submittedAt = Date.now()
         if (clock) clock.dispatched=submittedAt
@@ -163,7 +180,11 @@ export function station(env = process.env, request = fetch, shutdown) {
         prompt, refinedPrompt, refineFailed, ...(!enhance && {enhance:false}),...(refinement && {refinement}), durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
         costPending:cost === null, public:visibility, rating:null, cover:false}
       try {
-        await store.record(song,result.audio,photo && Buffer.from(photo.split(',')[1],'base64'))
+        // Only validated bytes reach the checkpoint. The digest also guards
+        // against a crash halfway through writing the private staging file.
+        ledgerJobs.replace(requestId,{stage:'saving',song,digest:digest(result.audio)})
+        writeFileSync(join(root,requestId,'audio.mp3'),result.audio,{flag:'wx',mode:0o600,flush:true})
+        publish(ledgerJobs.find(requestId))
       } catch {
         console.warn('Recording failed',{stage:'storage'})
         failures.set(requestId,[507,{...failureFlags(),error:'Could not save the recording. Check storage and credits before retrying.'}])
@@ -188,14 +209,20 @@ export function station(env = process.env, request = fetch, shutdown) {
       failures.set(requestId,[502,{...failureFlags(),...details}])
     } finally {
       if (failures.size > 100) failures.delete(failures.keys().next().value)
+      try {
+        const row=ledgerJobs.find(requestId)
+        if (!(draining && ['queued','prepared'].includes(row.stage)) && (row.stage!=='saving' || store.get(requestId))) ledgerJobs.finish(requestId,failures.get(requestId))
+      } catch { console.warn('Request journal needs recovery') }
       feed?.finish(!failures.has(requestId))
       feed=null
       activeJob = null
+      pump()
     }
   }
 
   // Both credentials bind the cookie to this station across redeploys.
   const signingKey = configured ? createHmac('sha256', key).update(password).digest() : null
+  const ownerStamp=id=>createHmac('sha256',signingKey).update('queue/'+id).digest('hex')
   const lifetime = 30*24*60*60
   const rememberedLifetime = 90*24*60*60
   const revoked = new Set()
@@ -213,15 +240,75 @@ export function station(env = process.env, request = fetch, shutdown) {
     persistLocks(initial)
     return initial
   }
-  let attempts = [], jobs = []
+  let draining=false, attempts = []
   const quiz=soundMatch({root,key,request,taste,shutdown,capacity(remaining){
-    const now=Date.now()
-    jobs=jobs.filter(time=>time>now-3600000)
-    if (jobs.length+remaining>12) return false
-    jobs.push(now)
+    if (!ledgerJobs.capacity(remaining)) return false
+    ledgerJobs.count()
     return true
   }})
-  return createServer({ requestTimeout: 10000 }, async (req, res) => {
+  const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
+  function publish({song,digest:expected,input:{photo}}) {
+    const file=join(root,song.id,'audio.mp3')
+    if (digest(readFileSync(file))!==expected) throw Object.assign(Error('Incomplete checkpoint'),{code:'INCOMPLETE'})
+    const path=join(root,song.id,'photo.jpg')
+    let written=false
+    if (photo) {
+      const bytes=Buffer.from(photo.split(',')[1],'base64')
+      try {
+        if (existsSync(path)) written=readFileSync(path).equals(bytes)
+        else {
+          writeFileSync(path,bytes,{flag:'wx',mode:0o600,flush:true})
+          written=true
+        }
+      } catch { /* Keep paid audio even if the private photo failed. */ }
+      song={...song,photoCover:true,cover:written}
+    }
+    try { store.publish(song) }
+    catch (error) {
+      if (written) unlinkSync(path)
+      throw error
+    }
+  }
+
+  function pump(clock=null) {
+    if (draining || activeJob || shutdown?.aborted || !configured) return
+    try {
+      for (const row of ledgerJobs.pending()) {
+        const {id,input,stage}=row
+        if (failures.has(id)) continue
+        if (store.get(id)) { ledgerJobs.finish(id); continue }
+        if (stage==='saving') {
+          try { publish(row); ledgerJobs.finish(id) }
+          catch (error) {
+            const failure=[507,{failed:true,error:'Save interrupted. Check storage and credits before retrying.'}]
+            if (error.code==='INCOMPLETE' || (error.code==='ENOENT' && !existsSync(join(root,id,'audio.mp3')))) ledgerJobs.finish(id,failure)
+            else failures.set(id,failure)
+          }
+          continue
+        }
+        if (stage==='music' || stage==='refining') {
+          const error=stage==='music' ? 'Recording interrupted. Check credits before retrying.' : 'AI request interrupted. Check credits. No music submitted.'
+          ledgerJobs.finish(id,[409,{failed:true,error}])
+          continue
+        }
+        if (input.photo && !ai && !input.plan && !row.prepared) {
+          ledgerJobs.finish(id,[422,{failed:true,error:photoError}])
+          continue
+        }
+        if (row.cancelled || input.ownerStamp!==ownerStamp(input.sessionId) || input.expiry<=Date.now() || locks().blocked[input.sessionId]) {
+          ledgerJobs.finish(id,[409,{failed:true,error:'Request cancelled. No music submitted.'}])
+          continue
+        }
+        if (!['queued','prepared'].includes(stage)) throw Error('Unknown job stage')
+        progress={requestId:id,title:input.requestedTitle,refineFailed:false,seconds:input.seconds}
+        activeJob=id
+        measured=clock ? {requestId:id,owner:input.sessionId,clock} : null
+        if (input.progressive) feed=progressive(input.sessionId,clock)
+        return generate(input,row.prepared)
+      }
+    } catch { console.warn('Request queue unavailable') }
+  }
+  const server=createServer({ requestTimeout: 10000 }, async (req, res) => {
     res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Cache-Control', 'private, no-store')
@@ -304,6 +391,13 @@ export function station(env = process.env, request = fetch, shutdown) {
           const account = await balance(key,request)
           return send(200,{remaining:account ? Math.max(0,account.limit-account.used) : null})
         }
+        if (path==='/jobs') {
+          const jobs=ledgerJobs.rows().filter(row=>!row.hidden).map(({id})=>{
+            const [code,status]=jobResult(id)
+            return {requestId:id,seconds:status.seconds,title:status.title,state:code===202?'pending':code===200?'ready':'failed'}
+          })
+          return send(200,{jobs,busy:!!activeJob || quiz.busy || ledgerJobs.pending().some(row=>!failures.has(row.id)) || store.list().some(song=>song.coverPending)})
+        }
         if (path.startsWith('/jobs/')) {
           const clock=measured?.requestId===path.slice(6) && measured.owner===session() && measured.clock
           if (feed && activeJob===path.slice(6) && session()===feed.owner && !feed.available && req.url.endsWith('?wait')) {
@@ -318,7 +412,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(503,'Library unavailable.') }
       return fail(404,'Not found')
     }
-    if (req.method !== 'POST' || !['/unlock', '/lock', '/match', '/transcribe', '/radio', '/song', '/share', '/rate', '/taste', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
+    if (req.method !== 'POST' || !['/unlock', '/lock', '/jobs', '/match', '/transcribe', '/radio', '/song', '/share', '/rate', '/taste', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
     if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
     if (req.url === '/lock') {
       const id = session()
@@ -370,6 +464,18 @@ export function station(env = process.env, request = fetch, shutdown) {
     // The public ID binds queued work to the original unlock. Only the cookie authorizes it.
     const id = session()
     if (!id || req.headers['x-radio-session'] !== id) return fail(401, 'Unlock again to continue.')
+    if (req.url==='/jobs') {
+      try {
+        const entry=ledgerJobs.find(body?.requestId)
+        if (!entry || !['remove','seen'].includes(body.action)) return fail(404,'Request unavailable.')
+        const cancelled=body.action==='remove' && !entry.finished && !['music','saving'].includes(entry.stage)
+        if (cancelled && entry.id!==activeJob) {
+          ledgerJobs.finish(entry.id,[409,{failed:true,error:'Request cancelled. No music submitted.'}])
+        }
+        if (body.action==='remove' || entry.finished) ledgerJobs.replace(entry.id,{hidden:true,cancelled:cancelled || entry.cancelled})
+        return send(200,{cancelled})
+      } catch {return fail(503,'Could not update the request.')}
+    }
     // Retired clients may still have queued planner commands or song grants.
     if (req.url==='/radio' || body?.radioId!==undefined) {
       return send(410,{failed:true,error:'Automatic radio is off. Reload to create one song.'})
@@ -414,7 +520,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       try {
         const song = store.update(body.id,share ? {public:body.public} : {rating:body.rating})
         return song ? send(200,song) : fail(404,'Not found')
-      } catch { return fail(507,'Could not save this change. Check the library.') }
+      } catch { return fail(507,'Could not save this change. Check Recent in Add to queue.') }
     }
     if (req.url === '/suggest') {
       if (!ai) return fail(503,'OpenAI is not configured.')
@@ -448,7 +554,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       if (req.url!=='/song' || !validId(reuse?.id) || typeof reuse.fresh!=='boolean' ||
           typeof reuse.tweak!=='string' || reuse.tweak.length>200 || /data:image|base64,/i.test(reuse.tweak) ||
           Object.keys(reuse).some(k=>!['id','fresh','tweak'].includes(k)) ||
-          Object.keys(body).some(k=>!['requestId','reuse','progressive','public'].includes(k))) return fail(400,'Check the reuse options.')
+          Object.keys(body).some(k=>!['requestId','reuse','progressive','public','queue'].includes(k))) return fail(400,'Check the reuse options.')
       reuse.tweak=reuse.tweak.trim()
       if (reuse.tweak && !ai) return fail(422,'Editing is unavailable. No music submitted.')
       try { original=validate(store.recipe(reuse.id)) }
@@ -460,14 +566,15 @@ export function station(env = process.env, request = fetch, shutdown) {
     if (body?.prompt !== undefined && typeof body.prompt !== 'string') return fail(400,'Check your song description.')
     const prompt = reuse ? reuse.tweak || 'Same arrangement' : body?.prompt?.trim() || ''
     let choices
+    if (slot!==undefined && !['morning','afternoon','evening','night'].includes(slot)) return fail(400,'Check the listening period.')
+    if (body.progressive!==undefined && typeof body.progressive!=='boolean') return fail(400,'Check the streaming setting.')
+    if (body.queue!==undefined && typeof body.queue!=='boolean') return fail(400,'Check the queue setting.')
     if (!enhance) {
       if (req.url!=='/song' || seconds==='dynamic' ||
           ['choices','photo','preview','resolvedSeconds'].some(field=>Object.hasOwn(body,field))) {
         return fail(400,'Use a finished text brief with a fixed duration and no preview or additional inputs.')
       }
       if (!prompt || prompt.length>4100) return fail(400,'Enter a finished brief of 1–4100 characters.')
-      if (slot!==undefined && !['morning','afternoon','evening','night'].includes(slot)) return fail(400,'Check the listening period.')
-      if (body.progressive!==undefined && typeof body.progressive!=='boolean') return fail(400,'Check the streaming setting.')
     } else {
       try { choices = readChoices(body?.choices,prompt) }
       catch (error) { return fail(400,error.message) }
@@ -524,40 +631,45 @@ export function station(env = process.env, request = fetch, shutdown) {
       finally { reviewingTitle=undefined; suggesting = false }
     }
     if (quiz.busy) return send(409,{reason:'busy',error:'Sound match is composing. Try again later.'})
-    if (activeJob) return activeJob === requestId ? send(202,progress) : send(409,{reason:'busy',error:'Station is composing. Try again later.'})
+    if (activeJob && (body.queue!==true || requestId===activeJob)) return activeJob === requestId ? send(202,progress) : send(409,{reason:'busy',error:'Station is composing. Try again later.'})
     let approved = null
     if (body.preview !== undefined) {
       if (!preview || preview.token !== body.preview || preview.session !== id || preview.expires <= now ||
           preview.requestedTitle!==requestedTitle || preview.public!==visibility || preview.photoId!==photoId || preview.prompt !== prompt || preview.seconds !== seconds || JSON.stringify(preview.choices)!==JSON.stringify(choices) ||
           (body.resolvedSeconds!==undefined && preview.plan.seconds!==body.resolvedSeconds)) {
-        return fail(409,'Check the library and review the request again before submitting.')
+        return fail(409,'Check Recent in Add to queue and review the request again before submitting.')
       }
       approved = preview.plan
     }
     if (!checkTitle(Boolean(approved))) return
-    jobs = jobs.filter(time => time > now - 3600000)
-    if (jobs.length >= 12) return fail(429, 'Station limit reached. Try again in an hour.')
+    if (draining || shutdown?.aborted) return fail(503,'Station shutting down. Nothing submitted.')
     try {
-      if (!store.reserve(requestId,audioLimit(seconds==='dynamic' ? 240 : seconds))) {
-        return send(409,{reason:'status_unknown',error:'Already submitted. Check the library before retrying.'})
+      if (!ledgerJobs.capacity()) return fail(429,'Station limit reached. Try again in an hour.')
+      const pending=ledgerJobs.pending()
+      if (pending.length>=4) return fail(429,'Four requests pending. Wait for a recording to finish.')
+      const bytes=audioLimit(seconds==='dynamic' ? 240 : seconds)
+      if (!store.reserve(requestId,bytes+pending.reduce((total,row)=>total+row.input.bytes,0))) {
+        return send(409,{reason:'status_unknown',error:'Already submitted. Check Recent in Add to queue before retrying.'})
       }
+      ledgerJobs.accept({requestId,bytes,seconds,slot,public:visibility,enhance,requestedTitle,prompt,choices,
+        sessionId:id,ownerStamp:ownerStamp(id),expiry,plan:approved,photo,reuse,original,progressive:body.progressive===true})
     } catch {
       return send(507,{failed:true,error:'Library storage unavailable. Nothing submitted.'})
     }
-    if (approved) preview = null
-    jobs.push(now)
-    progress={requestId,title:requestedTitle,refineFailed:false,seconds}
-    activeJob = requestId
+    if (approved) preview=null
     const clock=req.headers['x-measure-music']==='1' ? {start:Date.now()} : null
-    measured=clock ? {requestId,owner:id,clock} : null
-    if (body.progressive===true) feed=progressive(id,clock)
+    const running=pump(clock)
+    if (body.queue===true || !running) return send(...jobResult(requestId))
     let timer
-    await Promise.race([...(feed ? [feed.ready] : []),generate({requestId,seconds,slot,public:visibility,enhance,requestedTitle},prompt,choices,id,approved,photo,reuse,original),new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
+    await Promise.race([...(feed ? [feed.ready] : []),running,new Promise(resolve=>{ timer = setTimeout(resolve,4000) })])
     clearTimeout(timer)
     timing(res,clock)
     try { return send(...jobResult(requestId)) }
     catch { return fail(503,'Library unavailable. Check credits before retrying.') }
   })
+  server.on('drainJobs',()=>{draining=true})
+  server.once('listening',()=>pump())
+  return server
 }
 
 if (import.meta.main) {
@@ -567,8 +679,9 @@ if (import.meta.main) {
   const server = station(process.env,request,stop.signal)
   process.once('SIGTERM',()=>{
     // Let filesystem writes and response callbacks finish on the event loop.
+    server.emit('drainJobs')
     server.close()
-    stop.abort()
+    setTimeout(()=>stop.abort(),3500).unref()
     setTimeout(()=>server.closeAllConnections(),3000).unref()
     console.info('Station received SIGTERM, draining connections.')
     process.once('beforeExit',code=>console.info('Station drained with exit code',code))

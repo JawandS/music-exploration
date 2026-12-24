@@ -41,9 +41,9 @@ async function run(width,colorScheme) {
   if(!before && colorScheme==='dark') {
     await tap('#playSleeve')
   }
-  await tap('#gear')
-  await tap('#libraryTab')
-  await tap('#saved-'+id+' .more')
+  if(before){await tap('#gear');await tap('#libraryTab')}
+  else await tap('#addQueue')
+  await tap('#saved-'+id+' .trackInfo')
   await shot('details')
   if(!before){
     await tap('#reuse summary')
@@ -52,13 +52,13 @@ async function run(width,colorScheme) {
     await tap('#fresh')
     await shot('adjust')
     await page.goBack()
-    await tap('#saved-'+id+' .more')
+    await tap('#saved-'+id+' .trackInfo')
     await tap('#reuse summary')
     assert.equal(await page.inputValue('#tweak'),'Softer drums')
     assert(await page.isChecked('#fresh'))
     assert.equal(posts.length,0)
     await page.locator('#repeat').evaluate(el=>{el.click();el.click()})
-    await page.waitForSelector('#listen')
+    await page.waitForSelector('#sheet',{state:'hidden'})
     await page.waitForFunction(()=>document.querySelector('#add').disabled===false)
     assert.equal(posts.length,1)
     assert.deepEqual(posts[0].reuse,{id,tweak:'Softer drums',fresh:true})

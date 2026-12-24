@@ -154,10 +154,9 @@ async function run(width,colorScheme) {
       assert.equal(await page.locator('#question button').count(),0)
       for (const id of [ids[1],ids[2],ids[0]]) {
         await tick(.4)
-        await tap('#gear')
-        await tap('#libraryTab')
+        await tap('#addQueue')
         await tap('#saved-'+id+' .playSong')
-        await tap('#return')
+        await page.waitForSelector('#sheet',{state:'hidden'})
         await page.waitForSelector('#listen')
         await playing()
         if(id===ids[0]){

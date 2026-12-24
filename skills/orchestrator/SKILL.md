@@ -15,9 +15,7 @@ Before dispatch, inspect the affected state in context. Name the path being simp
 
 ## Coordinate
 
-- Publish related changes together. During a release queue them and let cleanup flush them. Never move staging just to send a message.
-- Dispatch once to the existing developer if idle. An active developer picks up additions at sync. Directly send changed scope, pauses or urgent blockers immediately, including during a hold. Name the affected ID and distinguish pending decisions from published work.
-- Return the conversation to the owner after dispatch. No polling, scheduled follow-ups or duplicate developer. Check status only on request or concrete delivery failure.
+Follow the [handoff protocol](../../docs/workflow.md#handoff). Queue planning changes during releases. Never move staging just to send a message. Check status only on request or concrete delivery failure. Keep owner-facing replies focused on their decision or verified result.
 
 ## Close the loop
 

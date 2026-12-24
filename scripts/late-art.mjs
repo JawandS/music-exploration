@@ -112,7 +112,7 @@ async function run(width,colorScheme,mode) {
     for(let i=220000;i<bytes.length;i+=240000) controller.enqueue(event(bytes.subarray(i,i+240000),
       i===220000 ? [{word:'Signal',start_ms:10000,end_ms:11000}] : []))
     controller.close()
-    await page.waitForFunction(()=>!document.querySelector('#add').disabled)
+    await page.waitForSelector('#lyrics:enabled')
     assert(await page.isEnabled('#lyrics'))
     await page.waitForFunction(()=>document.querySelector('#songBody').textContent.includes('18 credits'))
     await tap('#close')
@@ -135,7 +135,7 @@ async function run(width,colorScheme,mode) {
     await page.waitForFunction(()=>document.querySelector('#art img')?.src.includes('/cover'))
     await shot('ready')
     const after=await page.evaluate(()=>[player.src,player.currentTime,document.activeElement.id,player.paused,starts,
-      navigator.mediaSession.metadata.artwork[0].src,document.querySelector('#return img')?.src,document.querySelector('ul li img')?.src])
+      navigator.mediaSession.metadata.artwork[0].src,document.querySelector('#return img')?.src,document.querySelector('#pickList li img')?.src])
     assert.equal(before[0],after[0])
     assert(after[1]>=before[1])
     assert.equal(before[2],after[2])
