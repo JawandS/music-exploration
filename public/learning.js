@@ -2,6 +2,22 @@ import {traits} from './profile.js'
 import {period,listened,questionDue,questionTrait} from './taste.js'
 import {icon} from './ui.js'
 
+const prompts={
+  feel:['intensity','Lighter','Just right','Heavier'],
+  pace:['pace','Slow','Moderate','Fast'],
+  bass:['bass','Light','Balanced','Strong'],
+  groove:['groove','Bouncy','Driving','Loose'],
+  voice:['vocals','Singing','Rap','Vocal chops'],
+  variety:['change','Steady','Some shifts','Surprises']
+}
+
+export function preferenceQuestion(trait,slot) {
+  const [subject,...labels]=prompts[trait]
+  const when=slot==='night'?'at night':'in the '+slot
+  return {text:trait==='feel'?'How’s the intensity?':trait==='variety'?'How much change do you like?':'What '+subject+' do you prefer '+when+'?',
+    options:labels.map((label,i)=>[label,trait==='feel'?['lighter','same','heavier'][i]:traits[trait][i]]),saved:'Saved for '+slot+'s'}
+}
+
 export function learning(audio,request,refresh) {
   const $=id=>document.getElementById(id)
   const heard=new Set(),asked=new Set()
@@ -131,9 +147,8 @@ export function learning(audio,request,refresh) {
     const {trait,song}=item
 
     let pending,undoEvent
-    const labels={feel:['Light','Even','Heavy'],pace:['Slow','Mid','Fast'],bass:['Light','Even','Heavy'],
-      groove:['Bounce','Drive','Loose'],voice:['Sung','Rap','Chops'],variety:['Steady','Evolve','Surprise']}
-    const options=labels[trait].map((name,i)=>[name,traits[trait][i]])
+    const {slot}=item.exposure
+    const {text,options,saved}=preferenceQuestion(trait,slot)
     function button(label,handler) {
       const node=document.createElement('button')
       node.textContent=label
@@ -146,21 +161,34 @@ export function learning(audio,request,refresh) {
       title.textContent=text
       question.replaceChildren(title)
     }
-    message(({feel:'Feel now?',pace:'Pace?',bass:'Bass?',groove:'Groove?',voice:'Voice?',variety:'Variety?'})[trait])
+    message(text)
     async function answer(value,undo=false) {
       if (current!==item || !state || state.paused) return
       // Reuse the original slot and ID even after midnight or a lost reply.
-      pending ??= {event:crypto.randomUUID(),slot:period(),revision:state.revision}
+      pending ??= {event:crypto.randomUUID(),slot,revision:state.revision}
       if (undo) undoEvent ??= crypto.randomUUID()
       message('Saving…')
-      const result=await save({action:'answer',trait,...(undo ? {undo:pending.event,slot:pending.slot,event:undoEvent} : {...pending,value})},true)
+      const {event}=item.exposure
+      if (trait==='feel') {
+        if (!await item.receipt && current===item) item.receipt=save(item.exposure)
+        const received=await item.receipt
+        if (current!==item) return
+        if (!received) {
+          message('Not saved.')
+          button('Retry',()=>answer(value,undo))
+          return
+        }
+        if (state.cadence?.event!==event) return message('Question expired.')
+      }
+      const result=await save({action:'answer',trait,...(trait==='feel' && {id:song.id,relative:event}),
+        ...(undo ? {undo:pending.event,slot:pending.slot,event:undoEvent} : {...pending,value})},true)
       if (current!==item) return
       if (!result || !undo && result.undo?.[trait]?.event!==pending.event) {
         message('Not saved.')
         button('Retry',()=>answer(value,undo))
       } else if (undo) message('Undone')
       else {
-        message('Saved for future songs')
+        message(saved)
         button('Undo',()=>answer(null,true))
       }
     }
@@ -205,8 +233,9 @@ export function learning(audio,request,refresh) {
         item.counted=true
         asked.add(id+period())
         item.trait=questionTrait(song,state)
+        item.exposure={action:'question',trait:item.trait,id,slot:period(),queued,event:crypto.randomUUID()}
+        item.receipt=save(item.exposure)
         ask(item)
-        save({action:'question',trait:item.trait,id,queued})
       }
     }
     if (seconds<Math.min(25,song.seconds*.65) || !visible) return

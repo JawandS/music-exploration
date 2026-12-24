@@ -76,13 +76,39 @@ async function run(width,colorScheme) {
     else await tap('#createToggle')
     await tick(12)
     assert.equal(await page.locator('#question button').count(),0)
-    const exposed=page.waitForResponse(r=>r.url().endsWith('/taste') && r.request().postDataJSON().action==='question')
+    const lost=width===390 && colorScheme==='dark'
+    const questioned=[]
+    if(lost) await page.route('**/taste',r=>{
+      const body=r.request().postDataJSON()
+      if(body.action==='question') {
+        questioned.push(body)
+        if (questioned.length===1) return r.abort()
+      }
+      return r.continue()
+    })
+    const exposed=lost ? null : page.waitForResponse(r=>r.url().endsWith('/taste') && r.request().postDataJSON().action==='question')
     if (colorScheme==='dark') await hidden(false)
     else await tap('#close')
     await exposed
     await page.waitForSelector('#question button')
-    assert.equal(await page.locator('#question span').textContent(),'Feel now?')
+    assert.equal(await page.locator('#question span').textContent(),'How’s the intensity?')
     await shot('question')
+    // Fit every wording in the exact live question row, restoring the actual
+    // buttons and handlers before exercising the answer and retry paths.
+    for (const trait of ['pace','bass','voice','groove','variety']) {
+      await page.evaluate(async trait=>{
+        const {preferenceQuestion}=await import('/learning.js')
+        const {text,options}=preferenceQuestion(trait,'afternoon')
+        const q=document.querySelector('#question')
+        window.original ||= [...q.children].map(n=>n.innerHTML)
+        q.firstChild.textContent=text
+        options.forEach(([label],i)=>q.children[i+1].textContent=label)
+      },trait)
+      assert(await page.locator('#question').evaluate(q=>[...q.children].every(node=>node.scrollWidth<=node.clientWidth && node.scrollHeight<=node.clientHeight && node.getBoundingClientRect().right<=innerWidth)))
+      await shot('question-'+trait)
+      assert.deepEqual(await bounds(),start)
+    }
+    await page.evaluate(()=>[...document.querySelector('#question').children].forEach((n,i)=>n.innerHTML=window.original[i]))
     assert(await page.evaluate(()=>{
       const bottom=document.querySelector('#play').getBoundingClientRect().bottom
       return [...document.querySelectorAll('#question button')].every(b=>b.getBoundingClientRect().top>=bottom+8)
@@ -92,14 +118,20 @@ async function run(width,colorScheme) {
     if (colorScheme==='dark') {
       // Force one lost answer, then retry deliberately.
       if (width===320) await page.route('**/taste',r=>r.abort(),{times:1})
-      await page.evaluate(()=>{Date.prototype.getHours=()=>21})
-      await page.locator('#question').getByText('Heavy',{exact:true}).tap()
+      const exposedSlot=await page.evaluate(()=>new Date().getHours())
+      await page.locator('#question').getByText('Heavier',{exact:true}).tap()
       if (width===320) await page.locator('#question').getByText('Retry').tap()
       await page.locator('#question').getByText('Undo',{exact:true}).waitFor()
+      if(lost) {
+        assert.equal(questioned.length,2)
+        assert.deepEqual(questioned[0],questioned[1])
+      }
+      assert.match(await page.textContent('#question span'),/^Saved for (mornings|afternoons|evenings|nights)$/)
+      await shot('saved')
       await page.evaluate(()=>{Date.prototype.getHours=()=>22})
       const undo=page.waitForRequest(r=>r.url().endsWith('/taste') && r.postDataJSON().undo)
       await page.locator('#question').getByText('Undo',{exact:true}).tap()
-      assert.equal((await undo).postDataJSON().slot,'evening')
+      assert.equal((await undo).postDataJSON().slot,exposedSlot<5||exposedSlot>=22?'night':exposedSlot<12?'morning':exposedSlot<17?'afternoon':'evening')
       await page.getByText('Undone',{exact:true}).waitFor()
       await shot('undo')
       assert.deepEqual(await bounds(),start)
@@ -111,9 +143,9 @@ async function run(width,colorScheme) {
       const clickAnswer=async label=>{
         const saved=page.waitForResponse(r=>r.url().endsWith('/taste') && r.request().postDataJSON().action==='answer')
         await page.locator('#question').getByText(label,{exact:true}).tap()
-        return (await (await saved).json()).answers.feel
+        return Object.values((await (await saved).json()).relative)[0].direction
       }
-      assert.equal(await clickAnswer('Light'),'light')
+      assert.equal(await clickAnswer('Lighter'),'lighter')
       await page.reload()
       await page.waitForSelector('#playSleeve')
       await tap('#playSleeve')

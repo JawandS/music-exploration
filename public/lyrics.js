@@ -1,31 +1,40 @@
-import {icon,shortTitle} from './ui.js'
+import {icon} from './ui.js'
 
 // The existing media element is the only clock. Never reroute or restart it.
 export function lyricsReader(audio,guestUrl) {
   const button=document.querySelector('#lyrics')
   icon(button,'lyrics')
-  button.setAttribute('aria-haspopup','dialog')
-  const sheet=document.createElement('dialog')
-  sheet.id='reader'
-  sheet.setAttribute('aria-labelledby','readerTitle')
-  sheet.innerHTML='<div class="row"><h2 id="readerTitle"></h2><button aria-label="Close lyrics" autofocus></button></div><div id="lines" tabindex="0" dir="auto"></div>'
-  const heading=sheet.querySelector('h2'),close=sheet.querySelector('button'),body=sheet.lastElementChild
-  icon(close,'close')
-  document.body.append(sheet)
+  button.setAttribute('aria-pressed','false')
+  button.setAttribute('aria-controls','lines')
+  const cover=document.querySelector(guestUrl?'main img':'#player .record')
+  const area=document.createElement('div')
+  area.className='sleeveArea'
+  const body=document.createElement('section')
+  body.id='lines'
+  body.tabIndex=0
+  body.dir='auto'
+  body.inert=true
+  body.setAttribute('aria-label','Lyrics')
+  cover.before(area)
+  area.append(cover,body)
+  let open=false
   let song,words,spans=[],selected=-1,manualUntil=0,frame,controller
   const motion=matchMedia('(prefers-reduced-motion: reduce)')
   function dismiss(back=false) {
-    if(!sheet.open) return
+    if(!open) return
     controller?.abort()
     cancelAnimationFrame(frame)
-    sheet.close()
+    open=false
+    cover.inert=false
+    body.inert=true
+    area.classList.remove('reading')
+    button.setAttribute('aria-pressed','false')
     body.replaceChildren()
-    heading.textContent=''
     spans=[]
     selected=-1
     words=null
     if(!back && history.state?.reader) history.back()
-    button.focus({preventScroll:true})
+    if (!document.querySelector('dialog[open]')) button.focus({preventScroll:true})
   }
   function update(next) {
     const supported=guestUrl ? next?.supported : next?.lyrics?.length || next?.lyricDraft?.draft
@@ -48,9 +57,11 @@ export function lyricsReader(audio,guestUrl) {
     if(next===selected && !force) return
     const old=spans[selected],span=spans[next]
     old?.removeAttribute('aria-current')
+    old?.parentElement.classList.remove('current')
     selected=next
     if(!span) return
     span.setAttribute('aria-current','true')
+    span.parentElement.classList.add('current')
     if(performance.now()<manualUntil) return
     const center=span.offsetTop+span.offsetHeight/2
     if(force || !old || old.offsetTop!==span.offsetTop) {
@@ -71,7 +82,7 @@ export function lyricsReader(audio,guestUrl) {
   function display(list) {
     if (list.draft) {
       const note=document.createElement('small'),text=document.createElement('p')
-      note.textContent='Lyric draft · May differ from the recording'
+      note.textContent='Lyric draft'
       text.style.whiteSpace='pre-line'
       text.textContent=list.draft
       body.replaceChildren(note,text)
@@ -101,6 +112,7 @@ export function lyricsReader(audio,guestUrl) {
   }
   async function load() {
     controller?.abort()
+    if (!body.querySelector('p')) body.textContent='Loading lyrics…'
     const request=controller=new AbortController()
     try {
       const response=await fetch(guestUrl,{credentials:'omit',signal:AbortSignal.any([request.signal,AbortSignal.timeout(8000)])})
@@ -110,25 +122,38 @@ export function lyricsReader(audio,guestUrl) {
       const list=await response.json()
       if(!request.signal.aborted && !words && !body.querySelector("p")) display(list)
     } catch {
-      if(!request.signal.aborted) dismiss()
+      if(request.signal.aborted) return
+      cancelAnimationFrame(frame)
+      words=null
+      spans=[]
+      selected=-1
+      const retry=document.createElement('button')
+      retry.textContent='Retry lyrics'
+      retry.onclick=load
+      body.replaceChildren(retry)
     }
   }
   button.onclick=()=>{
     if(button.disabled || document.querySelector('dialog[open]')) return
-    heading.textContent=shortTitle(song)
+    if (open) return dismiss()
     history.pushState({...history.state,reader:true},'')
-    sheet.showModal()
-    if(guestUrl) {
-      body.textContent='Loading lyrics…'
-      load()
-    } else display(song.lyrics || song.lyricDraft)
+    open=true
+    cover.inert=true
+    body.inert=false
+    area.classList.add('reading')
+    button.setAttribute('aria-pressed','true')
+    if(guestUrl) load()
+    else display(song.lyrics || song.lyricDraft)
+    if(button.matches(':focus-visible')) body.focus({preventScroll:true})
   }
-  close.onclick=()=>dismiss()
-  sheet.oncancel=e=>{e.preventDefault();dismiss()}
-  sheet.onclick=e=>{if(e.target===sheet) dismiss()}
-  window.addEventListener('popstate',()=>dismiss(true))
+  window.addEventListener('keydown',event=>{
+    if(open && event.key==='Escape' && history.state?.reader && !document.querySelector('dialog[open]')) dismiss()
+  })
+  window.addEventListener('popstate',event=>{
+    if (!event.state?.reader && !event.state?.sheet && (!event.state?.page || event.state.page==='listen')) dismiss(true)
+  })
   document.addEventListener('visibilitychange',()=>{
-    if(!sheet.open || document.hidden) return
+    if(!open || document.hidden) return
     if(guestUrl) load()
     sync(true)
     tick()

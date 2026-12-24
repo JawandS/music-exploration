@@ -27,7 +27,7 @@ const bytes=recording()
 for(const key of [id,other]){
   store.reserve(key,bytes.length)
   await store.record({id:key,title:key===id?title:'Second Signal',public:true,...(key===id && {lyrics}),rating:key===id?'like':null,
-    prompt:'Private sentinel',refinedPrompt:'Studio sentinel'+(key===id?'\n\nLyrics:\n'+words:''),
+    prompt:key===id?'Private sentinel · Jazz':'Only original',refinedPrompt:key===id?'Studio sentinel '+('Long sample text. '.repeat(28))+'\n\nLyrics:\n'+words:'Only original',
     seconds:20,createdAt:new Date().toISOString(),cost:40},bytes)
 }
 await new Promise(r=>server.listen(0,'127.0.0.1',r))
@@ -61,6 +61,41 @@ async function run(width,colorScheme,guest) {
     else assert.equal(await page.evaluate(()=>navigator.mediaSession.metadata.artist),'Jinx')
   }
   await shot('player')
+  if (!before) {
+    if (guest) {
+      assert.equal(await page.locator('#songInfo').count(),0)
+      assert.doesNotMatch(await page.content(),/Private sentinel|Studio sentinel/)
+    } else {
+      const tools=await page.locator('.identity button').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()))
+      assert.equal(tools.length,6)
+      assert(tools.every((b,i)=>b.width>=44 && b.height>=44 && b.y===tools[0].y && b.right<=width && (!i || b.left>=tools[i-1].right)))
+      const src=await page.evaluate(()=>player.src)
+      const count=await page.locator('ol li').count()
+      await tap('#songInfo')
+      const notes=page.locator('#songBody p')
+      assert.match(await notes.first().textContent(),/^Original promptPrivate sentinel/)
+      assert.match(await notes.nth(1).textContent(),/^Expanded promptStudio sentinel/)
+      assert.equal(await page.locator('#songBody button,#songBody details').count(),0)
+      assert(await page.locator('#sheetBody').evaluate(el=>el.scrollWidth<=el.clientWidth))
+      const pos=await page.evaluate(()=>player.currentTime)
+      await shot('info')
+      await page.waitForFunction(t=>player.currentTime>t+.1,pos)
+      await page.goBack()
+      await page.waitForFunction(()=>document.activeElement.id==='songInfo')
+      await page.keyboard.press('Enter')
+      await page.waitForSelector('#songBody p')
+      await page.keyboard.press('Escape')
+      await page.waitForFunction(()=>document.activeElement.id==='songInfo' && !history.state.sheet)
+      assert.equal(await page.evaluate(()=>player.src),src)
+      assert.equal(await page.locator('ol li').count(),count)
+      await tap('#gear')
+      await tap('#libraryTab')
+      await tap('#saved-'+id+' .more')
+      assert(!await page.locator('#songBody details').first().evaluate(d=>d.open))
+      await tap('#close')
+      await tap('#return')
+    }
+  }
   if(!before) await read(page,guest,tap,shot)
   assert.deepEqual(errors,[])
   await page.close()
@@ -74,10 +109,22 @@ async function read(page,guest,tap,shot) {
   assert.equal(await button.getAttribute('aria-label'),'Lyrics')
   const bounds=await button.boundingBox()
   assert(bounds.width>=44 && bounds.height>=44 && bounds.x+bounds.width<=page.viewportSize().width)
+  const retry=guest && page.viewportSize().width===320
+  if(retry) await page.route('**/lyrics',r=>r.fulfill({status:503}),{times:1})
   const start=await page.evaluate(()=>player.currentTime)
   await tap('#lyrics')
+  if (retry) await tap('#lines button')
   await page.waitForSelector('#lines [aria-current]')
-  assert.equal(await page.textContent('#readerTitle'),title)
+  assert.equal(await button.getAttribute('aria-pressed'),'true')
+  assert.deepEqual(await button.boundingBox(),bounds)
+  assert.equal(await page.locator('#reader,dialog[open]').count(),0)
+  if(!guest){
+    await tap('#songInfo')
+    await page.waitForSelector('#songBody p')
+    await page.goBack()
+    await page.waitForSelector('#sheet',{state:'hidden'})
+    assert.equal(await button.getAttribute('aria-pressed'),'true')
+  }
   await page.waitForFunction(t=>!player.paused && player.currentTime>t+.35,start)
   await shot('reading')
   await page.evaluate(()=>{player.pause();player.currentTime=12.2})
@@ -113,10 +160,10 @@ async function read(page,guest,tap,shot) {
   await tap('#lyrics')
   await page.waitForSelector('#lines [aria-current]')
   await page.goBack()
-  await page.waitForFunction(()=>document.activeElement.id==='lyrics' && !document.querySelector('#reader').open)
+  await page.waitForFunction(()=>document.activeElement.id==='lyrics' && document.querySelector('#lines').inert)
   await tap('#lyrics')
   await page.waitForSelector('#lines [aria-current]')
-  await tap('#reader button')
+  await tap('#lyrics')
   await page.waitForFunction(()=>!history.state?.reader)
   await page.evaluate(()=>{player.currentTime=19.8;return player.play()})
   await page.waitForFunction(()=>player.ended || document.querySelector('#title')?.textContent==='Second Signal')
@@ -137,20 +184,30 @@ async function read(page,guest,tap,shot) {
   assert.equal(await button.getAttribute('aria-label'),'Lyrics unavailable')
   await shot('disabled')
   if(!guest){
-    await tap('#previous')
+    await tap('#songInfo')
+    assert.equal(await page.locator('#songBody p').count(),1)
+    assert.equal(await page.textContent('#songBody p'),'Original promptOnly original')
+    await shot('info-no-lyrics')
+    await page.evaluate(()=>document.querySelector('#previous').click())
+    await page.waitForFunction(()=>!document.querySelector('#sheet').open && !document.querySelector('#songBody').textContent)
     await page.waitForFunction(()=>!document.querySelector('#lyrics').disabled)
     await tap('#lyrics')
     await page.waitForSelector('#lines [aria-current]')
     await page.evaluate(()=>{player.currentTime=19.8})
-    await page.waitForFunction(()=>!document.querySelector('#reader').open)
+    await page.waitForFunction(()=>document.querySelector('#lines').inert)
     assert.equal(await page.textContent('#lines'),'')
-    if(page.viewportSize().width===390){
+    if(page.viewportSize().width<=390){
       await tap('#previous')
       await tap('#lyrics')
       await page.waitForSelector('#lines [aria-current]')
+      if(page.viewportSize().width===390) {
+        await tap('#lyrics')
+        await tap('#songInfo')
+      }
       await page.evaluate(()=>new BroadcastChannel('radio').postMessage('lock'))
       await page.waitForSelector('#login')
-      assert.equal(await page.textContent('#reader'),'')
+      assert.equal(await page.textContent('#songBody'),'')
+      assert.equal(await page.textContent('#lines'),'')
     }
   }
 }

@@ -174,7 +174,7 @@ node scripts/first-add.mjs
 
 Full songs use [Music 2.5 detailed streaming](https://elevenlabs.io/docs/api-reference/music/compose-detailed-stream) with `with_timestamps: true` and 48 kHz, 192 kbps MP3. Sound match keeps its binary stream. The [provider schema](https://api.elevenlabs.io/openapi.json) names `audio_chunk`, `words_timestamps`, and integer `start_ms` and `end_ms` fields. SDK 2.86.0 serializes the flag but its string iterator parses individual lines as JSON. Read SSE at the intercepted fetch boundary instead. The exact audio payload envelope and live timing remain unverified. Use the next authorized recording to check them without logging content or resubmitting a paid job.
 
-Only validated performance words can enable Lyrics after save. No prompt reconstruction or historical conversion. The guest reader checks sharing again at `/s/:id/lyrics` on open and return. Revocation blocks new reads. It cannot recall words already received.
+Lyrics uses validated performance words or an eligible screened draft. It replaces the cover in place and leaves transport controls available. Song info uses the private sheet only on the signed-in player. The guest reader checks sharing again at `/s/:id/lyrics` on open and return. Revocation blocks new reads. It cannot recall words already received.
 
 Run `node --test test/performance.test.js` to compare the same 48 KB playback threshold under simulated delivery. Run `node scripts/lyrics.mjs` with the Playwright environment above for both players. Use `--before /path/to/previous/checkout` for comparison frames. The late artwork test checks streaming through save. These checks use no paid requests.
 
@@ -211,3 +211,9 @@ node --env-file=.env scripts/preferences-client.mjs read
 ```
 
 Only apply approved statements. Preview uses the current revision without a write. A changed revision requires a new preview. Apply checks readback and locks its own session. After interrupted delivery, check readback before any other action. Reset clears the structured profile, suppresses old environment defaults and keeps saved ratings. Prefer explicit requests over temporary steering, scoped answers, ordinary preferences and weaker listening evidence.
+
+### Player regression checks
+
+Run `python3 scripts/dev.py verify lyrics shared late-art preferences queued` after changing the listening surface. Check all six action targets in one row at 320px. Follow Lyrics → Song info → Back while playback continues. Opening a sheet must preserve the lyric toggle. A track change or lock clears the prior recording’s text. Verify guests have no song information action or prompt fields.
+
+Intensity feedback is directional. The server records the displayed question, song, period and any clear descriptive intensity cue. A cue is an inference from the request, never an audio measurement. Unknown or extreme cues cannot establish a new absolute setting. Keep deliberate choices intact. Confirm that a retry uses the original exposure and Undo restores the earlier signal. Use synthetic songs and votes only.

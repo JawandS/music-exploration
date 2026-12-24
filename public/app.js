@@ -201,6 +201,7 @@ function render() {
     if (active) mini.append(thumbnail(active),element('span',shortTitle(active)))
   }
   lyrics.update(active)
+  if ($('#songBody').dataset.playing && $('#songBody').dataset.playing!==active?.id) views.close()
   showVotes($('#vote'),active)
   sharing($('#visibility'),active)
   $('#vote').inert=$('#visibility').inert=Boolean(active?.streaming)
@@ -1561,6 +1562,31 @@ function reuseOptions(song) {
   return section
 }
 
+function prompts(container,song) {
+  const original=song.prompt?.trim()
+  const expanded=song.submittedPrompt?.trim() || song.refinedPrompt?.trim()
+  if (original) container.append(promptNote('Original prompt',original))
+  if (expanded && expanded!==original) container.append(promptNote('Expanded prompt',expanded))
+}
+
+function playerDetails(song) {
+  const body=$('#songBody')
+  body.dataset.playing=song.id
+  body.replaceChildren()
+  prompts(body,song)
+  const date=song.createdAt && new Date(song.createdAt)
+  const metadata=[indexSong(song).tags.genre[0],Number.isFinite(song.seconds) && timeText(song.seconds),
+    date && Number.isFinite(date.getTime()) && date.toLocaleDateString(),
+    Number.isFinite(song.cost) && (song.estimated ? 'Estimated ' : '')+number.format(song.cost)+' credits']
+  body.append(element('h2',shortTitle(song)))
+  if (metadata.some(Boolean)) body.append(element('small',metadata.filter(Boolean).join(' · ')))
+}
+$('#songInfo').onclick=()=>{
+  if (!active?.id || !sessionId || $('#sheet').open) return
+  playerDetails(active)
+  views.open('info')
+}
+
 function details(song,tags) {
   const body=$('#songBody')
   if (body.dataset.song!==song.id) {
@@ -1588,9 +1614,7 @@ function details(song,tags) {
     info.innerHTML='<summary>Details</summary><p id="date"></p><p id="cost"></p>'
     if (date && Number.isFinite(date.getTime())) info.querySelector('#date').textContent=date.toLocaleDateString()
     if (fallbackMessage(song)) info.append(element('p',fallbackMessage(song),'warning'))
-    if (song.prompt) info.append(promptNote('Original prompt',song.prompt))
-    const expanded=song.submittedPrompt || song.refinedPrompt
-    if (expanded) info.append(promptNote('Expanded prompt',expanded))
+    prompts(info,song)
     if (song.reusable) body.append(reuseOptions(song))
     body.append(info)
   }
@@ -1631,6 +1655,7 @@ function applySong(update,batch=false) {
   for (const track of [active,...queue,...played]) {
     if (track?.id===update.id) Object.assign(track,update)
   }
+  if ($('#songBody').dataset.playing===update.id && active?.id===update.id) playerDetails(active)
   const old=catalog.get(update.id)
   const song=Object.assign(old?.song || {},update)
   const version=JSON.stringify([song.cover,song.coverPending,song.public,song.rating,song.cost,song.estimated,song.costPending])

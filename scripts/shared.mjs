@@ -125,8 +125,9 @@ async function styles(id,width,colorScheme,guest) {
         assert.match(await page.textContent('#lines'),/Lyric draft.*Fixture line/)
         assert.doesNotMatch(await page.textContent('#lines'),/sentinel/)
         assert.equal(await page.locator('#lines [aria-current]').count(),0)
+        await page.waitForFunction(()=>getComputedStyle(document.querySelector('#lines')).opacity==='1')
         await shot('draft')
-        await page.tap('#reader button')
+        await page.tap('#lyrics')
         assert(await page.evaluate(()=>!player.paused))
       }
     }

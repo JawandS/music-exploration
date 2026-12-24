@@ -106,11 +106,17 @@ async function run(width,colorScheme,mode) {
     }
     assert(await page.isDisabled('#lyrics'))
     const position=await page.locator('#lyrics').boundingBox()
+    await tap('#songInfo')
+    assert.match(await page.textContent('#songBody'),/Night roads and low strings/)
+    assert.equal(await page.locator('#songBody button').count(),0)
     for(let i=220000;i<bytes.length;i+=240000) controller.enqueue(event(bytes.subarray(i,i+240000),
       i===220000 ? [{word:'Signal',start_ms:10000,end_ms:11000}] : []))
     controller.close()
     await page.waitForFunction(()=>!document.querySelector('#add').disabled)
     assert(await page.isEnabled('#lyrics'))
+    await page.waitForFunction(()=>document.querySelector('#songBody').textContent.includes('18 credits'))
+    await tap('#close')
+    await page.waitForFunction(()=>document.activeElement.id==='songInfo')
     assert.deepEqual(await page.locator('#lyrics').boundingBox(),position)
     if (mode==='playing') assert(await page.isVisible('#question button'))
     if (mode==='paused') await tap('#play')

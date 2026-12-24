@@ -1,4 +1,4 @@
-import {traits as values,keyOf} from './public/profile.js'
+import {traits as values,keyOf,intensityCue,intensityHint,resolved} from './public/profile.js'
 import {revise} from './profile.js'
 import {existsSync,readFileSync,renameSync,writeFileSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
@@ -74,7 +74,7 @@ export function preferences(root) {
         const due=questionDue(current.cadence,id,body.queued===true,slot)
         const cadence=next.cadence
         if (action==='question' && due && Object.hasOwn(values,trait)) {
-          next.cadence={last:id,slot,trait,recent:[trait,...(cadence?.recent||[])].slice(0,3),between:[],dismissals:cadence?.dismissals || 0}
+          next.cadence={last:id,slot,trait,event,revision:current.revision,...(trait==='feel' && {baseline:intensityCue(song)}),recent:[trait,...(cadence?.recent||[])].slice(0,3),between:[],dismissals:cadence?.dismissals || 0}
         } else if (action==='dismiss' && cadence?.last===id && !cadence.dismissed) {
           cadence.dismissed=true
           cadence.dismissals=Math.min(3,(cadence.dismissals||0)+1)
@@ -88,7 +88,27 @@ export function preferences(root) {
         const feedback=next.feedback ??= {}
         const undo=next.undo ??= {}
         const prior=undo[trait]
-        if (body.undo || value===null) {
+        if (body.relative!==undefined) {
+          const q=current.cadence
+          if (!song || song.id!==id || !periods.includes(slot) || trait!=='feel' || q?.trait!==trait ||
+              q.last!==id || q.slot!==slot || q.dismissed || q.event!==body.relative) return null
+          const corrections=current.profile?.corrected
+          if ([{trait},{trait,slot}].some(key=>corrections?.[keyOf(key)]>q.revision)) return false
+          const relative=next.relative ??= {}
+          if (body.undo) {
+            if (prior?.event!==body.undo || relative[slot]?.event!==body.undo) return null
+            if (prior.signal) relative[slot]=prior.signal
+            else delete relative[slot]
+            delete undo[trait]
+          } else {
+            if (q.answered || !['lighter','same','heavier'].includes(value)) return null
+            undo[trait]={event,slot,signal:relative[slot],relative:true}
+            relative[slot]={id,event,direction:value,...(q.baseline && {baseline:q.baseline})}
+            next.cadence.answered=true
+            next.cadence.dismissals=0
+          }
+        } else if (body.undo || value===null) {
+          if (prior?.relative) return null
           if (!prior || (body.undo && (prior.event!==body.undo || prior.slot!==slot))) return null
           if (prior.weights) feedback[trait]=prior.weights
           else delete feedback[trait]
@@ -159,6 +179,11 @@ export function hints(songs,state,slot,genre) {
   const terms=ranked.filter(([,s])=>s>=1).slice(0,2).map(([t])=>t)
   const avoid=ranked.filter(([,s])=>s<=-1.75).slice(-2).map(([t])=>t)
   const answers=answersFor(state,slot,genre)
+  const signal=state.relative?.[slot]
+  if (signal && !resolved(state,slot,genre).some(e=>e.trait==='feel' && !e.tentative)) {
+    const hint=intensityHint(signal)
+    if (hint) answers.intensity=hint
+  }
   if (answers.style || state.profile?.forgotten?.includes('style')) {
     terms.length=avoid.length=0
     if (answers.style?.startsWith('avoid ')) avoid.push(answers.style.slice(6))
