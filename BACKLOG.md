@@ -43,3 +43,11 @@ While listening, tap a repeat-one icon to loop the current recording until switc
 Repeat without advancing or reshuffling Up next, duplicating history, counting automatic cycles as intentional replay votes, repeating feedback prompts or triggering generation. Keep lyrics and motion in sync across loops. Turning off lets the current pass finish normally. Preserve pause, seek, background playback and screen navigation. Manual Next, Previous and selecting a different song still work and exit repeat. Clear on lock, clear and errors. Cover progressive-to-saved handoff safely without replaying incomplete audio.
 
 Verify two full wraps then normal advance with Auto queue on and off, manual and pending entries, single track, media controls, guest playback and failed media. Check phone layout in both themes at 320/390 and desktop, no paid calls or live votes.
+
+## R110 · Spin the exposed vinyl with the beat
+
+During playback rotate only the visible vinyl behind the stationary cover clockwise, targeting one revolution per four beats. Preserve size and position. The current grooves are circular, so add subtle asymmetric sheen or texture that makes rotation visible in the narrow slice without flashing. No new controls or text.
+
+Estimate tempo from the existing audio analysis when reliable. Use a conservative steady fallback when unknown or still streaming and transition smoothly as confidence improves. Follow the playback clock, freeze on pause or stall and handle seek, repeat, next and returning from lyrics without drift or stale tempo. Respect reduced motion, idle, lock and hidden states. No extra audio requests, rerouting native playback, external calls or startup delay.
+
+Verify motion on phones in both themes with synthetic timing data at two known tempos, same-position cover bounds, actual changing vinyl pixels, paused stability and fallback. Review a short motion sample, including the repeat and lyrics transitions.
