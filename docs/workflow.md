@@ -274,3 +274,18 @@ Review has a 20-second deadline per attempt. Compare elapsedMs on the owner-only
 Run `python3 scripts/dev.py verify create-replay` with Playwright available. For one private, saved structured answer, run `node scripts/create-replay.mjs "$REQUEST_FILE" "$ANSWER_FILE"` in the candidate. Optionally append a new private output path outside Git for the intercepted SDK request. This launches Chromium against a disposable loopback station, uses the actual Create form, drops the accepted POST response, and checks GET recovery, decoded fixture playback and saved owner settings. The producer, reviewer and music transport are intercepted. The reviewer returns a simulated approval. The default case also selects a manual control. No live endpoint, tokens, profile or credentials are needed. A fixture confirms application behavior only.
 
 For planning failures use the bounded stage, rule and one-based section in the server warning. Source errors stop before refinement. A rejected generated plan can use the shared single repair attempt before music dispatch. Never put the rejected answer or input into logs or CI.
+
+### Import an existing recording
+
+Use the station owner's password with a complete Jinx recording directory. Import never submits a creative request or opens an SSH session. Set `DIR` to the existing UUID directory. Keep the files and credentials outside Git.
+
+```sh
+node scripts/import-song.mjs check "$DIR"
+node --env-file=.env scripts/import-song.mjs upload "$DIR"
+```
+
+The first command runs offline. The second uploads to radio.jawand.dev and verifies the saved audio against the original. Import is private by default even when the source was public. Append `--public` to **upload** only when sharing the recording by link is intended. A public song exposes its title, recording, eligible cover and lyrics. Photo covers stay owner-only. Use the existing visibility control to change sharing later.
+
+Only import a trusted, completed Jinx bundle. Wait for artwork to settle. Keep song.json, generation.json, audio.mp3, recipe.json for reusable recordings, and any matching cover.jpg or photo.jpg and provider-id. Do not include logs, keys, unrelated files or symlinks. Local and server checks reject malformed or inconsistent records and unsupported embedded media tags. Checksums detect changes in transit. They cannot establish recording ownership or verify what was sung.
+
+If the reply is lost, retry the identical directory. A matching receipt returns current visibility without changing anything. A different recording at the same ID, another song with that title, an existing reservation, or an active generation blocks the import. Never delete an existing recording to resolve a conflict. Test with `CI=1 node --test test/import.test.js` on loopback.

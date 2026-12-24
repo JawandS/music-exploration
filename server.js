@@ -1,3 +1,4 @@
+import {importSong,maxImport,unpack} from './import-song.js'
 import {settings,snapshot,selection} from './generation.js'
 import {journal} from './jobs.js'
 import { isDeepStrictEqual } from 'node:util'
@@ -296,7 +297,7 @@ export function station(env = process.env, request = fetch, shutdown) {
     persistLocks(initial)
     return initial
   }
-  let draining=false, attempts = []
+  let draining=false, importing=false, attempts = []
   const quiz=soundMatch({root,key,request,taste,shutdown,capacity(remaining){
     if (!ledgerJobs.capacity(remaining)) return false
     ledgerJobs.count()
@@ -469,7 +470,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(503,'Library unavailable.') }
       return fail(404,'Not found')
     }
-    if (req.method !== 'POST' || !['/unlock', '/lock', '/jobs', '/match', '/transcribe', '/radio', '/song', '/share', '/rate', '/taste', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
+    if (req.method !== 'POST' || !['/import', '/unlock', '/lock', '/jobs', '/match', '/transcribe', '/radio', '/song', '/share', '/rate', '/taste', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
     if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
     if (req.url === '/lock') {
       const id = session()
@@ -487,6 +488,32 @@ export function station(env = process.env, request = fetch, shutdown) {
       return send(200, { session: null })
     }
     if (!configured) return fail(503, 'Station setup incomplete. Check Railway variables.')
+    if (req.url==='/import') {
+      const owner=session()
+      if (!owner || req.headers['x-radio-session']!==owner) return fail(401,'Unlock to import.')
+      if (req.headers['content-type']!=='application/octet-stream') return fail(415,'Expected a Jinx recording.')
+      const visibility=req.headers['x-jinx-visibility'] ?? 'private'
+      if (!['private','public'].includes(visibility)) return fail(400,'Check visibility.')
+      if (importing || draining) return fail(409,'Station busy.')
+      importing=true
+      if (Number(req.headers['content-length'])>maxImport) { importing=false; return fail(413,'Recording too large.') }
+      try {
+        const parts=[]
+        let size=0,bundle
+        try {
+          for await (const chunk of req) {
+            size+=chunk.length
+            if (size>maxImport) return fail(413,'Recording too large.')
+            parts.push(chunk)
+          }
+          bundle=unpack(Buffer.concat(parts))
+        } catch {return fail(400,'Invalid or incomplete recording.')}
+        if (session()!==owner) return fail(401,'Session expired.')
+        if (draining || ledgerJobs.pending().length) return fail(409,'Station busy.')
+        return send(...importSong(bundle,visibility==='public',root,store,ledgerJobs,claimedTitles))
+      } catch { return fail(507,'Could not store recording.') }
+      finally { importing=false }
+    }
     if (req.headers['content-type'] !== 'application/json') return fail(415, 'Expected JSON')
     const authorizedUpload = session() && req.headers['x-radio-session']===session()
     const maxBody = !authorizedUpload ? 8192 : req.url==='/transcribe' ? 2670000 :

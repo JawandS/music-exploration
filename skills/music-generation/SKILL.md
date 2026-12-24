@@ -26,7 +26,7 @@ Use the [provider check](../provider-check/SKILL.md) before advising on capabili
 
 For arrangement changes, compare the complete source, refined plan and intercepted SDK bytes. Verify the last instruction survived, then compare section boundaries, local directions, exclusions and performed words. Separate timing from feel. A valid total can hide misplaced drops, and different labels can hide identical backing.
 
-Replay a realistic saved refinement offline before signoff. Use the project’s private inspection command with ignored files. A fixture written to fit the validator can hide rejection of equivalent language, note subdivisions or a correctly timed tail. Pair valid paraphrases with deliberate omissions. Keep private examples out of Git and paid calls out of tests. Report what reached the provider separately from what was heard.
+Test Create through the phone UI and its authenticated queued POST /song. Chat preview and direct briefs use other paths. Replay multiple independent responses to one input, including a fresh holdout after fixes when authorized. Compare the whole input, scope of shared and local cues, section boundaries and saved request. Include paraphrases, omissions, and contradictions. Never tune to one accepted answer. Check one submission through playback and reload. On a lost reply recover by ID. Keep fixtures synthetic, actual responses private and paid calls out of automated tests. Report simulated playback separately from a verified live recording.
 
 ## Verify one handoff
 
