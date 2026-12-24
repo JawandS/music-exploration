@@ -1,3 +1,7 @@
 # Approved work
 
-No approved work remains.
+## R119 · Make the real Create flow reliable and verifiable
+
+Both live refinement attempts returned arrangement after over 99 seconds combined. No rejected answer retained. Identify actual failures on varied responses. Stop depending on one canned answer. Preserve valid paraphrases, names, equivalent time labels and section-local constraints. Build known source structure and durations deterministically. Repair nonessential discrepancies locally. Target retries to concrete issues. Preserve hard checks for genuine conflicts, unsafe or missing lyrics, omissions and paid dispatch. Distinguish internal planning failures from actionable input issues. Add safe structured failure diagnostics (rule, stage, section, no private text).
+
+Exercise the actual authenticated Create route through the normal durable job, never a direct brief or prepared preview shortcut. Reuse the UI request builder or drive the real UI. Provide repeatable endpoint replay, verify parity with browser including Dynamic, slot, controls, visibility, request ID and recovery. No new exposed test route. One ID through response loss, no automatic resubmission. Test complete prompt to decoded audio, updates and saved settings. Keep automation offline by default. Private local evidence only for live tests. Cover previously accepted plans, varied real paraphrases and negative controls. Independent review, PR and verified rollout. Orchestrator alone handles real provider runs and the single live recording.
