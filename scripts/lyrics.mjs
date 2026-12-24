@@ -88,12 +88,11 @@ async function run(width,colorScheme,guest) {
       await page.waitForFunction(()=>document.activeElement.id==='songInfo' && !history.state.sheet)
       assert.equal(await page.evaluate(()=>player.src),src)
       assert.equal(await page.locator('ol li').count(),count)
-      await tap('#gear')
-      await tap('#libraryTab')
-      await tap('#saved-'+id+' .more')
+      await tap('#addQueue')
+      await tap('#saved-'+id+' .trackInfo')
       assert(!await page.locator('#songBody details').first().evaluate(d=>d.open))
       await tap('#close')
-      await tap('#return')
+      await tap('#close')
     }
   }
   if(!before) await read(page,guest,tap,shot)

@@ -24,7 +24,6 @@ const paths = {
   listen:'M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H5q-2 0-2-2zM21 14h-4v7h2q2 0 2-2z',
   info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5M12 7.8v.2',
   lyrics:'M3 5h12M3 10h9M3 15h5M17 16V6l4 2M17 16a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-  library:'M4 4v16M9 4v16M14 5l5 15',
   queue:'M3 5h14M3 11h9M3 17h5M17 12v10m-5-5h10',
   check:'M4 12l5 5L20 6', grip:'M6 9h12M6 15h12',
   copy:'M8 8h12v13H8zM5 16H4V3h12v2',
@@ -41,8 +40,9 @@ export function setupViews() {
   $('suggest').querySelector('svg').insertAdjacentHTML('beforeend','<path d="M19 2v6m-3-3h6"/>')
   // A reload always starts on Radio, even if the old document was in Settings.
   history.replaceState({page:'listen'},'')
-  const panes=['listen','settings','library','tracePanel','tastePanel','matchPanel'].map($)
+  const panes=['listen','settings','tracePanel','tastePanel','matchPanel'].map($)
   const sheet=$('sheet'), signOut=$('signOut')
+  let pickerReturn
   let current=$('listen'), opener
   const depth=()=>current===$('listen') ? 0 : current===$('settings') ? 1 : 2
   function show(next) {
@@ -73,36 +73,49 @@ export function setupViews() {
     show($(page))
   }
   $('gear').onclick=()=>visit('settings')
-  $('libraryTab').onclick=()=>visit('library')
   $('matchTab').onclick=()=>visit('matchPanel')
   $('tasteTab').onclick=()=>visit('tastePanel')
   $('diagnostics').onclick=()=>visit('tracePanel')
   $('back').onclick=()=>history.back()
   $('return').onclick=()=>returnToPlayer()
   function returnToPlayer(fromSheet=false) {
-    history.go(-depth()-(fromSheet ? 1 : 0))
+    history.go(-depth()-Number(fromSheet))
     $('listen').position=0
     $('listen').lastFocus=$('play')
   }
 
-  function open(kind='filters') {
-    if (sheet.open || signOut.open) return
-    opener=kind==='info' ? $('songInfo') : kind==='picker' ? $('addQueue') : document.activeElement
+  function showSheet(kind) {
     $('picker').hidden=kind!=='picker'
     $('buildBody').hidden=$('buildActions').hidden=kind!=='create'
     $('filterBody').hidden=kind!=='filters'
     $('themeBody').hidden=kind!=='theme'
     $('sheetTitle').textContent={picker:'Add to queue',create:'Create song',theme:'Theme',filters:'Filters',song:'Song',info:'Song info'}[kind]
-    history.pushState({page:current.id,sheet:true},'')
-    sheet.showModal()
+    $('close').setAttribute('aria-label',pickerReturn?'Back to songs':'Close')
+    icon($('close'),pickerReturn?'back':'close')
     $('sheetBody').scrollTop=0
+  }
+  function open(kind,trigger) {
+    if (signOut.open) return
+    if (sheet.open) {
+      if ($('picker').hidden || !['song','filters'].includes(kind)) return
+      pickerReturn={focus:trigger,scroll:$('sheetBody').scrollTop}
+    } else opener=kind==='info' ? $('songInfo') : kind==='picker' ? $('addQueue') : document.activeElement
+    history.pushState({page:current.id,sheet:kind},'')
+    showSheet(kind)
+    if (!sheet.open) sheet.showModal()
+    $('close').focus({preventScroll:true})
+  }
+  function clearDetails() {
+    $('songBody').replaceChildren()
+    delete $('songBody').dataset.song
+    delete $('songBody').dataset.playing
   }
   function confirmExit() {
     if (signOut.open) return
     history.pushState({page:current.id,sheet:true},'')
     signOut.showModal()
   }
-  function close(back=false) {
+  function close(back=false,all=false) {
     if (!sheet.open && !signOut.open) return
     if (!back && history.state?.sheet) history.back()
     if (signOut.open) {
@@ -110,21 +123,27 @@ export function setupViews() {
       $('access').focus({preventScroll:true})
       return
     }
+    clearDetails()
+    if (pickerReturn && !all) {
+      const {focus,scroll}=pickerReturn
+      pickerReturn=null
+      showSheet('picker')
+      $('sheetBody').scrollTop=scroll
+      const target=focus?.getClientRects().length ? focus : $('pickSearch')
+      target.focus({preventScroll:true})
+      return
+    }
+    pickerReturn=null
     if (!$('buildBody').hidden) sheet.dispatchEvent(new Event('dismissbuild'))
     sheet.close()
-    $('picker').hidden=true
-    $('pickList').replaceChildren()
-    $('pickSearch').value=''
+    $('picker').hidden=$('filterBody').hidden=true
     $('buildActions').hidden=$('buildBody').hidden=true
-    $('songBody').replaceChildren()
-    delete $('songBody').dataset.song
-    delete $('songBody').dataset.playing
     if (opener?.getClientRects().length) opener.focus({preventScroll:true})
     else current.focus({preventScroll:true})
     opener=null
   }
   window.addEventListener('popstate',event=>{
-    close(true)
+    if (event.state?.sheet!=='picker' || pickerReturn) close(true,event.state?.sheet!=='picker')
     if (!$('station').hidden) show($(event.state?.page || 'listen'))
   })
   document.addEventListener('keydown',event=>{
@@ -135,14 +154,14 @@ export function setupViews() {
     dialog.onclick=event=>{ if (event.target===dialog) close() }
   }
   $('done').onclick=$('close').onclick=$('cancelSignOut').onclick=()=>close()
-  $('filters').onclick=()=>open()
+  $('filters').onclick=()=>open('filters',$('filters'))
   $('theme').onclick=()=>open('theme')
   let start
   $('grip').ontouchstart=event=>{ start=event.touches[0].clientY }
   $('grip').ontouchend=event=>{ if (event.changedTouches[0].clientY-start>64) close() }
   return {open,close,confirmExit,returnToPlayer,reset(){
-    const count=depth()+Number(sheet.open || signOut.open)
-    close(true)
+    const count=depth()+Number(sheet.open || signOut.open)+Number(Boolean(pickerReturn))
+    close(true,true)
     if (count) history.go(-count)
     show($('listen'))
     for (const pane of panes) {

@@ -40,7 +40,7 @@ export function envelope(buffer) {
 }
 
 // Store smoothed responses and accumulated travel at each time index. Seeking
-// and returning from Library then land on the same frame as continuous playback.
+// and returning from Settings then land on the same frame as continuous playback.
 export function motionMap({levels,bass,edge}) {
   const count=levels.length
   const energy=new Float32Array(count), swell=new Float32Array(count)

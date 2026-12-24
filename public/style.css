@@ -132,26 +132,27 @@ ol li div span, .trackInfo > *, #return span:last-child { white-space:nowrap; te
 .playReady,#checkRadio { color:var(--ink) }
 .handle { touch-action:none; cursor:grab; color:var(--muted) }
 .dragging { position:relative; z-index:1; background:var(--paper); box-shadow:0 4px 16px #0002 }
-#tools { gap:4px; margin-bottom:8px }
+#tools { gap:4px }
 .search { padding-left:12px; border-radius:24px; border:1px solid var(--rule); background:var(--panel); min-width:0; flex:1 }
 .search svg { width:20px }
-#search { min-width:0; flex:1 }
-#search::-webkit-search-cancel-button { display:none }
+#pickSearch { min-width:0; flex:1 }
+#pickSearch::-webkit-search-cancel-button { display:none }
 #chips { flex-wrap:wrap }
 #chips button { overflow-wrap:anywhere; color:var(--rust) }
 #chips svg { width:16px }
-#libraryStatus { text-align:center; margin-top:32px }
+#libraryStatus { text-align:center; padding:12px 0 }
+#filters.active { color:var(--on-action); background:var(--action); border-radius:50% }
+#created { display:block; font-size:.88rem; line-height:1.4; color:var(--muted) }
+details #created { margin-top:10px }
 .track { display:grid; grid-template-columns:52px minmax(0,1fr) 44px; align-items:center; min-height:80px; border-bottom:1px solid var(--line) }
 .thumb { width:44px; aspect-ratio:1; position:relative; display:block; flex:none; overflow:hidden; border-radius:6px }
 .thumb img,.thumb canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
 .playSong { position:relative }
-.playSong .thumb { width:52px }
 .playSong svg { position:absolute; color:white; background:#101a19b8; padding:5px; width:28px; height:28px; border-radius:50% }
 .playSong:focus-visible { outline-offset:2px }
 .trackInfo {
   display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; text-align:left; padding:8px 8px 8px 12px; min-width:0;
 }
-.more svg { stroke-width:3.5 }
 .trackInfo b {
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
   white-space:normal; overflow-wrap:anywhere; grid-column:1/-1; font:600 1rem/1.25 system-ui }
@@ -212,8 +213,6 @@ summary { line-height:44px }
   .track { min-height:84px; column-gap:12px }
   dialog { margin:auto; border-radius:24px }
 }
-#library { overflow-anchor:none }
-#library:has(ul li:not([hidden])) #libraryStatus:not(:empty) { margin:0 }
 
 /* A stationary backdrop stays behind the independently scrolling Listen pane. */
 #wave {
@@ -319,10 +318,10 @@ body:has(#wave[data-active]) {
 #listen { gap:16px }
 #listen:has(#transport[hidden]):has(ol:empty) { gap:24px }
 #createToggle svg { width:20px }
-.search:has(#search:focus-visible), .writing:has(#description:focus-visible) {
+.search:has(#pickSearch:focus-visible), .writing:has(#description:focus-visible) {
   outline:2px solid var(--rust); outline-offset:-2px;
 }
-#search:focus-visible,#description:focus-visible { outline:none }
+#pickSearch:focus-visible,#description:focus-visible { outline:none }
 ol li { position:relative; min-height:76px }
 ol li div { grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto 44px; align-items:center }
 ol li div > span,ol li small { grid-column:1/-1 }
@@ -359,7 +358,7 @@ ol li div > span:has(span) { display:flex }
   justify-content:start; text-align:left; font:500 1rem/1.3 system-ui;
 }
 #settings span:has(svg),#themeBody span { display:flex; width:24px; justify-content:center; flex:none }
-#settings :is(#credits,#themeValue,#libraryTab > span:last-child,#matchTab > span:last-child,#diagnostics > span:last-child) { margin-left:auto }
+#settings :is(#credits,#themeValue,#matchTab > span:last-child,#diagnostics > span:last-child) { margin-left:auto }
 #credits,#themeValue { font-size:.94rem; font-weight:400; color:var(--muted); overflow-wrap:anywhere }
 #version { margin:8px 0 8px 40px; font-size:.875rem }
 #settings #access { margin-top:auto; min-height:72px }
@@ -375,9 +374,10 @@ input[role=switch] {
 input[role=switch]::before { content:""; width:20px; height:20px; border-radius:50%; background:var(--paper) }
 input[role=switch]:checked { background:var(--action); justify-content:end }
 label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:space-between }
-#tools { gap:4px }
-#search { width:100% }
+#pickSearch { width:100% }
 #tools .search { gap:4px }
+#pickList .trackInfo { cursor:pointer }
+#pickList .trackInfo span { color:var(--muted); font-size:.82rem }
 #clearFilters[hidden] + #done { margin-left:auto }
 
 /* Composer */
@@ -491,16 +491,13 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
 #sheetBody:has(#picker:not([hidden])) { flex:1 }
 .pickTools { position:sticky; top:0; z-index:2; background:var(--paper); padding-bottom:8px }
 .pickTools > .row:first-child { padding:4px; gap:4px; background:var(--sage); border-radius:16px; margin-bottom:10px }
-.pickTools button { flex:1; border-radius:13px }
+.pickTools > .row:first-child button { flex:1; border-radius:13px }
 .pickTools button[aria-pressed=true] { background:var(--action); color:var(--on-action) }
-#pickSearch { flex:1; min-width:0 }
-#pickSearch:focus-visible { outline:none }
 #picker .search:focus-within { outline:2px solid var(--rust); outline-offset:-2px }
-#pickStatus { text-align:center; margin-top:16px }
 #pickList li { grid-template-columns:44px minmax(0,1fr) 44px; min-height:68px }
-#pickList button { border-radius:50%; background:var(--sage) }
-#pickList button[aria-pressed=true] { background:var(--action) }
-#pickList button [data-shape=check] { color:var(--on-action); fill:none }
+#pickList .pick { border-radius:50%; background:var(--sage) }
+#pickList .pick[aria-pressed=true] { background:var(--action) }
+#pickList .pick [data-shape=check] { color:var(--on-action); fill:none }
 @media(max-height:700px) {
   #matchPanel { padding-top:8px }
   #contest,#matchStatus { gap:8px }
@@ -511,6 +508,7 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
 #upnext ol small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 @media(max-width:370px) {
   #upnext ol li { gap:4px }
+  #upnext ol small.pendingTime { font-size:.79rem; white-space:normal }
   #listen:not([data-playing]) .playReady { font-size:.8rem; padding-inline:7px }
   #listen[data-playing] .playReady { left:48px }
 }

@@ -52,7 +52,7 @@ async function run(width,colorScheme) {
   const queue=()=>page.locator('#upnext ol li').evaluateAll(rows=>rows.map(li=>li.dataset.art.split(':')[0]))
   const visiblePicker=()=>page.waitForSelector('#picker')
   const open=async()=>{await tap('#addQueue');await visiblePicker()}
-  const pick=i=>'#pickList li[data-id="'+ids[i]+'"] button'
+  const pick=i=>'#pickList li[data-id="'+ids[i]+'"] .pick'
   async function bounds(state) {
     const result=await page.evaluate(()=>{
       const left={},small=[],wide=[]
@@ -124,10 +124,10 @@ async function run(width,colorScheme) {
       await page.waitForSelector('#playSleeve')
       await tap('#autoQueue')
     }
-    await tap('#gear')
-    await tap('#libraryTab')
+    if (before) { await tap('#gear'); await tap('#libraryTab') }
+    else await open()
     await tap('#saved-'+ids[0]+' .playSong')
-    await tap('#return')
+    if (before) await tap('#return')
     await page.waitForFunction(()=>!player.paused && player.currentTime>.2)
     await page.waitForSelector('#wave[data-active]')
     await shot('playing')
@@ -178,20 +178,22 @@ async function run(width,colorScheme) {
       assert.deepEqual((await queue()).slice(0,2),[ids[c],ids[a]])
       await tap('#play')
     }
-    await tap('#gear')
-    await tap('#libraryTab')
-    await tap('#saved-'+ids[4]+' .more')
-    await tap('.enqueue')
-    await tap('#return')
-    assert((await queue()).includes(ids[4]))
-    await shot('library-return')
+    if (before) return
+    const addedSongs=await queue()
+    const extra=ids.findIndex(id=>!addedSongs.includes(id) && id!==ids[0])
+    await open()
+    await tap(pick(extra))
+    await tap('#close')
+    assert((await queue()).includes(ids[extra]))
+    await shot('saved-return')
     const pending=randomUUID()
+    await page.route('**/jobs/'+pending,r=>r.fulfill({status:202,json:{requestId:pending,title:'Previous request'}}))
     await page.evaluate(async id=>{
       const {session}=await (await fetch('/session')).json()
       sessionStorage.setItem('pendingSong',session+':'+id)
     },pending)
     await page.reload()
-    await page.waitForSelector('#checkJob')
+    await page.waitForSelector('ol li')
     await page.waitForSelector('#saved-'+ids[0],{state:'attached'})
     await shot('pending')
     await bounds('pending')
@@ -202,13 +204,13 @@ async function run(width,colorScheme) {
       await tap('#close')
       assert.equal((await queue()).length,2)
       assert.equal((await queue())[1],ids[0])
-      assert(await page.isVisible('#checkJob'))
+      assert(!await page.isVisible('#checkJob'))
       await page.evaluate(()=>sessionStorage.removeItem('pendingSong'))
       await page.route('**/library',route=>route.fulfill({json:{songs:[]}}))
       await page.reload()
       await page.waitForSelector('#refresh:not([aria-busy])',{state:'attached'})
       await open()
-      await page.waitForSelector('#pickStatus:not(:empty)')
+      await page.waitForSelector('#libraryStatus:not(:empty)')
       assert.equal(await page.locator('#pickList li').count(),0)
       await shot('empty')
       await page.unroute('**/library')
@@ -216,7 +218,7 @@ async function run(width,colorScheme) {
       await page.reload()
       await page.waitForFunction(()=>document.getElementById('libraryStatus').textContent.includes('unavailable'))
       await open()
-      await page.waitForFunction(()=>document.getElementById('pickStatus').textContent.includes('unavailable'))
+      await page.waitForFunction(()=>document.getElementById('libraryStatus').textContent.includes('unavailable'))
       await shot('error-recovery')
       await page.unroute('**/library')
       await page.route('**/library',route=>route.fulfill({json:{songs:store.list().map(song=>({...song,rating:null}))}}))
@@ -228,7 +230,7 @@ async function run(width,colorScheme) {
       await page.unroute('**/library')
       await page.route('**/library',route=>route.fulfill({status:503,json:{error:'Unavailable'}}))
       await page.evaluate(()=>window.dispatchEvent(new Event('online')))
-      await page.waitForFunction(()=>document.getElementById('pickStatus').textContent.includes('unavailable'))
+      await page.waitForFunction(()=>document.getElementById('libraryStatus').textContent.includes('unavailable'))
       assert.equal(await page.locator('#pickList li:visible').count(),ids.length)
       await shot('stale')
       await page.evaluate(()=>{const channel=new BroadcastChannel('radio');channel.postMessage('lock');channel.close()})

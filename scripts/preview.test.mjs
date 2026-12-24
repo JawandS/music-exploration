@@ -12,3 +12,17 @@ test('rollout starts over on a timeout or revision change',async()=>{
 test('a stable previous deployment cannot satisfy a rollout',async()=>{
   await assert.rejects(watch('old',async()=>'old',async()=>{},8),/stabilize/)
 })
+
+import {idle} from './preview.mjs'
+test('deployment preflight fails closed on active or unreadable queue',async()=>{
+  for (const busy of [true,undefined,false]) {
+    const run=idle('https://example.test','fake',async(url,options)=>{
+      if(url.endsWith('/unlock')) return Response.json({},{headers:{'set-cookie':'test=demo; Secure'}})
+      assert.equal(options.headers.cookie,'test=demo')
+      assert(url.endsWith('/jobs'))
+      return Response.json({busy})
+    })
+    if (busy===false) await run
+    else await assert.rejects(run,/busy/)
+  }
+})

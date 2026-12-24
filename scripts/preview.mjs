@@ -142,7 +142,27 @@ async function players(browser,base,owner) {
   } finally { await ctx.close() }
 }
 
+// The station already owns the journal. Do not infer idle state from silence
+// in HTTP logs, which misses work while the originating tab is closed.
+export async function idle(base,password,transport=fetch) {
+  assert(password)
+  const options={signal:AbortSignal.timeout(10000),redirect:'error'}
+  const login=await transport(base+'/unlock',{...options,method:'POST',
+    headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({password,remember:false})})
+  assert(login.ok)
+  const cookie=login.headers.get('set-cookie').split(';')[0]
+  const response=await transport(base+'/jobs',{...options,headers:{cookie}})
+  assert(response.ok)
+  const {busy}=await response.json()
+  assert(busy===false,'Station busy or unknown. Defer rollout.')
+}
+
 async function main([action,revision,...extra]) {
+  if (action==='idle' && !revision) {
+    await idle(hosts[0],process.env.RADIO_PASSWORD)
+    console.log('Station idle')
+    return
+  }
   const owner=action==='smoke' && extra.length===1 && extra[0]==='--owner'
   if(owner) assert(process.env.RADIO_PASSWORD,'Missing RADIO_PASSWORD')
   if(!['watch','smoke'].includes(action) || !sha.test(revision) || (extra.length && !owner)){

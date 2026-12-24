@@ -89,7 +89,7 @@ export function library(root) {
     list() {
       ensureRoot()
       return readdirSync(root).filter(validId).map(get).filter(Boolean)
-        .sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
+        .sort((a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0))
     },
     reserve(id, bytes) {
       ensureRoot()
@@ -103,6 +103,7 @@ export function library(root) {
       }
       return true
     },
+    publish(song) { return save(song) },
     async record(song,audio,photo) {
       await writeFile(path(song.id,'audio.mp3'),audio,{flag:'wx',mode:0o600,flush:true})
       if (!photo) return save(song)

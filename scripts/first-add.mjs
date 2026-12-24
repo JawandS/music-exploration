@@ -41,7 +41,7 @@ async function run(width,colorScheme) {
   const tap=s=>page.tap(s)
   const shot=name=>page.screenshot({path:join(frames,width+'-'+colorScheme+'-'+name+'.png')})
   const row=i=>'#pickList li[data-id="'+ids[i]+'"]'
-  const pick=i=>row(i)+' button'
+  const pick=i=>row(i)+(before?' button':' .pick')
   const playing=i=>page.waitForFunction(id=>player.currentSrc.endsWith('/'+id+'/audio') && !player.paused && player.currentTime>.15,ids[i])
   const color=i=>page.waitForFunction(channel=>{
     const ctx=document.querySelector('#wave').getContext('2d')
@@ -155,13 +155,11 @@ async function run(width,colorScheme) {
     }
     await page.reload()
     await page.waitForSelector('#playSleeve')
-    await tap('#gear')
-    await tap('#libraryTab')
-    await tap('#saved-'+ids[2]+' .more')
-    await tap('.enqueue')
+    await tap('#addQueue')
+    await tap(pick(2))
     await playing(2)
-    await tap('#return')
-    await shot('library')
+    await tap('#close')
+    await shot('saved')
     if(!before) {
       await page.reload()
       await page.waitForSelector('#playSleeve')

@@ -89,7 +89,6 @@
   <div class="row" id="pageHeading" hidden><button id="back" data-icon="back" aria-label="Back"></button><h1></h1></div>
   <section id="settings" class="pane" hidden tabindex="-1" aria-label="Settings">
     <h2>Music</h2>
-    <button id="libraryTab"><span data-icon="library"></span>Library<span data-icon="right"></span></button>
     <button id="matchTab"><span data-icon="listen"></span>Sound match<span data-icon="right"></span></button>
     <button id="tasteTab"><span data-icon="filters"></span>Listening preferences<span data-icon="right"></span></button>
     <div><span data-icon="coins"></span>Credits<span id="credits"></span></div>
@@ -121,22 +120,6 @@
     <p>Only on this screen. Clears on sign-out or reload.</p>
     <button id="traceToggle" class="primary">Start log</button>
     <pre id="traceOutput" tabindex="0"></pre>
-  </section>
-  <section id="library" class="pane" tabindex="-1" hidden aria-label="Library">
-    <div class="row" id="tools">
-      <div class="search row">
-        <span data-icon="search"></span>
-        <input type="search" id="search" aria-label="Search library" placeholder="Search library" autocomplete="off" spellcheck="false">
-        <button id="clearSearch" aria-label="Clear search" data-icon="close" hidden></button>
-      </div>
-      <button id="filters" aria-label="Filter songs" data-icon="filters"></button>
-      <button id="refresh" aria-label="Refresh library" data-icon="refresh"></button>
-    </div>
-    <div id="chips"></div>
-    <p id="libraryStatus" role="status"></p>
-    <button id="resetFilters" hidden>Show all songs</button>
-    <ul></ul>
-    <span id="added" class="sr" role="status"></span>
   </section>
   <footer>
     <div id="mini" hidden>
@@ -195,16 +178,26 @@
     <div id="picker" hidden>
       <div class="pickTools">
         <div class="row"><button id="recommended" aria-pressed="true">Recommended</button><button id="recent" aria-pressed="false">Recent</button></div>
-        <div class="search row"><span data-icon="search"></span><input type="search" id="pickSearch" placeholder="Search songs" aria-label="Search songs"></div>
+        <div class="row" id="tools">
+          <div class="search row">
+            <span data-icon="search"></span>
+            <input type="search" id="pickSearch" aria-label="Search songs" placeholder="Search songs" autocomplete="off" spellcheck="false">
+            <button id="clearSearch" aria-label="Clear search" data-icon="close" hidden></button>
+          </div>
+          <button id="filters" title="Filters" aria-label="Filter songs" data-icon="filters"></button>
+          <button id="refresh" title="Refresh" aria-label="Refresh songs" data-icon="refresh"></button>
+        </div>
       </div>
-      <p id="pickStatus" role="status"></p>
+      <div id="chips"></div>
+      <p id="libraryStatus" role="status"></p>
+      <button id="resetFilters" hidden>Show all songs</button>
       <ul id="pickList"></ul>
     </div>
     <div id="filterBody" hidden>
       <label class="remember">Favorites only<input id="favorites" type="checkbox" role="switch"></label>
       <label>Genre<select id="genre"></select></label>
       <label>Mood<select id="mood"></select></label>
-      <div class="row"><button id="clearFilters">Reset</button><button class="primary" id="done">Done</button></div>
+      <div class="row"><button id="clearFilters">Clear</button><button class="primary" id="done">Done</button></div>
     </div>
     <div id="songBody"></div>
   </div>
