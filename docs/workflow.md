@@ -2,6 +2,25 @@
 
 Use Node 24 and install dependencies with `npm ci`. Run `npm test` without keys, then `npm start` and open http://localhost:3000 (check PORT). The station requires a password of at least 16 characters and an ElevenLabs key. Without these it shows setup guidance. Authorized public links can still play saved songs. Only `npm start` loads an optional local `.env`. Existing environment variables take precedence. Keep credentials out of Git. Tests use mock providers. One Railway preview instance serves the UI and proxies music generation. A browser session owns the queue. Refresh or redeployment can lose state. Keep the service single-instance until continuity matters.
 
+## Common commands
+
+Run from the linked checkout with dependencies installed. Pass `PLAYWRIGHT_MODULE` as the path to Playwright Core when installed separately.
+
+| Task | Command |
+| --- | --- |
+| App, workflow and docs checks with local HTTP tests enabled | `python3 scripts/dev.py verify` |
+| Same checks plus selected Chromium journeys | `python3 scripts/dev.py verify journey recovery lyrics` |
+| List journey names | `python3 scripts/dev.py verify --help` |
+| Fetch refs and check clean candidate, version and UI approval | `python3 scripts/dev.py gate` |
+| Repeat with exact staging identity before merge | `python3 scripts/dev.py gate --published` |
+| Observe both hosts during rollout | `node scripts/preview.mjs watch PREVIOUS_SHA` |
+| Verify exact merged SHA, storage, locked views, installation and offline recovery | `node scripts/preview.mjs smoke MERGE_SHA` |
+| Also check owner and guest playback with existing tracks | `node --env-file=/path/to/private/.env scripts/preview.mjs smoke MERGE_SHA --owner` |
+
+Use full SHAs. Watch reports transitions and requires six matching samples after a change. Smoke verifies the expected revision separately. For browser installation use a temporary regular profile. Incognito can report installation blocked. The optional owner run opens a session and signs out, blocks learning and other writes, and reports missing samples. It never submits generation or toggles visibility. Media time confirms progress only. Keep full test logs and screenshots in their private temporary directories. Share only relevant failures and synthetic evidence.
+
+If Git authentication fails after the gate, run `python3 scripts/dev.py connector` for a clean single commit. Review the paths. Use the GitHub connector to create a tree from the base tree and committed file contents, with null SHA for deletions. Compare the returned tree to `tree` before creating a commit parented at `expected_sha`. Update staging without force using that expected head. If it moved, resync and retest. Fetch, compare `git diff --exit-code HEAD origin/staging`, and switch the linked worktree to the published SHA for the final gate. The connector can assign a different commit ID to identical files.
+
 ## Handoff
 
 Use the existing **Music Orchestrator** and **Music Dev Agent** sessions. Locate the exact title with `list_threads` and verify the project root with `read_thread` before messaging. Keep thread IDs out of Git. Do not spawn a replacement if a session is missing.
