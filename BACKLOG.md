@@ -1,3 +1,9 @@
 # Approved work
 
-No approved work remains.
+## R91 · Lyrics while listening, including public links · Music Dev Agent
+
+On the main player and guest /s/:id, tap a compact Lyrics icon to read the current song while playback continues. Remove the Settings → Library → song details → expanded prompt detour for this task. Keep the existing private details disclosure. No new navigation, dialog stack or copy blocks.
+
+- Use the same accessible lyrics icon (44px minimum target, label and tooltip) and restrained Paper/Ink reading sheet. Fit beside existing secondary actions without crowding transport or moving ratings. Keep title, line breaks, stanza spacing, long text scrolling and a clear close affordance. Back, Escape and focus return. No fake timing. Dismiss or switch correctly at song changes and remove stale words on lock or clear. No dead buttons or layout shifts for missing or late words. Preserve guest native audio, waves, JS-off playback and existing sharing controls.
+- Use a separate server-side lyric field for new songs and safely recover saved lyric blocks on existing recordings. Only use actual song text with unambiguous boundaries. Display submitted words, which may differ from performance. No generation, transcription or remote fetch for missing lyrics. Omit control when unavailable. Keep raw inputs, directions, production notes, image details, private dedications, IDs unrelated to the track and other metadata out of guest HTML and responses. Do not use the loose intent regex to publish arbitrary prompt tails. Fail closed for ambiguous or private material, including direct briefs. Escape text safely. Match public access and revocation semantics even when owner opens a guest link.
+- Test legacy, new, direct, supplied words, malicious markup, absent and instrumental cases. Check guest privacy and revoked access, interruptions, song change, seeking and continuous audio. Follow docs/ui-review.md with before/after both surfaces, 320/390 both themes plus desktop, long titles and lyrics. Use fixtures and existing recordings only. Separate from private local experiments. Release and verify without generation, sharing changes or paid calls.
