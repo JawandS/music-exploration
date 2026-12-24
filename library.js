@@ -62,6 +62,16 @@ export function library(root) {
 
   return {
     get,
+    freeze(id,recipe) {
+      writeFileSync(path(id,'recipe.json'),JSON.stringify(recipe),{mode:0o600,flag:'wx',flush:true})
+    },
+    providerId(id,songId) {
+      writeFileSync(path(id,'provider-id'),songId,{mode:0o600,flag:'wx'})
+    },
+    recipe(id) {
+      if (!get(id)?.reusable) throw new Error('Unsupported recording')
+      return JSON.parse(readFileSync(path(id,'recipe.json'),'utf8'))
+    },
     available() {
       try { ensureRoot(); return true }
       catch { return false }
@@ -162,6 +172,19 @@ export function validTitle(title) {
 export function titleTaken(title,songs) {
   const name=normalize(title)
   return songs.some(song=>normalize(shortTitle(song))===name)
+}
+
+// A variation can be shared independently of its source. Never derive a
+// public title from a private parent, its prompt or the requested edit.
+export function takeTitle(source,songs) {
+  const base=source?.public===true ? shortTitle(source).replace(/(?: · Take \d+)+$/i,'').trim() : ''
+  const used=new Set(songs.map(song=>normalize(shortTitle(song))))
+  for (let n=2;;n++) {
+    const suffix=' · Take '+n
+    const stem=base.slice(0,72-suffix.length).replace(/[\uD800-\uDBFF]$/,'').trimEnd()
+    const title=(validTitle(base) && validTitle(stem+suffix) ? stem : 'Another Turn')+suffix
+    if (!used.has(normalize(title))) return title
+  }
 }
 
 // A rejected name must never discard an otherwise usable composition.

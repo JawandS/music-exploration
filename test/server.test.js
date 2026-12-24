@@ -76,7 +76,7 @@ test('serialized jobs, provider error privacy, recovery and hourly bound', async
   const prompts = []
   const {post,login} = await setup(t, (url,options) => {
     firstRequest ??= {url, ...options}
-    prompts.push(JSON.parse(options.body).prompt)
+    prompts.push(JSON.parse(options.body).composition_plan.chunks[0].positive_styles[0])
     if (prompts.length === 1) {
       started()
       return new Promise(resolve => {finish=resolve})
@@ -93,7 +93,8 @@ test('serialized jobs, provider error privacy, recovery and hourly bound', async
   assert.equal(firstRequest.headers.get('xi-api-key'),'fake')
   assert.equal(firstRequest.headers.get('content-type'),'application/json')
   assert.deepEqual(JSON.parse(firstRequest.body),{
-    prompt:'rain', with_timestamps:true, model_id:'music_v2_5', music_length_ms:30000
+    with_timestamps:true, model_id:'music_v2_5',seed:JSON.parse(firstRequest.body).seed,
+    composition_plan:{chunks:[{text:'',duration_ms:30000,positive_styles:['rain'],negative_styles:[],context_adherence:'high'}]}
   })
   assert.equal((await song('blocked')).status,409)
   finish(new Response('sensitive error',{status:403}))

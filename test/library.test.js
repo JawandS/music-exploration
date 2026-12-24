@@ -1,3 +1,4 @@
+import {fixtureBrief} from '../scripts/plan-fixture.mjs'
 import {mp3} from '../scripts/recording.mjs'
 import {withDirection} from '../public/choices.js'
 // Keep cold SDK imports outside the four-second fixture response window.
@@ -5,7 +6,7 @@ import '@elevenlabs/elevenlabs-js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {mkdirSync,mkdtempSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {station} from '../server.js'
@@ -27,7 +28,7 @@ async function fixture(t,mock,options={}) {
     if (server) await new Promise(resolve=>server.close(resolve))
     server = station(env,async(url,options)=>{
       const response=await mock(url,options)
-      return typeof response==='function' ? response(JSON.parse(options.body).music_length_ms/1000) : response
+      return typeof response==='function' ? response(fixtureBrief(JSON.parse(options.body)).music_length_ms/1000) : response
     })
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
     base = 'http://127.0.0.1:'+server.address().port
@@ -51,7 +52,7 @@ http('private media, range playback, restart, ratings, selective publication and
   const wait = new Promise(resolve=>release=resolve)
   const {post,get,list,restart}=await fixture(t,async(url,opts)=>{
     if(url.endsWith('/subscription')) return Response.json({character_count:200,character_limit:1000})
-    const body=JSON.parse(opts.body)
+    const body=fixtureBrief(JSON.parse(opts.body))
     if(url.endsWith('/responses')) { inputs.push(JSON.parse(body.input)); return answer(body.text.format.name==='music_brief' ? JSON.stringify({brief:'Amber keys and bright horns over a steady pulse',lyricMode:'none',lyrics:'',hasNamedReferences:false,references:[]}) : ideaText('bright horns')) }
     if(url.endsWith('/generations')) { await wait; return cover() }
     tracks.push(body)
@@ -117,7 +118,7 @@ http('reject invalid duration, ignore unrelated balance changes and warn on fall
     if(url.endsWith('/subscription')) return Response.json({character_count:used,character_limit:200})
     if(url.endsWith('/responses')) {refines++;throw new Error('hidden')}
     if(url.endsWith('/generations')) {images++;throw new Error('hidden')}
-    requests.push(JSON.parse(opts.body))
+    requests.push(fixtureBrief(JSON.parse(opts.body)))
     used+=17
     return audio()
   },{OPENAI_API_KEY:'mock'})
@@ -257,7 +258,7 @@ http('review is bound to a single unchanged request without paying twice for ref
       return answer(JSON.stringify({brief,lyricMode:'none',lyrics:'',hasNamedReferences:true,references:['Plum Festival']}))
     }
     if(url.endsWith('/generations'))return cover()
-    submissions.push(JSON.parse(opts.body).prompt)
+    submissions.push(fixtureBrief(JSON.parse(opts.body)).prompt)
     return audio(5)
   },{OPENAI_API_KEY:'mock'})
   const job=song({refine:true,prompt:'Strings inspired by Plum Festival'})
@@ -285,7 +286,7 @@ http('Generate sends the refined imagery brief to compose with no fallback or re
   const {post}=await fixture(t,async(url,options)=>{
     if(url.endsWith('/responses')) return answer(JSON.stringify({hasNamedReferences:false,references:[],brief,lyricMode:'none',lyrics:''}))
     if(url.endsWith('/generations')) return cover()
-    music.push(JSON.parse(options.body))
+    music.push(fixtureBrief(JSON.parse(options.body)))
     return audio(10)
   },{OPENAI_API_KEY:'mock'})
   const result=await (await post('/song',song({prompt,seconds:60}))).json()
@@ -325,7 +326,7 @@ http('Dynamic preview binds title, duration and lyrics to a single composition a
   const submissions=[]
   const lyrics='[Hook]\nA quarter for tomorrow\nA nickel for today'
   const {post,get,restart,list}=await fixture(t,async(url,opts)=>{
-    const body=JSON.parse(opts.body)
+    const body=fixtureBrief(JSON.parse(opts.body))
     if(url.endsWith('/responses')) {
       calls++
       assert.equal(JSON.parse(body.input).seconds,'dynamic')
@@ -367,7 +368,7 @@ http('Dynamic preview binds title, duration and lyrics to a single composition a
 http('Dynamic uses three minutes when refinement fails and publishes resolved job timing',async t=>{
   let finish
   const {post,get}=await fixture(t,async(url,opts)=>{
-    assert.equal(JSON.parse(opts.body).music_length_ms,180000)
+    assert.equal(fixtureBrief(JSON.parse(opts.body)).music_length_ms,180000)
     return new Promise(resolve=>finish=resolve)
   })
   const job=song({seconds:'dynamic'})
@@ -410,7 +411,7 @@ http('Dynamic choices survive preview binding, provider serialization and privat
   const prompt='Keep the words exact. Lyrics:\n'+lyrics
   const choices={bass:'heavy',pace:'slow',energy:'intense',voice:'rap',style:'Dusty brass',mood:'Expectant'}
   const {post,get,restart,list}=await fixture(t,async(url,opts)=>{
-    const body=JSON.parse(opts.body)
+    const body=fixtureBrief(JSON.parse(opts.body))
     if(url.endsWith('/responses')) {
       requests.push(body)
       return answer(JSON.stringify({brief:'Muted brass breaks with restless hand percussion.',
@@ -458,7 +459,7 @@ http('Dynamic choices survive preview binding, provider serialization and privat
 http('builder alone supports manual timing, private suggestions and no vocals',async t=>{
   const requests=[], music=[]
   const {post}=await fixture(t,async(url,opts)=>{
-    const body=JSON.parse(opts.body)
+    const body=fixtureBrief(JSON.parse(opts.body))
     if(url.endsWith('/responses')) {
       requests.push(body)
       if(body.text.format.name==='song_idea') return answer(ideaText('A string quartet over city bells.'))
@@ -505,7 +506,7 @@ http('conflicts and failed refinement retain the full direction and original onc
   const music=[]
   let requests=0
   const {post}=await fixture(t,async(url,opts)=>{
-    const body=JSON.parse(opts.body)
+    const body=fixtureBrief(JSON.parse(opts.body))
     if(url.endsWith('/responses')) {
       if(++requests===1) return answer(JSON.stringify({brief:'Fast tempo and light bass lead an airy waltz.',
         seconds:154,hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''}))
@@ -542,7 +543,7 @@ http('Dynamic endpoints reach the music provider exactly, outside values use the
       references:[],hasNamedReferences:false,seconds
     }))
     if(url.endsWith('/generations')) return new Response(null,{status:503})
-    music.push(JSON.parse(opts.body).music_length_ms)
+    music.push(fixtureBrief(JSON.parse(opts.body)).music_length_ms)
     return audio(11)
   },{OPENAI_API_KEY:'mock'})
   for(const [chosen,expected] of [[89,180],[90,90],[240,240],[241,180]]) {
@@ -568,7 +569,7 @@ http('photo songs bind their own sanitized sleeve through preview and restart, e
   const requests=[],music=[],covers=[]
   const composing=Promise.withResolvers(),finish=Promise.withResolvers()
   const {post,get,list,restart,dir}=await fixture(t,async(url,opts)=>{
-    const body=JSON.parse(opts.body)
+    const body=fixtureBrief(JSON.parse(opts.body))
     if(url.endsWith('/responses')) {
       requests.push(body)
       const lyrics=requests.length===1 ? '' : 'Sing the bells to sleep'
@@ -624,7 +625,7 @@ http('photo songs bind their own sanitized sleeve through preview and restart, e
     assert.equal(record.photoCover,true)
     assert.equal(record.cover,true)
     assert.equal(record.coverPending,false)
-    assert.deepEqual(readdirSync(join(dir,id)).sort(),['audio.mp3','photo.jpg','song.json'])
+    assert.deepEqual(readdirSync(join(dir,id)).sort(),['audio.mp3','photo.jpg','recipe.json','song.json'])
     const url='/songs/'+id+'/cover'
     const owner=await get(url)
     assert.equal(owner.headers.get('content-type'),'image/jpeg')
@@ -779,7 +780,7 @@ http('streaming and saved audio share one submission, no partial guest or librar
   const {post,get,list}=await fixture(t,(url,options)=>{
     calls++
     assert.match(url,/music\/detailed\/stream\?output_format=mp3_48000_192/)
-    assert.equal(JSON.parse(options.body).model_id,'music_v2_5')
+    assert.equal(fixtureBrief(JSON.parse(options.body)).model_id,'music_v2_5')
     return new Response(new ReadableStream({start(c){controller=c;c.enqueue(bytes.subarray(0,60000))}}),
       {headers:{'content-type':'audio/mpeg','character-cost':'77'}})
   })
@@ -830,7 +831,7 @@ http('current constraints survive creative defaults and exact music serializatio
   let index=0
   const sent=[]
   const {post,get}=await fixture(t,(url,opts)=>{
-    const body=JSON.parse(opts.body)
+    const body=fixtureBrief(JSON.parse(opts.body))
     if(url.endsWith('/responses')){
       assert(body.instructions.includes(defaults))
       assert.equal(JSON.parse(body.input).prompt,cases[index][0])
@@ -874,7 +875,7 @@ http('Dynamic preserves negated choices, filters optional titles and logs a boun
       title:'Low Beams',alternateTitle:'Fictional Orchard Orchestra'
     }))
     if (url.endsWith('/generations')) return new Response(null,{status:503})
-    music.push(JSON.parse(opts.body))
+    music.push(fixtureBrief(JSON.parse(opts.body)))
     return audio(41)
   },{OPENAI_API_KEY:'fixture',MUSIC_PREFERENCES:profile})
   for (const [seconds,text] of [[164,brief],[180,prompt]]) {
@@ -901,7 +902,7 @@ http('owner learning changes subsequent briefs, never leaks into shares and rese
   const {post,get,restart,list}=await fixture(t,async(url,opts)=>{
     if (url.endsWith('subscription')) return Response.json({character_limit:2000,character_count:0})
     if (url.endsWith('/generations')) return new Response(null,{status:503})
-    const body=JSON.parse(opts.body)
+    const body=fixtureBrief(JSON.parse(opts.body))
     if (url.endsWith('/responses')) {
       drafts.push(body)
       const chosen=JSON.parse(body.input).choices
@@ -964,7 +965,7 @@ http('serialize lyrical chops, backing cuts and explicit exceptions without extr
   const {post}=await fixture(t,(url,opts)=>{
     if(url.endsWith('/subscription'))return Response.json({character_limit:10000,character_count:0})
     if(url.endsWith('/generations'))return cover()
-    const body=JSON.parse(opts.body)
+    const body=fixtureBrief(JSON.parse(opts.body))
     if(url.endsWith('/responses')) {
       const [prompt,,lyrics]=cases[calls++]
       if (lyrics===null) return new Response(null,{status:503})
@@ -995,7 +996,7 @@ http('vocal placement preserves full lyrics while true instrumental requests exc
   const {post}=await fixture(t,(url,opts)=>{
     if(url.endsWith('subscription'))return Response.json({character_limit:10000,character_count:0})
     if(url.endsWith('/generations'))return cover()
-    const body=JSON.parse(opts.body)
+    const body=fixtureBrief(JSON.parse(opts.body))
     if(url.endsWith('/responses')) {
       const {prompt}=JSON.parse(body.input)
       return answer(JSON.stringify({brief,lyrics,lyricMode:prompt.includes('Lyrics:')?'supplied':'original',references:[],hasNamedReferences:false}))
@@ -1067,8 +1068,8 @@ http('new links survive restart and revocation wins over delayed art and retries
 http('direct briefs reach music unchanged, keep a separate public title and use only the image provider for art',async t=>{
   const tracks=[],images=[],unexpected=[]
   const {post,get,list,restart}=await fixture(t,async(url,options)=>{
-    if(url.endsWith('/generations')) {images.push(JSON.parse(options.body));return cover()}
-    if(url.includes('/music')) {tracks.push(JSON.parse(options.body));return audio(41)}
+    if(url.endsWith('/generations')) {images.push(fixtureBrief(JSON.parse(options.body)));return cover()}
+    if(url.includes('/music')) {tracks.push(fixtureBrief(JSON.parse(options.body)));return audio(41)}
     unexpected.push(url)
     throw new Error()
   },{OPENAI_API_KEY:'mock',MUSIC_PREFERENCES:'Synthetic preference sentinel'})
@@ -1116,7 +1117,7 @@ http('direct validation rejects conflicts before provider work or reservation, n
       return answer(JSON.stringify({brief,hasNamedReferences:false,references:[],lyricMode:'none',lyrics:''}))
     }
     if(url.endsWith('/generations')) {calls.push('art');return cover()}
-    calls.push(JSON.parse(options.body).prompt)
+    calls.push(fixtureBrief(JSON.parse(options.body)).prompt)
     return audio(2)
   },{OPENAI_API_KEY:'mock'})
   const job=song({enhance:false,title:'Half Moon'})
@@ -1144,7 +1145,7 @@ http('direct validation rejects conflicts before provider work or reservation, n
 http('direct streaming without OpenAI recovers by ID after losing the submit response and never retries a refusal',async t=>{
   const tracks=[]
   const {post,get}=await fixture(t,async(url,options)=>{
-    tracks.push(JSON.parse(options.body))
+    tracks.push(fixtureBrief(JSON.parse(options.body)))
     if (tracks.length===1) return new Response(mp3(15),{headers:{'content-type':'audio/mpeg','character-cost':'21'}})
     return Response.json({detail:{code:'bad_prompt',message:'private response'}},{status:400})
   })
@@ -1250,7 +1251,7 @@ http('detailed streams persist only timed performance words and honor guest revo
       lyrics:'Different draft',hasNamedReferences:false,references:[]}))
     if(url.endsWith('/generations')) return cover()
     assert.match(url,/music\/detailed\/stream\?output_format=mp3_48000_192/)
-    const input=JSON.parse(opt.body)
+    const input=fixtureBrief(JSON.parse(opt.body))
     assert.equal(input.with_timestamps,true)
     submissions.push(input.prompt)
     const invalid=submissions.length>2
@@ -1285,4 +1286,95 @@ http('detailed streams persist only timed performance words and honor guest revo
     for(const owner of [false,true]) assert.equal((await get(link+'/lyrics',owner)).status,404)
   }
   assert.deepEqual(submissions,['Sing a song about dusk','A heavy pulse and low singing.\n\nLyrics:\nDifferent draft','Sing a song about dusk'])
+})
+
+http('seeded plans survive restart, exact and edited reuses spend once and stay private',async t=>{
+  const sent=[],ai=[]
+  const job=song({seconds:'dynamic',title:'Last Ferry',prompt:'Sung test fixture',choices:{bass:'heavy'}})
+  const {dir,post,get,list,restart}=await fixture(t,async(url,opts)=>{
+    const input=JSON.parse(opts.body)
+    if(url.endsWith('/responses')) {
+      ai.push(input.text.format.name)
+      return answer(JSON.stringify(ai.length===1 ?
+        {brief:'Dry drums. Airy strings. No brass.',seconds:137,lyricMode:'original',
+          lyrics:'[A]\nFixture one\n[B]\nFixture two',hasNamedReferences:false,references:[]} :
+        {index:1,value:'Muted strings.'}))
+    }
+    if(url.endsWith('/generations')) return cover()
+    assert.match(url,/music\/detailed\/stream\?output_format=mp3_48000_192$/)
+    sent.push(input)
+    return new Response(mp3(137),{headers:{'content-type':'audio/mpeg','character-cost':'42','song-id':'private-id'}})
+  },{OPENAI_API_KEY:'fixture'})
+  const file=id=>join(dir,id,'recipe.json')
+  const read=id=>JSON.parse(readFileSync(file(id),'utf8'))
+  const first=await (await post('/song',job)).json()
+  assert.equal(first.cost,42)
+  const frozen=read(first.id)
+  assert.equal(frozen.version,1)
+  assert.equal(frozen.format,'mp3_48000_192')
+  assert.deepEqual(frozen.choices,job.choices)
+  assert.deepEqual(frozen.payload,sent[0])
+  assert.equal(readFileSync(join(dir,first.id,'provider-id'),'utf8'),'private-id')
+  assert(!JSON.stringify(frozen).includes('private amber'))
+  const {seed,composition_plan:{chunks}}=sent[0]
+  assert(Number.isInteger(seed) && seed>=0 && seed<2**31)
+  assert.deepEqual(chunks.map(c=>c.text),['[A]\nFixture one','[B]\nFixture two'])
+  assert(chunks.every(c=>c.duration_ms===68500 && c.context_adherence==='high' && c.negative_styles[0]==='brass'))
+  await restart()
+  assert.equal((await list())[0].reusable,true)
+  for (const response of [JSON.stringify(await list()),await (await get('/s/'+first.id,false)).text()]) {
+    assert.doesNotMatch(response,/composition_plan|private-id|"seed"|recipe.json/)
+  }
+  assert.equal((await get('/songs/'+first.id+'/recipe.json',false)).status,404)
+  const repeat=(fields={})=>({requestId:randomUUID(),reuse:{id:first.id,fresh:false,tweak:'',...fields}})
+  const same=repeat()
+  assert.equal((await post('/song',same,false)).status,401)
+  assert.equal((await post('/song',same)).status,200)
+  assert.equal((await post('/song',same)).status,409)
+  assert.deepEqual(sent[1],sent[0])
+  assert.equal(read(same.requestId).parent,first.id)
+  assert.equal((await list())[0].title,'Last Ferry · Take 2')
+  assert.equal((await post('/song',repeat({fresh:true}))).status,200)
+  assert.notEqual(sent[2].seed,seed)
+  assert.deepEqual({...sent[2],seed},sent[0])
+  assert.deepEqual(ai,['music_brief'])
+  const edit=repeat({tweak:'Mute strings'})
+  assert.equal((await post('/song',edit)).status,200)
+  const expected=structuredClone(sent[0])
+  for (const c of expected.composition_plan.chunks) c.positive_styles[1]='Muted strings.'
+  assert.deepEqual(sent[3],expected)
+  assert.deepEqual(ai,['music_brief','style_change'])
+  assert.equal(read(edit.requestId).changes[0].tweak,'Mute strings')
+  assert.equal((await list())[0].title,'Last Ferry · Take 4')
+  assert.equal((await post('/share',{id:first.id,public:false})).status,200)
+  const safe=await (await post('/song',repeat({tweak:'Mute strings'}))).json()
+  assert.equal(safe.public,true)
+  assert.equal(safe.title,'Another Turn · Take 2')
+  assert.doesNotMatch(await (await get('/s/'+safe.id,false)).text(),/Last Ferry|Mute strings/)
+  assert.deepEqual(read(first.id),frozen)
+  assert.equal((await post('/song',repeat({seed:1}))).status,400)
+  assert.equal((await post('/song',{...repeat(),prompt:'unexpected'})).status,400)
+  frozen.payload.composition_plan.chunks[0].duration_ms=123
+  writeFileSync(file(first.id),JSON.stringify(frozen))
+  assert.equal((await post('/song',repeat())).status,422)
+  assert.equal(sent.length,5)
+})
+
+http('malformed sections stop before spend and interrupted submission keeps its reservation',async t=>{
+  let calls=0
+  const {dir,post,restart,list}=await fixture(t,async()=>{
+    calls++
+    return new Response(null,{status:503})
+  })
+  const broken=song({seconds:3,prompt:'Lyrics:\n[A]\nfirst\n[B]\nsecond'})
+  assert.equal((await post('/song',broken)).status,422)
+  assert.equal(calls,0)
+  const request=song()
+  assert.equal((await post('/song',request)).status,502)
+  assert.equal(calls,1)
+  assert.deepEqual(readdirSync(join(dir,request.requestId)),['recipe.json'])
+  await restart()
+  assert.deepEqual(await list(),[])
+  assert.equal((await post('/song',request)).status,409)
+  assert.equal(calls,1)
 })

@@ -322,6 +322,7 @@ body:has(#wave[data-active]) {
 ol li { position:relative; min-height:76px }
 ol li div { grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto 44px; align-items:center }
 ol li div > span,ol li small { grid-column:1/-1 }
+ol li div > span:has(span) { display:flex }
 .playReady { background:var(--action); color:var(--on-action); border-radius:24px; padding:0 12px; font-size:.84rem }
 #listen:not([data-playing]) ol li small:has(+ .playReady:not([hidden])) { grid-column:1 }
 #listen:not([data-playing]) .playReady::before { content:""; position:absolute; left:52px; top:calc(50% - 22px); width:44px; height:44px }
@@ -525,3 +526,9 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
 #lines p { color:var(--muted); font:500 1.3rem/1.72 var(--serif); margin:0 0 .4em }
 #lines .stanza { margin-top:1.2em }
 #lines [aria-current] { color:var(--on-action); background:var(--action); border-radius:5px; box-shadow:0 0 0 3px var(--action) }
+#reuse { border-bottom:1px solid var(--line); padding-bottom:6px }
+#reuse label { font-size:.91rem; gap:10px; justify-content:start }
+#reuse input.writing { margin-block:6px; font-size:1rem }
+#fresh { width:20px; margin:0 }
+#reuse p { margin:4px 0 12px; line-height:1.45 }
+#repeat { width:100%; margin-bottom:10px }

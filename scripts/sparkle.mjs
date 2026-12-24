@@ -1,3 +1,4 @@
+import {fixtureBrief} from '../scripts/plan-fixture.mjs'
 import {withDirection} from '../public/choices.js'
 import { recording,mp3 } from './recording.mjs'
 // Run with Node 24, playwright-core and its Chromium installed. PLAYWRIGHT_MODULE
@@ -26,7 +27,7 @@ let suggestion = 0
 async function provider(url,options) {
   if (url.endsWith('/subscription')) return Response.json({character_count:0,character_limit:100000})
   if (url.endsWith('/generations')) return new Response(null,{status:503})
-  const body = JSON.parse(options.body)
+  const body = fixtureBrief(JSON.parse(options.body))
   if (url.endsWith('/responses')) {
     let text
     if (body.text.format.name==='music_brief') {
@@ -43,7 +44,7 @@ async function provider(url,options) {
     }
     return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
   }
-  assert.match(url,/\/music(?:\/stream)?(?:\?|$)/)
+  assert.match(url,/\/music\/detailed\/stream\?/)
   const gate = gates[composed.length]
   composed.push(body.prompt)
   await gate.promise

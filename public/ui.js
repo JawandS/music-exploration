@@ -76,8 +76,9 @@ export function setupViews() {
   $('tasteTab').onclick=()=>visit('tastePanel')
   $('diagnostics').onclick=()=>visit('tracePanel')
   $('back').onclick=()=>history.back()
-  $('return').onclick=()=>{
-    history.go(-depth())
+  $('return').onclick=()=>returnToPlayer()
+  function returnToPlayer(fromSheet=false) {
+    history.go(-depth()-(fromSheet ? 1 : 0))
     $('listen').position=0
     $('listen').lastFocus=$('play')
   }
@@ -136,7 +137,7 @@ export function setupViews() {
   let start
   $('grip').ontouchstart=event=>{ start=event.touches[0].clientY }
   $('grip').ontouchend=event=>{ if (event.changedTouches[0].clientY-start>64) close() }
-  return {open,close,confirmExit,reset(){
+  return {open,close,confirmExit,returnToPlayer,reset(){
     const count=depth()+Number(sheet.open || signOut.open)
     close(true)
     if (count) history.go(-count)
