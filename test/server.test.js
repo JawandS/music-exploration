@@ -1,3 +1,4 @@
+import {mp3} from '../scripts/recording.mjs'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +9,7 @@ import { station } from '../server.js'
 
 const password = 'not-a-real-password'
 const config = { RADIO_PASSWORD:password, ELEVENLABS_API_KEY:'fake', RAILWAY_GIT_COMMIT_SHA:'abc' }
-const audio = () => new Response('audio',{headers:{'content-type':'audio/mpeg'}})
+const audio = () => new Response(mp3(30),{headers:{'content-type':'audio/mpeg'}})
 
 function isolated(t,env) {
   const dir = mkdtempSync(join(tmpdir(),'station-'))
@@ -86,13 +87,13 @@ test('serialized jobs, provider error privacy, recovery and hourly bound', async
   const song = prompt => post('/song',{prompt},auth)
   const first = song('rain')
   await ready
-  assert.equal(firstRequest.url,'https://api.elevenlabs.io/v1/music')
+  assert.equal(firstRequest.url,'https://api.elevenlabs.io/v1/music/detailed/stream?output_format=mp3_48000_192')
   assert.equal(firstRequest.method,'POST')
   assert.equal(firstRequest.redirect,'error')
   assert.equal(firstRequest.headers.get('xi-api-key'),'fake')
   assert.equal(firstRequest.headers.get('content-type'),'application/json')
   assert.deepEqual(JSON.parse(firstRequest.body),{
-    prompt:'rain', model_id:'music_v2_5', music_length_ms:30000
+    prompt:'rain', with_timestamps:true, model_id:'music_v2_5', music_length_ms:30000
   })
   assert.equal((await song('blocked')).status,409)
   finish(new Response('sensitive error',{status:403}))
@@ -118,7 +119,7 @@ test('real HTTP request and audio response', {skip: !process.env.CI}, async t =>
   assert.equal(song.status,200)
   const recording = await fetch(base+'/songs/'+(await song.json()).id+'/audio',{headers})
   assert.equal(recording.headers.get('content-type'),'audio/mpeg')
-  assert.equal(await recording.text(),'audio')
+  assert.deepEqual(Buffer.from(await recording.arrayBuffer()),mp3(30))
 })
 
 test('retryable failures never resubmit a paid job or expose details', async t => {

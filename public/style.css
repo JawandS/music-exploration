@@ -512,3 +512,16 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
   #listen:not(:has(#transport[hidden])) { gap:10px }
   #player:not(:has(#transport[hidden])) .record { width:min(55vw,22svh) }
 }
+
+/* The space between ratings and sharing stays reserved on every track. */
+#lyrics { margin-left:auto; width:44px; flex:none }
+#lyrics:disabled { color:light-dark(#848484,#999); opacity:1; cursor:default }
+.guestActions { display:grid; grid-template-columns:auto 44px; align-items:center; gap:12px }
+.shared #wave[data-active] ~ main #lyrics { background:var(--paper); border-radius:50% }
+#reader { max-height:86dvh }
+#reader .row { display:flex; align-items:flex-start; padding:16px var(--gutter) 12px; gap:16px; border-bottom:1px solid var(--line) }
+#reader h2 { padding-block:8px; font-size:1.24rem }
+#lines { position:relative; overflow:auto; overscroll-behavior:contain; min-height:0; padding:20px var(--gutter) 32px; text-align:start }
+#lines p { color:var(--muted); font:500 1.3rem/1.72 var(--serif); margin:0 0 .4em }
+#lines .stanza { margin-top:1.2em }
+#lines [aria-current] { color:var(--on-action); background:var(--action); border-radius:5px; box-shadow:0 0 0 3px var(--action) }

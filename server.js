@@ -1,3 +1,4 @@
+import { performanceWords } from './performance.js'
 import { soundMatch } from './match.js'
 import {preferences,hints,palette} from './taste.js'
 import pkg from './package.json' with {type:'json'}
@@ -16,7 +17,7 @@ import { join } from 'node:path'
 
 const photoError = 'Could not interpret the photo. Replace or remove it and try again. No music was submitted.'
 const refinementError = 'Could not refine this request. No music was submitted. Edit the description before trying again.'
-const assets = new Map(['index.html', 'style.css','shared.js','sound-match.js', 'app.js','art.js','sleeve.js','catalog.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
+const assets = new Map(['index.html', 'style.css','shared.js','lyrics.js','sound-match.js', 'app.js','art.js','sleeve.js','catalog.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))
@@ -137,9 +138,9 @@ export function station(env = process.env, request = fetch, shutdown) {
         submittedAt = Date.now()
         if (clock) clock.dispatched=submittedAt
         return request(url,options)
-      },feed)
-      const {cost} = result
-      const song = {id:requestId, title, createdAt:new Date().toISOString(),
+      },feed,true)
+      const {cost,lyrics} = result
+      const song = {id:requestId, title, ...(choices?.voice!=='instrumental' && lyrics && {lyrics}), createdAt:new Date().toISOString(),
         ...(choices && {choices,submittedPrompt:description}),
         prompt, refinedPrompt, refineFailed, ...(!enhance && {enhance:false}),...(refinement && {refinement}), durationFallback:progress.durationFallback, seconds, submittedAt, cost, estimated:false,
         costPending:cost === null, public:visibility, rating:null, cover:false}
@@ -243,7 +244,7 @@ export function station(env = process.env, request = fetch, shutdown) {
       const asset = assets.get(path)
       if (asset) return send(200, asset[1], asset[0]==='image/png' ? asset[0] : asset[0] + '; charset=utf-8')
       try {
-        const link = /^\/s\/([^/]+)$/.exec(path)
+        const link = /^\/s\/([^/]+)(\/lyrics)?$/.exec(path)
         const media = /^\/songs\/([^/]+)\/(audio|cover)$/.exec(path)
         if (media || link) {
           if (media?.[2]==='audio' && media[1]===activeJob && feed?.available && session()===feed.owner) {
@@ -252,6 +253,10 @@ export function station(env = process.env, request = fetch, shutdown) {
           }
           const song = store.get((media || link)[1])
           if (!song || (!song.public && (link || !session()))) return fail(404,'Not found')
+          if (link?.[2]) {
+            const words=performanceWords(song.lyrics,song.seconds)
+            return words ? send(200,words) : fail(404,'Not found')
+          }
           if (link) return send(200,sharedPage(song),'text/html; charset=utf-8')
           if (media[2] === 'cover' && (!song.cover || (song.photoCover && !session()))) return fail(404,'Not found')
           return store.stream(req,res,song,media[2])

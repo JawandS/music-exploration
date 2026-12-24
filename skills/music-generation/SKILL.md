@@ -18,7 +18,7 @@ Use one stable take name per feedback round. On a repeated message, handoff or r
 
 ## Check the provider boundary
 
-Read the [prompt guide](https://elevenlabs.io/docs/overview/capabilities/music/best-practices), [stream contract](https://elevenlabs.io/docs/api-reference/music/stream) and [plans guide](https://elevenlabs.io/docs/eleven-api/guides/how-to/music/composition-plans) when changing the integration. Check installed SDK support and inspect the serialized request with synthetic inputs.
+Use the [provider check](../provider-check/SKILL.md) before advising on capabilities or changing generation. Match the question to the [prompt guide](https://elevenlabs.io/docs/overview/capabilities/music/best-practices), [composition plans](https://elevenlabs.io/docs/eleven-api/guides/how-to/music/composition-plans), [audio stream](https://elevenlabs.io/docs/api-reference/music/stream) or [detailed stream](https://elevenlabs.io/docs/api-reference/music/compose-detailed-stream). For lyrics distinguish requested words from performance timestamps. Verify the timestamp option and actual event framing before promising synchronization. Never infer historical availability from a creation endpoint.
 
 Use text for fast iteration. For timing or repeated arrangement misses, evaluate a composition plan with distinct section durations, words and local style changes. Verify model compatibility, total duration, limits, exclusions and transitions offline. Send only one representation. Never silently switch modes or retry a paid call. A timed section can land on cue yet repeat the same backing. Compare returns by ear. Measure latency to audible playback and preserve quality, recovery and billing.
 

@@ -14,7 +14,11 @@ for role in ("orchestrator", "dev-agent", "implement-feature", "review-change", 
     skill = root / "skills" / role / "SKILL.md"
     if skill.is_file() and "docs/ui-review.md" not in skill.read_text():
         errors.append(f"Missing UI review routing in {role}")
-required = set("orchestrator planning-queue dev-agent implement-feature design-ui review-change improve-skill release".split())
+for role in ("orchestrator", "music-generation", "implement-feature", "review-change"):
+    skill = root / "skills" / role / "SKILL.md"
+    if skill.is_file() and "](../provider-check/SKILL.md)" not in skill.read_text():
+        errors.append(f"Missing provider-check routing in {role}")
+required = set("provider-check orchestrator planning-queue dev-agent implement-feature design-ui review-change improve-skill release".split())
 for name in sorted(required | {p.parent.name for p in (root / "skills").glob("*/SKILL.md")}):
     path = root / "skills" / name / "SKILL.md"
     files.append(path)
