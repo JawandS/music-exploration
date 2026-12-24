@@ -1,3 +1,5 @@
+import {traits as values,keyOf} from './public/profile.js'
+import {revise} from './profile.js'
 import {existsSync,readFileSync,renameSync,writeFileSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {validId} from './library.js'
@@ -6,7 +8,6 @@ import {evidence,questionDue,answersFor,strongest,matchTraits,guided} from './pu
 
 const blank=()=>({revision:0,epoch:0,paused:false,questions:true,answers:{},songs:{},metrics:{}})
 const periods=['morning','afternoon','evening','night']
-const values={bass:['light','balanced','heavy'],voice:['sung','rap','chopped','instrumental']}
 const week=()=>Math.floor(Date.now()/604800000)
 
 export function decay(song,now=week()) {
@@ -54,10 +55,15 @@ export function preferences(root) {
     const current=read()
     const {event,action,slot,id,trait,value}=body
     if (!validId(event)) return null
-    if (seen.has(event)) return current
+    if (seen.has(event) || current.recentEvents?.includes(event)) return current
     let next=structuredClone(current)
+    if (['preview','apply','correct'].includes(action)) {
+      const proposed=revise(current,body)
+      if (!proposed || proposed===current || action==='preview') return proposed
+      return persist(proposed)
+    }
     if (action==='reset') {
-      next={...blank(),paused:current.paused,questions:current.questions,epoch:current.epoch+1}
+      next={...blank(),profile:{version:1,migrated:true,entries:[],events:[]},paused:current.paused,questions:current.questions,epoch:current.epoch+1}
     } else if (['paused','questions'].includes(action) && typeof value==='boolean') {
       next[action]=value
       next.epoch++
@@ -65,10 +71,10 @@ export function preferences(root) {
       if (body.epoch!==current.epoch || current.paused) return current
       if (['question','between','dismiss'].includes(action)) {
         if (!song || song.id!==id || !current.questions) return null
-        const due=questionDue(current.cadence,id,body.queued===true)
+        const due=questionDue(current.cadence,id,body.queued===true,slot)
         const cadence=next.cadence
         if (action==='question' && due && Object.hasOwn(values,trait)) {
-          next.cadence={last:id,trait,between:[],dismissals:cadence?.dismissals || 0}
+          next.cadence={last:id,slot,trait,recent:[trait,...(cadence?.recent||[])].slice(0,3),between:[],dismissals:cadence?.dismissals || 0}
         } else if (action==='dismiss' && cadence?.last===id && !cadence.dismissed) {
           cadence.dismissed=true
           cadence.dismissals=Math.min(3,(cadence.dismissals||0)+1)
@@ -88,11 +94,22 @@ export function preferences(root) {
           else delete feedback[trait]
           if (prior.answer) next.answers[trait]=prior.answer
           else delete next.answers[trait]
+          if (next.profile) {
+            const entries=next.profile.entries
+            const i=entries.findIndex(e=>keyOf(e)===keyOf({trait,slot}))
+            if (i<0 || entries[i].event!==prior.event) return null
+            entries.splice(i,1,...(prior.entry?[prior.entry]:[]))
+          }
           delete undo[trait]
         } else {
           if (!values[trait].includes(value)) return null
+          const watermark=current.profile?.corrected?.[keyOf({trait,slot})]
+          if (watermark && (!Number.isInteger(body.revision) || body.revision<watermark)) return false
           if (prior?.event===event) return current
-          undo[trait]={event,slot,weights:current.feedback?.[trait],answer:current.answers[trait]}
+          undo[trait]={event,slot,entry:current.profile?.entries.find(e=>keyOf(e)===keyOf({trait,slot})),weights:current.feedback?.[trait],answer:current.answers[trait]}
+          const entry={trait,value,slot,event,source:'answer',at:Date.now()}
+          const profile=next.profile ??= {version:1,events:[],entries:[]}
+          profile.entries=profile.entries.filter(e=>keyOf(e)!==keyOf(entry)).concat(entry).slice(-96)
           const buckets=feedback[trait] ??= {}
           // Decay on new answers only. Wall-clock jumps cannot erase a slot.
           for (const bucket of slot ? ['global',slot] : ['global']) {
@@ -119,6 +136,7 @@ export function preferences(root) {
         if (ids.length>256) delete next.songs[ids.sort((a,b)=>next.songs[a].week-next.songs[b].week)[0]]
       }
     }
+    if(action==='answer') next.recentEvents=[...(current.recentEvents||[]),event].slice(-16)
     persist(next)
     seen.add(event)
     if (seen.size>512) seen.delete(seen.values().next().value)
@@ -129,7 +147,7 @@ export function preferences(root) {
 
 // Only a few catalog terms and fixed musical choices leave the station.
 // One isolated skip cannot penalize an entire style.
-export function hints(songs,state,slot) {
+export function hints(songs,state,slot,genre) {
   const scores=new Map()
   for (const song of songs) {
     const score=song.rating==='like' ? 6 : song.rating==='dislike' ? -6 : evidence(state.songs[song.id],slot)
@@ -140,7 +158,13 @@ export function hints(songs,state,slot) {
   const ranked=[...scores].sort((a,b)=>b[1]-a[1])
   const terms=ranked.filter(([,s])=>s>=1).slice(0,2).map(([t])=>t)
   const avoid=ranked.filter(([,s])=>s<=-1.75).slice(-2).map(([t])=>t)
-  return {terms,avoid,...answersFor(state,slot),match:matchTraits(state,slot)}
+  const answers=answersFor(state,slot,genre)
+  if (answers.style || state.profile?.forgotten?.includes('style')) {
+    terms.length=avoid.length=0
+    if (answers.style?.startsWith('avoid ')) avoid.push(answers.style.slice(6))
+  }
+  if (answers.style && !answers.style.startsWith('avoid ')) terms.unshift(answers.style)
+  return {terms,avoid,...answers,structured:Boolean(state.profile?.migrated),match:matchTraits(state,slot,genre)}
 }
 
 const starters=[
@@ -157,7 +181,7 @@ const starters=[
 
 export function palette(songs,state,profile='',turn=0,slot) {
   const {terms,avoid,bass,voice}=hints(songs,state,slot)
-  const defaults=indexSong({prompt:profile}).tags.genre
+  const defaults=indexSong({prompt:state.profile?.migrated?'':profile}).tags.genre
   const available=starters.filter(([,style])=>!avoid.includes(style))
   const options=available.map(([name,style,pace,weight,vocals,groove,instruments])=>({
     name,style,pace,bass:weight,voice:vocals,groove,instruments

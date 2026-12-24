@@ -47,6 +47,7 @@ export function setupViews() {
   function show(next) {
     if (current===next) return
     if (current===$('tastePanel')) {
+      $('profile').replaceChildren()
       $('confirmForget').hidden=true
       $('tasteStatus').textContent=''
     }

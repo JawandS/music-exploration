@@ -1,20 +1,87 @@
-import {period,listened,voiceType,questionDue,questionTrait} from './taste.js'
+import {traits} from './profile.js'
+import {period,listened,questionDue,questionTrait} from './taste.js'
 import {icon} from './ui.js'
 
-export function learning(audio,request) {
+export function learning(audio,request,refresh) {
   const $=id=>document.getElementById(id)
-  const heard=new Set()
+  const heard=new Set(),asked=new Set()
   let current, state, sequence=Promise.resolve(), generation=0
   const question=$('question')
   const settings=$('tastePanel')
+  function profile() {
+    const root=$('profile')
+    if (root.querySelector('details[open]') && !state.paused && !settings.hidden) return
+    root.replaceChildren()
+    const add=(parent,type,text)=>{
+      const node=document.createElement(type)
+      node.textContent=text
+      parent.append(node)
+      return node
+    }
+    const label=s=>s[0].toUpperCase()+s.slice(1)
+    const slot=period()
+    const entries=state.profile?.entries?.filter(e=>!(e.expires<=Date.now())) || []
+    const now=entries.filter(e=>e.temporary || e.slot===slot)
+    const general=entries.filter(e=>!now.includes(e)).concat(state.clues || [])
+    const edit=(parent,entry)=>{
+      const {trait,value,genre,temporary}=entry
+      const title=label(trait)+' · '+(entry.avoid?'Avoid ':'')+label(value)
+      const line=add(parent,'details','')
+      const summary=add(line,'summary',title)
+      const scope=[genre,temporary?'One hour':entry.slot].filter(Boolean)
+      if (scope.length) add(summary,'small',scope.join(' · '))
+      line.ontoggle=()=>{if(line.open) for(const other of root.querySelectorAll('details[open]')) if(other!==line) other.open=false}
+      add(line,'p',({answer:'Your answer while listening',chat:'Your stated preference',settings:'Your choice here',rating:'Based on ratings and requested styles',history:'Based on replays and skips',match:'From Sound match'})[entry.source]+(entry.tentative?' · Still exploring':''))
+      if (state.paused) return
+      const select=add(line,'select','')
+      select.setAttribute('aria-label','Change '+trait)
+      for (const option of traits[trait]) add(select,'option',label(option)).value=option
+      select.value=value
+      const actions=add(line,'div','')
+      actions.className='row'
+      const base={trait,value,...(genre && {genre}),...(entry.slot && {slot:entry.slot}),...(temporary && {temporary})}
+      add(actions,'button','Use').onclick=()=>correct({...base,value:select.value})
+      add(actions,'button','Avoid').onclick=()=>correct({...base,value:select.value,avoid:true})
+      add(actions,'button','Forget').onclick=()=>correct({...base,forget:true})
+    }
+    async function correct(entry) {
+      for(const el of root.querySelectorAll('button')) el.disabled=true
+      root.querySelector('details[open]')?.removeAttribute('open')
+      const updated=await save({action:'correct',entries:[entry],revision:state.revision},true)
+      if(!state) return
+      profile()
+      $('tasteStatus').textContent=updated?'Saved.':'Could not save. Refresh and try again.'
+    }
+    add(root,'h3','Right now')
+    if (!now.length) add(root,'p',state.paused?'Learning is paused.':'Choose a feel for the next hour.')
+    for(const entry of now) edit(root,entry)
+    if(!state.paused){
+      const bar=add(root,'div','')
+      bar.className='row'
+      bar.setAttribute('aria-label','Feel for one hour')
+      if(now.length) add(root,'small','For one hour').after(bar)
+      for(const value of traits.feel) add(bar,'button',label(value)).onclick=()=>correct({trait:'feel',temporary:true,value})
+    }
+    add(root,'h3','Usually')
+    if (!general.length) add(root,'p','No lasting preferences yet.')
+    for(const entry of general) edit(root,entry)
+  }
+
+  new MutationObserver(()=>{
+    if (!settings.hidden && state) profile()
+  }).observe(settings,{attributes:true,attributeFilter:['hidden']})
+
   function sync(next) {
     if (!next || next.revision<(state?.revision || 0)) return
     if (state && next.epoch!==state.epoch) {
       heard.clear()
+      asked.clear()
       if (current) current={song:current.song,source:'resumed',started:true}
       question.replaceChildren()
     }
-    state=next
+    if (!state && next.cadence?.slot) asked.add(next.cadence.last+next.cadence.slot)
+    state=next.clues || !state || next.epoch!==state.epoch ? next : {...next,clues:state.clues}
+    if (!settings.hidden) profile()
     if (current && !current.counted) reserve()
     tick()
     $('learn').checked=!state.paused
@@ -32,6 +99,7 @@ export function learning(audio,request) {
         const next=await request('/taste',payload,AbortSignal.timeout(5000))
         if (!next || ticket!==generation) return
         sync(next)
+        if (['correct','answer','reset'].includes(fields.action)) refresh()
         return next
       } catch {
         if (ticket===generation && explicit) {
@@ -61,12 +129,11 @@ export function learning(audio,request) {
 
   function ask(item) {
     const {trait,song}=item
-    const bass=trait==='bass'
-    const weights=['light','balanced','heavy']
-    const index=weights.indexOf(song.choices?.bass)
+
     let pending,undoEvent
-    const options=bass && index<0 ? [['Light','light'],['Even','balanced'],['Heavy','heavy']] : bass ? [['Less',weights[Math.max(0,index-1)]],['Right',weights[index]],['More',weights[Math.min(2,index+1)]]]
-      : [['Like',voiceType(song)],['Dislike','instrumental']]
+    const labels={feel:['Light','Even','Heavy'],pace:['Slow','Mid','Fast'],bass:['Light','Even','Heavy'],
+      groove:['Bounce','Drive','Loose'],voice:['Sung','Rap','Chops'],variety:['Steady','Evolve','Surprise']}
+    const options=labels[trait].map((name,i)=>[name,traits[trait][i]])
     function button(label,handler) {
       const node=document.createElement('button')
       node.textContent=label
@@ -79,11 +146,11 @@ export function learning(audio,request) {
       title.textContent=text
       question.replaceChildren(title)
     }
-    message(bass?'Bass next time?':'Vocals next time?')
+    message(({feel:'Feel now?',pace:'Pace?',bass:'Bass?',groove:'Groove?',voice:'Voice?',variety:'Variety?'})[trait])
     async function answer(value,undo=false) {
       if (current!==item || !state || state.paused) return
       // Reuse the original slot and ID even after midnight or a lost reply.
-      pending ??= {event:crypto.randomUUID(),slot:period()}
+      pending ??= {event:crypto.randomUUID(),slot:period(),revision:state.revision}
       if (undo) undoEvent ??= crypto.randomUUID()
       message('Saving…')
       const result=await save({action:'answer',trait,...(undo ? {undo:pending.event,slot:pending.slot,event:undoEvent} : {...pending,value})},true)
@@ -130,12 +197,13 @@ export function learning(audio,request) {
       }
     }
     const visible=!document.hidden && !$('listen').hidden && !document.querySelector('dialog[open]')
-    if (state.questions && !item.counted && seconds>=15) {
-      if (!questionDue(state.cadence,id,queued)) {
+    if (state.questions && !item.counted && seconds>=12) {
+      if (asked.has(id+period()) || !questionDue(state.cadence,id,queued)) {
         item.counted=true
         if (state.cadence.cooldown || state.cadence.last!==id && !state.cadence.between.includes(id)) save({action:'between',id})
       } else if (visible) {
         item.counted=true
+        asked.add(id+period())
         item.trait=questionTrait(song,state)
         ask(item)
         save({action:'question',trait:item.trait,id,queued})
@@ -169,7 +237,9 @@ export function learning(audio,request) {
     reset() {
       generation++
       state=current=null
+      $('profile').replaceChildren()
       heard.clear()
+      asked.clear()
       question.replaceChildren()
       question.hidden=$('confirmForget').hidden=true
       $('tasteStatus').textContent=''

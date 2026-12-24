@@ -532,3 +532,14 @@ label:has([role=switch]) { min-height:48px; cursor:pointer; justify-content:spac
 #fresh { width:20px; margin:0 }
 #reuse p { margin:4px 0 12px; line-height:1.45 }
 #repeat { width:100%; margin-bottom:10px }
+
+#profile { margin:16px 0 24px }
+#profile h3 { margin:20px 0 8px }
+#profile summary { display:flex;align-items:center;justify-content:space-between;min-height:48px;cursor:pointer;gap:6px }
+#profile summary::after { content:'›';color:var(--action);font-size:1.4rem }
+#profile details[open] summary::after { transform:rotate(90deg) }
+#profile details { border-bottom:1px solid var(--line) }
+#profile small { margin-left:auto }
+#profile .row { gap:6px;margin:8px 0 12px }
+#profile button { flex:1;min-height:44px;padding:4px;background:var(--sage);color:var(--action);border-radius:12px }
+#profile select { width:100%;min-height:44px;font:inherit }

@@ -1410,3 +1410,21 @@ http('legacy generated drafts are derived on read, without changing storage or r
   assert.equal((await get(link,false)).status,404)
   assert(!readFileSync(file,'utf8').includes('lyricDraft'))
 })
+
+http('owner profile preview, read and apply enforce privacy, revisions and persistent idempotency',async t=>{
+  const {post,get,restart}=await fixture(t,assert.fail)
+  const body={action:'preview',event:randomUUID(),revision:0,entries:[{trait:'feel',value:'light',slot:'morning',tentative:true}]}
+  assert.equal((await get('/taste',false)).status,404)
+  assert.equal((await post('/taste',body,false)).status,401)
+  assert.equal((await post('/taste',{...body,entries:[{...body.entries[0],text:'sentinel'}]})).status,400)
+  const preview=await (await post('/taste',body)).json()
+  assert.equal(preview.profile.entries[0].source,'chat')
+  assert.equal((await (await get('/taste')).json()).revision,0)
+  body.action='apply'
+  const saved=await (await post('/taste',body)).json()
+  assert.equal(saved.revision,1)
+  await restart()
+  assert.deepEqual(await (await post('/taste',body)).json(),saved)
+  assert.equal((await post('/taste',{...body,event:randomUUID()})).status,409)
+  assert.equal((await (await get('/taste')).json()).revision,1)
+})
