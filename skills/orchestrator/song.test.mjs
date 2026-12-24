@@ -28,7 +28,7 @@ test('chat song uses the exact preview once and recovers a lost response by read
     submitted++
     throw Error('lost reply')
   })
-  const api=await ownerAPI('fictional password')
+  const api=await ownerAPI('fictional password',()=>{})
   await assert.rejects(api.generate(input),/No music submitted/)
   assert.equal(submitted,0)
   refuse=false
@@ -58,7 +58,7 @@ test('private cue checks run before spend and never reach the server',async t=>{
     if(path==='/refine') return Response.json({brief,token:'valid',seconds:100})
     return Response.json({requestId:input.requestId},{status:202})
   })
-  const api=await ownerAPI('fixture password')
+  const api=await ownerAPI('fixture password',()=>{})
   await assert.rejects(api.generate({...input,requiredCues:[['']]}),/Invalid cue/)
   assert.equal(calls,1)
   await assert.rejects(api.generate(input),/Missing cue group 1/)
@@ -83,7 +83,7 @@ test('direct brief requires support, checks cues, preserves original and skips r
     assert.deepEqual(JSON.parse(options.body),{...input,prompt:prompt.trim()})
     return Response.json({requestId:input.requestId},{status:202})
   })
-  const api=await ownerAPI('fixture password')
+  const api=await ownerAPI('fixture password',()=>{})
   for(const wrong of [{enhance:'false'},{seconds:'dynamic'},{choices:{}},{photo:'x'},{preview:'x'},{resolvedSeconds:90},{prompt:' '},{prompt:'x'.repeat(4101)}]){
     await assert.rejects(api.generate({...input,...wrong}),/Invalid|fixed/)
   }
@@ -105,7 +105,7 @@ test('missing and generic titles fail before either provider, old server cannot 
     if(path.startsWith('/jobs/'))return Response.json({},{status:409})
     return Response.json({session:'s',directBrief:true})
   })
-  const api=await ownerAPI('fixture password')
+  const api=await ownerAPI('fixture password',()=>{})
   for(const enhance of [true,false]){
     const job={prompt:'Heavy groove',requestId:crypto.randomUUID(),seconds:80,enhance}
     for(const title of [undefined,' ','Recording 41','Untitled','x'.repeat(73)])
@@ -113,4 +113,23 @@ test('missing and generic titles fail before either provider, old server cannot 
     await assert.rejects(api.generate({...job,title:'Low Water'}),/Title support unavailable/)
   }
   assert.ok(calls.every(p=>p==='/unlock'||p==='/session'||p.startsWith('/jobs/')))
+})
+
+test('pause during refinement prevents submission',async t=>{
+  let paused=false,paid=0
+  t.mock.method(globalThis,'fetch',async url=>{
+    const path=new URL(url).pathname
+    if(path==='/unlock')return Response.json({session:'s'},{headers:{'set-cookie':'token=fake'}})
+    if(path.startsWith('/jobs/'))return Response.json({},{status:409})
+    if(path==='/session')return Response.json({session:'s',explicitTitle:true})
+    if(path==='/refine'){
+      paused=true
+      return Response.json({brief:'fixture',token:'approved',seconds:100})
+    }
+    paid++
+    throw Error('unexpected request')
+  })
+  const api=await ownerAPI('fixture password',()=>{if(paused)throw Error('paused')})
+  await assert.rejects(api.generate({title:'Late Turn',prompt:'quiet bass',seconds:100,requestId:crypto.randomUUID()}),/paused/)
+  assert.equal(paid,0)
 })

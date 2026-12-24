@@ -1,4 +1,6 @@
 // Private owner API client. Only the explicit generate command can submit music.
+import {execFileSync} from 'node:child_process'
+import {resolve} from 'node:path'
 import {existsSync,readFileSync} from 'node:fs'
 import {setTimeout as delay} from 'node:timers/promises'
 import {readChoices} from '../../public/choices.js'
@@ -11,7 +13,9 @@ function requireValue(ok,message) {
 }
 
 export function checkPause() {
-  requireValue(!existsSync(new URL('../../private/generation-paused',import.meta.url)),'Music generation paused')
+  const common=execFileSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],
+    {cwd:new URL('.',import.meta.url),encoding:'utf8'}).trim()
+  requireValue(!existsSync(resolve(common,'../private/generation-paused')),'Music generation paused')
 }
 
 export function checkedTitle(value) {
@@ -21,7 +25,7 @@ export function checkedTitle(value) {
   return title
 }
 
-export async function ownerAPI(password) {
+export async function ownerAPI(password,beforeSpend=checkPause) {
   requireValue(password?.length>=16,'Missing station credentials')
   const headers={Origin:origin,'Content-Type':'application/json'}
   async function call(path,body) {
@@ -84,6 +88,7 @@ export async function ownerAPI(password) {
     const input={title,prompt:prompt.trim(),seconds,choices:sound,slot,public:visibility}
     let brief=input.prompt,submission
     if(enhance){
+      beforeSpend()
       const plan=await call('/refine',input)
       const {token,seconds:resolvedSeconds,durationFallback}=plan.data
       brief=plan.data.brief
@@ -99,6 +104,7 @@ export async function ownerAPI(password) {
     requiredCues.forEach((group,index)=>requireValue(
       group.some(term=>direction.includes(' '+normalize(term)+' ')),
       'Missing cue group '+(index+1)+'. No music submitted.'))
+    beforeSpend()
     // Server binds preview to this session and exact inputs, and reserves the UUID on disk.
     try {
       return summary(requestId,await call('/song',submission))
