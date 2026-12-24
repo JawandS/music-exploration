@@ -1,19 +1,3 @@
 # Approved work
 
-## R113 · Preserve what the listener asked for
-
-Reproduced a request for melodic rap accepted alongside Vocals None. The structured setting won and the enhanced brief suppressed vocals. The source of the setting is unknown. Track which controls came from presets, New idea or deliberate taps through edits, dictation, reset, undo, reroll and draft recovery. Explicit wording wins over conflicting automatic values. Update the visible choice and submitted payload together. Leave compatible choices intact.
-
-When a manually chosen setting conflicts unambiguously with explicit text, pause before paid work. Resolve inline at the affected control with concise alternatives such as Use rap or Keep instrumental. Apply the decision consistently through refinement and composition. Keep the draft and let the listener confirm Generate. No interruption for clear or compatible requests. Protect both directions, including no vocals versus sung, and other clear contradictions in structured choices. Block unresolved contradictory API inputs before spending. Preserve direct and reuse semantics.
-
-Exercise the actual client and server path with synthetic text. Verify melodic rap alone, processed rap without exposed clean vocals, wordless vocals, instrumental breaks, supplied lyrics, explicit instrumental, mixed vocal styles and ambiguous prompts. Test both selection orders, generated controls without a starter, stale responses, late changes and retry. Inspect serialized music input for vocal direction and appropriate lyric content without a conflicting vocal exclusion. Zero paid calls while unresolved, one music submission after resolution using mocks. Verify 320/390 layouts and independent review. No owner replay, paid tests or changes to saved recordings.
-
-## R114 · Inspect the exact generation settings for each song
-
-In signed-in Song info and saved-song details add one discoverable Generation settings disclosure near the creation time. Preserve prompt access. Lead with the effective vocal setting and origin, then show the other controls with original and final values and sources. Make conflicts, automatic changes and their resolution visible. No extra player controls. Keep advanced fields collapsed and legible on phones.
-
-Record an immutable per-song snapshot for new requests at the actual generation boundary. Include submitted controls and provenance from R113, selected versus resolved duration, relevant applied taste hints, enhancement mode, model and parameters, request and expanded brief, title repair and attempt outcomes, app version, direct/preview/reuse path and changes, and photo use without image data. Show actual ElevenLabs model, optional seed, format, timestamps flag, instrumental setting, ordered sections with durations, lyrics, positive and negative styles and adherence. Provide a deliberate owner-only copy of exact music request JSON including relevant query settings. Distinguish absent fields, generated instructions and actual output. No claims of guaranteed reproduction.
-
-Use frozen recipes where available for older songs. Show unavailable data honestly including unknown source of older vocal choices. Never reconstruct history from current defaults. Keep private snapshots on existing storage, loaded on demand. No credentials, auth headers, raw photos, private listening history or unrelated provider internals. Clear on lock or song switch, no guest exposure even for public songs. Preserve metadata through restart and failed finalization without duplicate spend.
-
-Verify against actual serialized SDK requests via intercepted transport for standard, direct, preview and reused tracks, including retry, negative vocal constraints, missing legacy data and changed preferences. Test 320/390 both themes, long content, Copy failure, keyboard, reopening, ongoing playback and guest denial. Independent review. No paid calls or live edits.
+No approved work remains.
