@@ -18,7 +18,7 @@ async function run(width,colorScheme) {
   await store.record({id,title:'Coastal Lights',prompt:'Private words',seconds:20,public:false,rating:'like',createdAt:new Date().toISOString()},recording())
   const wait=Promise.withResolvers()
   let calls=0,unwanted=0
-  const server=station({RADIO_DATA_DIR:dir,RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'mock'},async url=>{
+  const server=station({RADIO_DATA_DIR:dir,RADIO_PASSWORD:password,ELEVENLABS_API_KEY:'mock',OPENAI_API_KEY:'mock'},async url=>{
     if (url.endsWith('/subscription')) return Response.json({character_limit:5000,character_count:0})
     if (!url.includes('/music/stream')) unwanted++
     if (++calls===3) await wait.promise

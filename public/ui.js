@@ -20,6 +20,7 @@ const paths = {
   more:'M12 5v.1M12 12v.1M12 19v.1',
   search:'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14m5 12 6 6',
   filters:'M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z',
+  reset:'M4 10a8 8 0 1 1 .5 6M4 4v6h6',
   refresh:'M20 10a8 8 0 1 0-.5 6M20 4v6h-6',
   close:'M6 6l12 12M6 18 18 6',
   listen:'M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H5q-2 0-2-2zM21 14h-4v7h2q2 0 2-2z',

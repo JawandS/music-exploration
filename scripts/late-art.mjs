@@ -1,4 +1,4 @@
-// A real loopback station with a slow MP3, failed refinement and late JPEG.
+// A real loopback station with a slow MP3, successful refinement and late JPEG.
 import assert from 'node:assert/strict'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -25,9 +25,9 @@ async function run(width,colorScheme,mode) {
     if (url.endsWith('subscription')) return Response.json({character_limit:1000,character_count:20})
     if (url.endsWith('/responses')) {
       if (mode==='playing') await new Promise(r=>setTimeout(r,5500))
-      if (colorScheme==='light') return new Response(null,{status:503})
-      const brief='Fast tempo with loud voices and a choir.'
-      const text=JSON.stringify({brief,references:[],hasNamedReferences:false,lyricMode:'none',lyrics:'',seconds:164})
+      const brief='Slow, intense pulse with heavy bass, low strings and sung lead vocals.'
+      const text=JSON.stringify({brief,title:'Midnight Signal',alternateTitle:'Silver Horizon',
+        references:[],hasNamedReferences:false,lyricMode:'original',lyrics:'Signal\nSignal',seconds:180})
       return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]})
     }
     if (url.endsWith('/generations')) {
@@ -91,7 +91,8 @@ async function run(width,colorScheme,mode) {
       for (const event of ['wait-interrupted','refine=','music=','buffer=','loadeddata','playing']) assert(log.includes(event))
       assert.doesNotMatch(log,/Night roads|songs\/|jobs\//)
     }
-    assert.equal(await page.textContent('#fallback'),(colorScheme==='light'?'Refinement unavailable.':'AI draft skipped.')+' Using your request for 3:00.')
+    assert.equal(await page.textContent('#fallback'),'')
+    assert.equal(await page.textContent('#title'),'Midnight Signal')
     await shot('stream')
     await tap('#repeatOne')
     assert.equal(await page.getAttribute('#repeatOne','aria-pressed'),'true')

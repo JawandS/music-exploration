@@ -67,7 +67,6 @@
     <section id="desk" aria-label="Song request">
       <button id="createToggle" class="primary" aria-haspopup="dialog"><span data-icon="plus"></span>Create song</button>
       <div class="row balance"><span id="progress" role="status"></span></div>
-        <p id="noAI" class="warning" hidden>Refinement unavailable. Your original will be used.</p>
         <p class="warning" id="fallback" role="status"></p>
         <div id="job" hidden>
           <p id="jobStatus" tabindex="-1" role="status" aria-atomic="true"></p>
@@ -173,7 +172,7 @@
         <datalist id="moods"><option>Dreamy</option><option>Happy</option><option>Dark</option><option>Hopeful</option></datalist>
       </div>
       </details>
-      <div id="adjust"><button id="resetChoices" aria-label="Reset sound">Reset</button><button id="undoSound" aria-label="Undo sound" hidden>Undo</button></div>
+      <div id="adjust"><button id="resetChoices" aria-label="Reset sound" title="Reset sound" data-icon="reset"></button><button id="undoSound" aria-label="Undo sound" hidden>Undo</button></div>
       </div>
     </div>
     <div id="picker" hidden>
@@ -204,7 +203,8 @@
   </div>
   <div id="buildActions" hidden>
     <p id="buildError" role="alert"></p>
-    <p>Generation uses credits</p>
+    <p id="noAI" class="warning" hidden>Creating a song requires OpenAI.</p>
+    <p id="costCue">Generation uses credits</p>
           <div class="row" id="custom" hidden>
             <label for="seconds">Seconds (3–600)</label>
             <input id="seconds" type="number" inputmode="numeric" disabled min="3" max="600" value="30" required>
