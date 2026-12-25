@@ -84,7 +84,7 @@ async function players(browser,base,owner) {
     await ctx.route('**/*',route=>{
       const req=route.request(),url=new URL(req.url())
       if(url.origin===base){
-        if(url.pathname==='/taste') return route.abort()
+        if(url.pathname==='/taste' || /^\/s\/[^/]+\/listen$/.test(url.pathname)) return route.abort()
         if(['GET','HEAD'].includes(req.method()) || ['/unlock','/lock'].includes(url.pathname)) return route.continue()
       }
       unexpected=true

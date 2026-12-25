@@ -14,6 +14,7 @@ import { dictation } from './dictation.js'
 import { cleanPhoto } from './photo.js'
 import { direction, lyricBlock, maxDescription } from './public/choices.js'
 import { accounting } from './billing.js'
+import { publicStats } from './stats.js'
 import { library, sharedPage, takeTitle, titleFor, titleTaken, validTitle, validId } from './library.js'
 import { audioLimit, compose, ProviderError, balance } from './music.js'
 import { appliedHints, textSettings, creative, reviewRejected, diagnostic, refinementReason, repairDelay, rejectedTitle } from './creative.js'
@@ -63,6 +64,7 @@ export function station(env = process.env, request = fetch, shutdown) {
   const store = library(root)
   const ledgerJobs=journal(root,store)
   const taste=preferences(root)
+  const stats=publicStats(root)
   let ideas=0, drafts=0
   function musicalDefaults(songs,slot,turn,prompt,choices) {
     let summary={}
@@ -72,7 +74,7 @@ export function station(env = process.env, request = fetch, shutdown) {
   const readLibrary = accounting(store,key,request)
   const ai = env.OPENAI_API_KEY?.trim() ? creative(env.OPENAI_API_KEY,request,env.MUSIC_PREFERENCES) : null
   const failures = new Map()
-  let recordings=[], microphone
+  let recordings=[], listens=[], microphone
   let activeJob, measured, feed, progress, preview, reviewingTitle, suggestions = [], suggesting = false, processingPhoto = false
 
   function jobResult(requestId) {
@@ -385,7 +387,8 @@ export function station(env = process.env, request = fetch, shutdown) {
     const match = cookie?.slice(name.length + 1).match(/^(([a-f0-9]{32})(?:\.(\d{13}))?)\.([a-f0-9]{64})$/)
     let current = null, expiry, state
     if (configured && match && !assets.has(req.url) && req.url !== '/health' &&
-        !req.url.startsWith('/s/') && timingSafeEqual(Buffer.from(match[4]),Buffer.from(sign(match[1])))) {
+        (req.method === 'POST' || !req.url.startsWith('/s/')) &&
+        timingSafeEqual(Buffer.from(match[4]),Buffer.from(sign(match[1])))) {
       try { state = locks() }
       catch { return req.url === '/song' ? send(507,{failed:true,error:'Storage unavailable. Nothing submitted.'}) : fail(503,'Cannot verify station access. Try again.') }
       expiry = Number(match[3]) || state.legacyUntil
@@ -431,6 +434,12 @@ export function station(env = process.env, request = fetch, shutdown) {
           const song=store.get(generation[1])
           return song ? send(200,settings(root,store,song)) : fail(404,'Not found')
         }
+        const songStats=/^\/songs\/([^/]+)\/stats$/.exec(path)
+        if (songStats) {
+          const song=store.get(songStats[1])
+          return song ? send(200,stats.summary(song)) : fail(404,'Not found')
+        }
+        if (path==='/stats') return send(200,stats.report(store.list()))
         if (path==='/taste') return send(200,taste.read())
         if (path==='/match') return send(200,quiz.read())
         const clip=/^\/match\/([^/]+)\/([0-3])$/.exec(path)
@@ -470,8 +479,41 @@ export function station(env = process.env, request = fetch, shutdown) {
       } catch { return fail(503,'Library unavailable.') }
       return fail(404,'Not found')
     }
-    if (req.method !== 'POST' || !['/import', '/unlock', '/lock', '/jobs', '/match', '/transcribe', '/radio', '/song', '/share', '/rate', '/taste', '/suggest', '/refine'].includes(req.url)) return fail(404, 'Not found')
+    const listen = req.method === 'POST' ? /^\/s\/([^/]+)\/listen$/.exec(req.url.split('?')[0]) : null
+    if (req.method !== 'POST' || (!listen && !['/import', '/unlock', '/lock', '/jobs', '/match', '/transcribe', '/radio', '/song', '/share', '/rate', '/taste', '/suggest', '/refine'].includes(req.url))) return fail(404, 'Not found')
     if (req.headers.origin !== origin) return fail(403, 'Same-origin requests only.')
+    if (listen) {
+      if (!validId(listen[1])) return fail(404, 'Not found')
+      if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return fail(415, 'Expected JSON')
+      const owner = Boolean(session())
+      const now = Date.now()
+      if (!owner) {
+        listens = listens.filter(time => time > now - 60000)
+        if (listens.length >= 240) return fail(429, 'Too many playback updates.')
+        listens.push(now)
+      }
+      let body
+      try {
+        let length = 0
+        const chunks = []
+        for await (const part of req) {
+          length += part.length
+          if (length > 1024) return fail(413, 'Request too long')
+          chunks.push(part)
+        }
+        body = JSON.parse(Buffer.concat(chunks))
+      } catch { return fail(400, 'Invalid request') }
+      let song
+      try { song = store.get(listen[1]) }
+      catch { return fail(503, 'Library unavailable.') }
+      if (!song || !song.public) return fail(404, 'Not found')
+      if (owner) { res.writeHead(204, {}); return res.end() }
+      try {
+        if (!stats.record(song, body, now)) return fail(400, 'Invalid playback event.')
+      } catch { return fail(503, 'Stats unavailable.') }
+      res.writeHead(204, {})
+      return res.end()
+    }
     if (req.url === '/lock') {
       const id = session()
       if (id) {
