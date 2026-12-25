@@ -207,7 +207,7 @@ summary { line-height:44px }
 #suggest[aria-busy=true] { color:var(--rust); opacity:1 }
 #suggest[aria-busy=true] path { fill:currentColor; fill-opacity:.35; transform-box:fill-box; transform-origin:center }
 @media (prefers-reduced-motion:no-preference) {
-  #refresh[aria-busy=true] svg { animation:spin 1.4s linear infinite }
+  #refresh[aria-busy=true] svg, #refreshStats[aria-busy=true] svg { animation:spin 1.4s linear infinite }
   #suggest[aria-busy=true] path { animation:twinkle 1.5s ease-in-out infinite }
   #suggest[aria-busy=true] path + path { animation-delay:.24s }
   @keyframes twinkle {
@@ -375,7 +375,7 @@ ol li div > span:has(span) { display:flex }
   justify-content:start; text-align:left; font:500 1rem/1.3 system-ui;
 }
 #settings span:has(svg),#themeBody span { display:flex; width:24px; justify-content:center; flex:none }
-#settings :is(#credits,#themeValue,#matchTab > span:last-child,#diagnostics > span:last-child) { margin-left:auto }
+#settings :is(#credits,#themeValue,#matchTab > span:last-child,#publicStats > span:last-child,#diagnostics > span:last-child) { margin-left:auto }
 #credits,#themeValue { font-size:.94rem; font-weight:400; color:var(--muted); overflow-wrap:anywhere }
 #version { margin:8px 0 8px 40px; font-size:.875rem }
 #settings #access { margin-top:auto; min-height:72px }
@@ -591,3 +591,57 @@ body:has(.reading) #wave { opacity:.65 }
 #profile .row { gap:6px;margin:8px 0 12px }
 #profile button { flex:1;min-height:44px;padding:4px;background:var(--sage);color:var(--action);border-radius:12px }
 #profile select { width:100%;min-height:44px;font:inherit }
+
+/* Public song stats modal */
+#sheet:has(#statsBody:not([hidden])) { height:min(78dvh,680px) }
+#sheetBody:has(#statsBody:not([hidden])) { flex:1 }
+#statsBody { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; align-content:start }
+.statsBar { min-height:44px; gap:8px }
+#statsMeta { flex:1; min-width:0 }
+#refreshStats { margin-left:auto; flex:none }
+#statsError { text-align:center }
+#retryStats { margin:auto; text-decoration:underline; text-underline-offset:4px }
+.statsTotals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+.statTile {
+  background:var(--sage); border-radius:14px; padding:10px 6px; text-align:center;
+  display:grid; gap:2px; min-width:0;
+}
+.statTile strong {
+  margin:0; justify-content:center; min-width:0; overflow-wrap:anywhere;
+  font:700 1.15rem/1.2 var(--serif); font-variant-numeric:tabular-nums; letter-spacing:-.02em;
+}
+.statTile span { color:var(--muted); font:500 .78rem/1.2 system-ui }
+#statsList { display:grid; grid-template-columns:minmax(0,1fr); margin:0 }
+.statItem { border-bottom:1px solid var(--line); min-width:0 }
+.statQuiet { padding:12px 0 }
+.statSummary {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  min-height:56px; padding:10px 0; line-height:1.3; list-style:none; text-align:left; font-weight:500;
+}
+.statSummary::-webkit-details-marker { display:none }
+.statSummary::after { content:'›'; color:var(--action); font:400 1.35rem/1 system-ui; flex:none; transition:transform .14s ease }
+.statItem details[open] .statSummary::after { transform:rotate(90deg) }
+.statHead { display:grid; gap:4px; min-width:0; flex:1 }
+.statTop { display:flex; align-items:flex-start; gap:6px; min-width:0 }
+.statTitle {
+  font:600 .96rem/1.25 system-ui; color:var(--ink); min-width:0; flex:1;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  overflow:hidden; overflow-wrap:anywhere;
+}
+.statBadge {
+  flex:none; font:600 .72rem/1.1 system-ui; color:var(--rust);
+  border:1px solid var(--rust); border-radius:999px; padding:2px 6px; margin-top:1px;
+}
+.statDur { flex:none; color:var(--muted); font:400 .8rem/1.2 system-ui; font-variant-numeric:tabular-nums; padding-top:2px }
+.statLine { color:var(--muted); font:400 .84rem/1.35 system-ui; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.statGrid {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 12px;
+  margin:0; padding:2px 0 14px; font-variant-numeric:tabular-nums;
+}
+.statGrid div { min-width:0 }
+.statGrid .statWide { grid-column:1/-1 }
+.statGrid dt { color:var(--muted); font:500 .76rem/1.2 system-ui; margin-bottom:2px }
+.statGrid dd { margin:0; color:var(--ink); font:500 .88rem/1.35 system-ui; overflow-wrap:anywhere }
+@media (prefers-reduced-motion:reduce) {
+  .statSummary::after { transition:none }
+}

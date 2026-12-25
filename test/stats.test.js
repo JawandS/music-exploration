@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { library } from '../library.js'
 import { sharedTracker } from '../public/shared.js'
+import { formatPlayed, formatRate, formatTrackLength, sortStats } from '../public/stats.js'
 import { mp3 } from '../scripts/recording.mjs'
 import { readPublicStats } from '../scripts/stats.mjs'
 import { station } from '../server.js'
@@ -459,4 +460,36 @@ test('readPublicStats CLI helper unlocks, fetches stats and always locks session
   calls.length = 0
   await assert.rejects(() => readPublicStats(randomUUID(), password, mock))
   assert.deepEqual(calls.map(c => c.path), ['/unlock', calls[1].path, '/lock'])
+})
+
+test('public/stats.js formats durations, rates and sorts active songs first', () => {
+  assert.equal(formatPlayed(0), '0s')
+  assert.equal(formatPlayed(0.4), '<1s')
+  assert.equal(formatPlayed(45.2), '45s')
+  assert.equal(formatPlayed(60), '1m')
+  assert.equal(formatPlayed(125), '2m 5s')
+  assert.equal(formatPlayed(3660), '1h 01m')
+  assert.equal(formatTrackLength(185), '3:05')
+  assert.equal(formatTrackLength(0), '')
+  assert.equal(formatRate(0.667), '67%')
+  assert.equal(formatRate(0), '0%')
+  const ordered = sortStats([
+    { id: 'zero-old', views: 0, starts: 0, playedSeconds: 0, createdAt: '2026-12-20T00:00:00Z' },
+    { id: 'few', views: 2, starts: 1, playedSeconds: 30, createdAt: '2026-12-21T00:00:00Z' },
+    { id: 'many', views: 9, starts: 5, playedSeconds: 400, createdAt: '2026-12-19T00:00:00Z' },
+    { id: 'zero-new', views: 0, starts: 0, playedSeconds: 0, createdAt: '2026-12-24T00:00:00Z' }
+  ])
+  assert.deepEqual(ordered.map(s => s.id), ['many', 'few', 'zero-new', 'zero-old'])
+})
+
+test('station serves /stats.js asset cleanly', { skip: !process.env.CI }, async t => {
+  const dir = tempDir(t, 'stats-asset-')
+  const server = station({ ...config, RADIO_DATA_DIR: dir }, () => new Response(null, { status: 403 }))
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + server.address().port
+  const res = await fetch(base + '/stats.js')
+  assert.equal(res.status, 200)
+  assert.match(res.headers.get('content-type'), /text\/javascript/)
+  assert.match(await res.text(), /publicStatsView/)
 })
