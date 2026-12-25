@@ -289,3 +289,18 @@ The first command runs offline. The second uploads to radio.jawand.dev and verif
 Only import a trusted, completed Jinx bundle. Wait for artwork to settle. Keep song.json, generation.json, audio.mp3, recipe.json for reusable recordings, and any matching cover.jpg or photo.jpg and provider-id. Do not include logs, keys, unrelated files or symlinks. Local and server checks reject malformed or inconsistent records and unsupported embedded media tags. Checksums detect changes in transit. They cannot establish recording ownership or verify what was sung.
 
 If the reply is lost, retry the identical directory. A matching receipt returns current visibility without changing anything. A different recording at the same ID, another song with that title, an existing reservation, or an active generation blocks the import. Never delete an existing recording to resolve a conflict. Test with `CI=1 node --test test/import.test.js` on loopback.
+
+### Public song stats
+
+Guest visits and playback on `/s/:id` are stored as bounded per-song aggregates in `public-stats.json` on the station data volume (`/data/public-stats.json` on Railway, `RADIO_DATA_DIR/public-stats.json` locally). No visitor identifiers, IP addresses, or raw event timelines are stored.
+
+Each public page visit sends same-origin updates to `POST /s/:id/listen` on page load (after prerendering), play start (at least 0.25s played), 15-second checkpoints, pause, end, hide, and leave. Because updates are same-origin, any browser holding a valid signed-in owner cookie is automatically excluded from counts (even when opening a link from an external app), and link-preview bots that do not execute page JavaScript are not counted. Making a song private blocks new updates while retaining historical stats for owner inspection.
+
+Query stats with the owner password (the CLI unlocks a temporary session, reads JSON, and locks before exiting):
+
+```sh
+node --env-file=.env scripts/stats.mjs
+node --env-file=.env scripts/stats.mjs "$SONG_UUID"
+```
+
+Owner-authenticated `GET /stats` (all public songs plus any song with recorded public stats, with totals) and `GET /songs/:id/stats` return `views`, `starts`, `playedSeconds`, `maxPlayedSeconds`, `averagePlayedSeconds`, `startRate`, `completionRate`, `reached25`, `reached50`, `reached80`, `completed`, `firstViewedAt`, `lastViewedAt`, `lastStartedAt`, and `lastPlayedAt`. Live smoke checks in `scripts/preview.mjs` abort `/s/:id/listen` so verification never pollutes counts. Test offline with `CI=1 node --test test/stats.test.js`.
