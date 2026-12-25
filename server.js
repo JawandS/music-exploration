@@ -35,7 +35,7 @@ function rejection(reason) {
     : 'Could not enhance this song. No music submitted.'
   return [reason==='unconfigured'?503:422,{failed:true,refineFailed:true,reason,error}]
 }
-const assets = new Map(['index.html', 'style.css','generation.js','generation.css','shared.js','lyrics.js','sound-match.js', 'app.js','art.js','sleeve.js','catalog.js','profile.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
+const assets = new Map(['index.html', 'style.css','generation.js','generation.css','shared.js','stats.js','lyrics.js','sound-match.js', 'app.js','art.js','sleeve.js','catalog.js','profile.js','ui.js','build.js','mix.js','taste.js','learning.js','choices.js','dictate.js','dictate.css','install.js','sw.js'].map(name => [
   name === 'index.html' ? '/' : '/' + name,
   [name.endsWith('js') ? 'text/javascript' : 'text/' + name.split('.')[1], readFileSync(new URL('./public/' + name, import.meta.url))]
 ]))

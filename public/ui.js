@@ -91,7 +91,8 @@ export function setupViews() {
     $('buildBody').hidden=$('buildActions').hidden=kind!=='create'
     $('filterBody').hidden=kind!=='filters'
     $('themeBody').hidden=kind!=='theme'
-    $('sheetTitle').textContent={picker:'Add to queue',create:'Create song',theme:'Theme',filters:'Filters',song:'Song',info:'Song info'}[kind]
+    $('statsBody').hidden=kind!=='stats'
+    $('sheetTitle').textContent={picker:'Add to queue',create:'Create song',theme:'Theme',stats:'Public stats',filters:'Filters',song:'Song',info:'Song info'}[kind]
     $('close').setAttribute('aria-label',pickerReturn?'Back to songs':'Close')
     icon($('close'),pickerReturn?'back':'close')
     $('sheetBody').scrollTop=0
@@ -101,7 +102,7 @@ export function setupViews() {
     if (sheet.open) {
       if ($('picker').hidden || !['song','filters'].includes(kind)) return
       pickerReturn={focus:trigger,scroll:$('sheetBody').scrollTop}
-    } else opener=kind==='info' ? $('songInfo') : kind==='picker' ? $('addQueue') : document.activeElement
+    } else opener=kind==='info' ? $('songInfo') : kind==='picker' ? $('addQueue') : kind==='stats' ? $('publicStats') : document.activeElement
     history.pushState({page:current.id,sheet:kind},'')
     showSheet(kind)
     if (!sheet.open) sheet.showModal()
@@ -137,8 +138,9 @@ export function setupViews() {
     }
     pickerReturn=null
     if (!$('buildBody').hidden) sheet.dispatchEvent(new Event('dismissbuild'))
+    if (!$('statsBody').hidden) sheet.dispatchEvent(new Event('dismissstats'))
     sheet.close()
-    $('picker').hidden=$('filterBody').hidden=true
+    $('picker').hidden=$('filterBody').hidden=$('themeBody').hidden=$('statsBody').hidden=true
     $('buildActions').hidden=$('buildBody').hidden=true
     if (opener?.getClientRects().length) opener.focus({preventScroll:true})
     else current.focus({preventScroll:true})

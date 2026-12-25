@@ -92,6 +92,7 @@
     <h2>Music</h2>
     <button id="matchTab"><span data-icon="listen"></span>Sound match<span data-icon="right"></span></button>
     <button id="tasteTab"><span data-icon="filters"></span>Listening preferences<span data-icon="right"></span></button>
+    <button id="publicStats" aria-haspopup="dialog"><span data-icon="globe"></span>Public stats<span data-icon="right"></span></button>
     <div><span data-icon="coins"></span>Credits<span id="credits"></span></div>
     <h2>App</h2>
     <button id="theme" aria-haspopup="dialog"><span id="themeIcon"></span>Theme<span id="themeValue"></span><span data-icon="right"></span></button>
@@ -140,6 +141,16 @@
       <button value="system"><span data-icon="system"></span>System</button>
       <button value="light"><span data-icon="sun"></span>Light</button>
       <button value="dark"><span data-icon="moon"></span>Dark</button>
+    </div>
+    <div id="statsBody" hidden>
+      <div class="statsBar row">
+        <p id="statsMeta" role="status"></p>
+        <button id="refreshStats" aria-label="Refresh public stats" title="Refresh" data-icon="refresh"></button>
+      </div>
+      <div id="statsTotals" class="statsTotals" hidden></div>
+      <p id="statsError" role="alert"></p>
+      <button id="retryStats" hidden>Retry</button>
+      <ul id="statsList"></ul>
     </div>
     <div id="buildBody" hidden>
       <div class="writing">

@@ -1,4 +1,5 @@
 import {generation} from './generation.js'
+import {publicStatsView} from './stats.js'
 import {lyricsReader} from './lyrics.js'
 import {soundMatch} from './sound-match.js'
 import {learning} from './learning.js'
@@ -102,6 +103,13 @@ const taste=learning(audio,ownerRequest,()=>{
   refreshLibrary()
 })
 const trace=playbackLog(audio,()=>!queue.length ? 'empty' : queue[0].ready ? 'ready' : 'pending')
+const publicStats=publicStatsView(ownerRequest)
+$('#publicStats').onclick=()=>{
+  if (!sessionId || $('#sheet').open || $('#signOut').open) return
+  views.open('stats')
+  publicStats.load()
+}
+$('#sheet').addEventListener('dismissstats',()=>publicStats.cancel())
 let mediaCover
 const art = playerArt(audio,(id,src)=>{
   if (active?.id!==id || active.photoCover) return
@@ -952,6 +960,7 @@ function resetStation(keepJob=false) {
   trace.reset()
   match.reset()
   taste.reset()
+  publicStats.reset()
   starters=starterBase=null
   speech.reset()
   revision++
